@@ -16,4 +16,4 @@ create table public.package_image_versions (
   unique (package_version_id, market, kind, folder_id, sha256)
 );
 alter table public.package_image_versions enable row level security;
-revoke all on public.package_image_versions from public, anon, authenticated;
+revoke all on public.package_image_versions from public, anon, authenticated, service_role;

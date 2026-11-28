@@ -242,6 +242,7 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
   const [formErrors,setFormErrors] = useState<FormError[]>([]);
   const [editingPackageId,setEditingPackageId] = useState<string|null>(null);
   const [editingDraft,setEditingDraft] = useState(false);
+  const imageUploadsEnabled = staging || process.env.NEXT_PUBLIC_PACKAGE_DRIVE_PRODUCTION_UPLOADS_ENABLED === "1";
   const imageRetryLabel = editingPackageId && !editingDraft ? "Save Changes" : "Retry Save";
   const [editingVersion,setEditingVersion] = useState<number|null>(null);
   const [editingStore,setEditingStore] = useState<{id:string;name:string;platform?:string}|null>(null);
@@ -1141,7 +1142,7 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
         <strong>Images were not uploaded</strong>
         <p>{imageUploadError}</p>
       </div>}
-      {staging && <div className="form-section">
+      {imageUploadsEnabled && <div className="form-section">
         <PackageImageFields images={packageImages}
           onChange={(kind, file) => setPackageImages(current => ({ ...current, [kind]: file }))}
           onValidationChange={(kind, state) => {
@@ -1226,7 +1227,7 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
       <label className="change-note">Change Note<input value={form.changeNote} onChange={event=>setForm({...form,changeNote:event.target.value})} placeholder="What changed and why?"/></label>
       <div className={editingPackageId&&!editingDraft?"package-edit-footer":undefined}>
         {imageRejected && <p className="package-image-error">Replace or clear the rejected image to save.</p>}
-        <div className="form-actions"><button className="secondary" onClick={closeCreate} disabled={saving}>Cancel</button>{!imageRetry&&(!editingPackageId||editingDraft)&&<button className="secondary" onClick={()=>save("draft")} disabled={saving||imageSelectionBlocked}>{saving?"Saving…":prefillQueue.length?`Save Draft & Next (${prefillQueue.length} More)`:"Save Draft"}</button>}{staging&&editingPackageId&&!editingDraft&&<span className="package-queued-images" role="status">
+        <div className="form-actions"><button className="secondary" onClick={closeCreate} disabled={saving}>Cancel</button>{!imageRetry&&(!editingPackageId||editingDraft)&&<button className="secondary" onClick={()=>save("draft")} disabled={saving||imageSelectionBlocked}>{saving?"Saving…":prefillQueue.length?`Save Draft & Next (${prefillQueue.length} More)`:"Save Draft"}</button>}{imageUploadsEnabled&&editingPackageId&&!editingDraft&&<span className="package-queued-images" role="status">
           {Object.values(imageValidation).includes("checking")?"Checking images…":`${queuedImageCount} ${queuedImageCount===1?"image":"images"} to upload`}
         </span>}<button onClick={()=>save("publish")} disabled={saving||imageSelectionBlocked}>{saving?"Saving…":imageRetry?imageRetryLabel:editingPackageId&&!editingDraft?"Save Changes":prefillQueue.length?`Create & Continue (${prefillQueue.length} More)`:"Create Package"}</button></div>
       </div>

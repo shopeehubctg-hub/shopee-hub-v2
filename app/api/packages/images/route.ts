@@ -1,26 +1,25 @@
 import { createHash } from "node:crypto";
-import { packageImageDriveToken, uploadPackageImage } from "../image-drive";
+import { packageDriveOrigin, packageDriveOwner, packageDriveTenant, packageDriveUploadsEnabled, packageImageDriveToken, uploadPackageImage } from "../image-drive";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "../../../../db";
 import { customerUsers, packages, packageVersions, stores } from "../../../../db/schema";
 import { getChatGPTUser } from "../../../chatgpt-auth";
-import { assertDeploymentIsolation } from "../../../deployment-isolation";
 import { canAccessModule, canAccessStore } from "../../../module-access";
 import { packageImageExtensions, packageImageIssue, packageImageMaxBytes } from "../../../package-image-validation";
 import { packageImageDestination, packageImageDestinations, packageImageName } from "../../../package-image-destination";
 
 const requestLimit = 2 * packageImageMaxBytes + 100_000;
 
-export async function GET() {
-  if (assertDeploymentIsolation() !== "staging") return new Response(null, { status: 404 });
+export async function GET(request: Request) {
+  if (new URL(request.url).origin !== packageDriveOrigin()) return new Response(null, { status: 404 });
   const user = await getChatGPTUser();
-  if (user?.email.toLowerCase() !== "shopeehub.ctg@gmail.com") {
+  if (user?.email.toLowerCase() !== packageDriveOwner) {
     return new Response(null, { status: 404 });
   }
   const db = await getDb();
   const [membership] = await db.select().from(customerUsers)
     .where(eq(customerUsers.email, user.email.toLowerCase())).limit(1);
-  if (!membership?.active || !await canAccessModule(db, membership, "packages")) {
+  if (!membership?.active || membership.role !== "superadmin" || membership.tenantId !== packageDriveTenant || !await canAccessModule(db, membership, "packages")) {
     return new Response(null, { status: 403 });
   }
   try {
@@ -52,19 +51,21 @@ export async function GET() {
     return Response.json({ tokenRefresh: "ok", databaseWriteAccess: storage?.writable === true, destinations },
       { headers: { "Cache-Control": "no-store" } });
   } catch {
-    return Response.json({ error: "Staging Drive diagnostics could not complete." },
+    return Response.json({ error: "Drive diagnostics could not complete." },
       { status: 503, headers: { "Cache-Control": "no-store" } });
   }
 }
 
-export async function HEAD() {
-  if (assertDeploymentIsolation() !== "staging") return new Response(null, { status: 404 });
+export async function HEAD(request: Request) {
+  if (!packageDriveUploadsEnabled() || new URL(request.url).origin !== packageDriveOrigin()) {
+    return new Response(null, { status: 404 });
+  }
   const user = await getChatGPTUser();
   if (!user) return new Response(null, { status: 401 });
   const db = await getDb();
   const [membership] = await db.select().from(customerUsers)
     .where(eq(customerUsers.email, user.email.toLowerCase())).limit(1);
-  if (!membership?.active || !await canAccessModule(db, membership, "packages")) {
+  if (!membership?.active || membership.tenantId !== packageDriveTenant || !await canAccessModule(db, membership, "packages")) {
     return new Response(null, { status: 403 });
   }
   try {
@@ -76,7 +77,9 @@ export async function HEAD() {
 }
 
 export async function POST(request: Request) {
-  if (assertDeploymentIsolation() !== "staging") return new Response(null, { status: 404 });
+  if (!packageDriveUploadsEnabled() || new URL(request.url).origin !== packageDriveOrigin()) {
+    return new Response(null, { status: 404 });
+  }
   if (request.headers.get("origin") !== new URL(request.url).origin) return new Response(null, { status: 403 });
   const user = await getChatGPTUser();
   if (!user) return new Response(null, { status: 401 });
@@ -84,7 +87,7 @@ export async function POST(request: Request) {
   const db = await getDb();
   const [membership] = await db.select().from(customerUsers)
     .where(eq(customerUsers.email, user.email.toLowerCase())).limit(1);
-  if (!membership?.active || !await canAccessModule(db, membership, "packages")) {
+  if (!membership?.active || membership.tenantId !== packageDriveTenant || !await canAccessModule(db, membership, "packages")) {
     return new Response(null, { status: 403 });
   }
   const length = Number(request.headers.get("content-length"));

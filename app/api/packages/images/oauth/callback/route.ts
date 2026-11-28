@@ -1,30 +1,34 @@
 import { createHash, randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getChatGPTUser } from "../../../../../chatgpt-auth";
-import { assertDeploymentIsolation } from "../../../../../deployment-isolation";
+import { customerUsers } from "../../../../../../db/schema";
 import { getDb } from "../../../../../../db";
-import { sql } from "drizzle-orm";
-import { assertStagingDriveStorageConfigured, saveStagingDriveRefreshToken } from "../../../image-drive";
+import { eq, sql } from "drizzle-orm";
+import { assertPackageDriveStorageConfigured, packageDriveOrigin, packageDriveOwner, packageDriveTenant, savePackageDriveRefreshToken } from "../../../image-drive";
 
-const origin = "https://shopee-hub-v2-260731-git-cod-e05b8d-shopeehubctg-5199s-projects.vercel.app";
 const path = "/api/packages/images/oauth/callback";
-const email = "shopeehub.ctg@gmail.com";
 const cookie = "__Secure-package-drive-oauth";
 const driveScope = "https://www.googleapis.com/auth/drive";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  if (assertDeploymentIsolation() !== "staging" || url.origin !== origin) return new Response(null, {status:404});
-  if ((await getChatGPTUser())?.email?.toLowerCase() !== email) return new Response(null, {status:403});
+  const origin = packageDriveOrigin();
+  if (!origin || url.origin !== origin) return new Response(null, {status:404});
+  if ((await getChatGPTUser())?.email?.toLowerCase() !== packageDriveOwner) return new Response(null, {status:403});
+  const db = await getDb();
+  const [membership] = await db.select().from(customerUsers)
+    .where(eq(customerUsers.email, packageDriveOwner)).limit(1);
+  if (!membership?.active || membership.role !== "superadmin" || membership.tenantId !== packageDriveTenant) {
+    return new Response(null, {status:403});
+  }
   const clientId = process.env.PACKAGE_DRIVE_CLIENT_ID;
   const clientSecret = process.env.PACKAGE_DRIVE_CLIENT_SECRET;
-  if (!clientId || !clientSecret) return new Response("Staging OAuth client is not configured.", {status:503});
+  if (!clientId || !clientSecret) return new Response("Drive OAuth client is not configured.", {status:503});
   try {
-    assertStagingDriveStorageConfigured();
-    const db = await getDb();
+    assertPackageDriveStorageConfigured();
     await db.execute(sql`select singleton from private.package_drive_oauth where singleton = true`);
   } catch {
-    return new Response("Staging Drive token storage is unavailable.", {status:503});
+    return new Response("Drive token storage is unavailable.", {status:503});
   }
   const redirectUri = origin + path;
   const code = url.searchParams.get("code");
@@ -37,7 +41,7 @@ export async function GET(request: Request) {
     const params = new URLSearchParams({
       client_id:clientId, redirect_uri:redirectUri, response_type:"code", state,
       code_challenge:createHash("sha256").update(verifier).digest("base64url"),
-      code_challenge_method:"S256", access_type:"offline", prompt:"consent", login_hint:email,
+      code_challenge_method:"S256", access_type:"offline", prompt:"consent", login_hint:packageDriveOwner,
       scope:`openid email ${driveScope}`,
     });
     const reply = NextResponse.redirect("https://accounts.google.com/o/oauth2/v2/auth?" + params);
@@ -62,18 +66,18 @@ export async function GET(request: Request) {
       headers:{Authorization:`Bearer ${tokens.access_token}`}, signal:AbortSignal.timeout(10000),
     });
     const identity = await identityResponse.json();
-    if (!identityResponse.ok || identity.email !== email || identity.email_verified !== true) throw Error();
+    if (!identityResponse.ok || identity.email !== packageDriveOwner || identity.email_verified !== true) throw Error();
     if (typeof tokens.scope !== "string" || !tokens.scope.split(/\s+/).includes(driveScope)) {
       return new Response("Google Drive access was not granted. Restart authorization and select Google Drive access.", {
         status: 403, headers: {"Referrer-Policy":"no-referrer","Cache-Control":"no-store"},
       });
     }
-    await saveStagingDriveRefreshToken(tokens.refresh_token);
+    await savePackageDriveRefreshToken(tokens.refresh_token);
     const reply = NextResponse.redirect(origin + "/?section=packages");
     reply.cookies.set(cookie, "", {httpOnly:true,secure:true,sameSite:"lax",path,maxAge:0});
     reply.headers.set("Referrer-Policy","no-referrer");
     return reply;
   } catch {
-    return new Response("Staging Drive authorization could not be saved.", {status:503,headers:{"Referrer-Policy":"no-referrer","Cache-Control":"no-store"}});
+    return new Response("Drive authorization could not be saved.", {status:503,headers:{"Referrer-Policy":"no-referrer","Cache-Control":"no-store"}});
   }
 }
