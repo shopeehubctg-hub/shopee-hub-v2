@@ -85,7 +85,7 @@ export function PackageImageFields({ images, onChange, onValidationChange, mizin
 }) {
   return <fieldset disabled={disabled}>
     <legend>Package Images</legend>
-    <p><small>JPG, PNG or WebP · Square (1:1) · Under 2 MB each</small></p>
+    <p><small>JPG, PNG or WebP · Square (1:1) · Under 2 MB each · <a href="/drive-privacy.html" target="_blank" rel="noopener noreferrer">Drive privacy notice</a></small></p>
     {mizino && <label>Project
       <select disabled={projectLocked} value={project} onChange={event => onProjectChange(event.currentTarget.value)}>
         <option value="">Select project</option>
