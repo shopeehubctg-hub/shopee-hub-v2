@@ -1156,7 +1156,7 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
     </div>
 
     {bulkImageStore===storeId&&imageUploadsEnabled&&!sampleMode&&canCreate&&hasSelectedStore&&loadedStoreId===storeId&&source==="database"&&bulkImageTargets.length>0&&
-      <section id="existing-package-bulk-images" aria-label="Upload images for existing packages" className="batch-panel">
+      <section id="existing-package-bulk-images" aria-label="Upload images for existing packages" style={{marginBlock:16}}>
         {storeName==="Mizino Premium"&&<label>Media Resources project
           <select disabled={bulkImagePending} value={bulkImageProject} onChange={event=>setBulkImageProject(event.currentTarget.value)}>
             <option value="">Select project</option><option>Mizino Placenta</option><option>Mizino SlimPro</option>
