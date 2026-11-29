@@ -8,6 +8,12 @@ import {
 
 export type BulkImageTarget = { id: string; name: string; skus: string[]; markets: readonly string[] };
 export type BulkImageAssignment = { key: string; targetId: string; file: File; slot: PackageImageSlot; listingSku?: string };
+const controlStyle = {
+  width: "100%", minWidth: 0, padding: "8px 10px", border: "1px solid #d8e0e9",
+  background: "#fff", borderRadius: 7, minHeight: 38,
+} as const;
+const controlLabel = { display: "grid", gap: 5, alignContent: "start", fontWeight: 650 } as const;
+
 type Selection = {
   key: string; file: File; targetId: string; slot: PackageImageSlot; identifier: string;
   message?: string; issue?: string;
@@ -99,22 +105,22 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
     }
   }
 
-  return <fieldset className="batch-panel" disabled={disabled || busy}>
-    <legend>Bulk Upload Images</legend>
+  return <fieldset className="batch-panel" style={{minWidth:0,margin:0,border:"1px solid #dce4eb",borderRadius:12,padding:16,background:"#fff"}} disabled={disabled || busy}>
+    <legend style={{fontWeight:750,paddingInline:4}}>Bulk Upload Images</legend>
     <p><small>Use the Listing SKU for package images (SS01.jpg) or a date plus MAIN (2026-11-30 MAIN.jpg). Square · Under 2 MB.</small></p>
-    <div className="batch-fields">
-      <label>Image type
-        <select value={kind} onChange={event => setKind(event.currentTarget.value as PackageImageKind)}>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%, 185px),1fr))",gap:12}}>
+      <label style={controlLabel}>Image type
+        <select style={controlStyle} value={kind} onChange={event => setKind(event.currentTarget.value as PackageImageKind)}>
           <option value="package">Package image</option><option value="main">Main image</option>
         </select>
       </label>
-      {targets.some(target => target.markets.includes("SG")) && <label>Image market
-        <select value={sgOnly ? "SG" : "shared"} onChange={event => setSgOnly(event.currentTarget.value === "SG")}>
+      {targets.some(target => target.markets.includes("SG")) && <label style={controlLabel}>Image market
+        <select style={controlStyle} value={sgOnly ? "SG" : "shared"} onChange={event => setSgOnly(event.currentTarget.value === "SG")}>
           <option value="shared">Default (shared for MY and SG)</option><option value="SG">SG only</option>
         </select>
       </label>}
-      <label>Select images
-        <input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={event => {
+      <label style={controlLabel}>Select images
+        <input type="file" style={controlStyle} multiple accept="image/jpeg,image/png,image/webp" onChange={event => {
           const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = "";
           void addFiles(files);
@@ -133,7 +139,7 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
         {selections.map(selection => <li key={selection.key} style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center"}}>
           <span style={{overflowWrap:"anywhere"}}>{selection.file.name}</span>
           {!selection.issue && <label>
-            <select aria-label={"Package for " + selection.file.name} value={selection.targetId} onChange={event => {
+            <select style={controlStyle} aria-label={"Package for " + selection.file.name} value={selection.targetId} onChange={event => {
               const targetId = event.currentTarget.value;
               setSelections(current => current.map(row => row.key === selection.key ? {...row,targetId} : row));
             }}>
