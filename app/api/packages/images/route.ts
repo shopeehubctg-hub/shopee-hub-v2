@@ -2,11 +2,14 @@ import { createHash } from "node:crypto";
 import { packageDriveFolderStatus, packageDriveOrigin, packageDriveOwner, packageDriveTenant, packageDriveUploadsEnabled, packageImageDriveToken, uploadPackageImage } from "../image-drive";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "../../../../db";
-import { customerUsers, packages, packageVersions, stores } from "../../../../db/schema";
+import { customerUsers, packagePrices, packages, packageVersions, stores } from "../../../../db/schema";
 import { getChatGPTUser } from "../../../chatgpt-auth";
 import { canAccessModule, canAccessStore } from "../../../module-access";
 import { packageImageExtensions, packageImageIssue, packageImageMaxBytes } from "../../../package-image-validation";
 import { packageImageDestination, packageImageDestinations, packageImageName } from "../../../package-image-destination";
+
+import { priceMarket } from "../../../markets";
+import { packageImageMarkets } from "../../../package-image-markets";
 
 const requestLimit = 2 * packageImageMaxBytes + 100_000;
 
@@ -92,9 +95,18 @@ export async function POST(request: Request) {
   if (!row || row.store.serviceStatus !== "active" || !await canAccessStore(db, membership, row.store.id)) {
     return new Response(null, { status: 404 });
   }
-  const folder = packageImageDestination(row.store.name, row.package.market, project || undefined);
+  const prices = await db.selectDistinct({ market: packagePrices.market, currency: packagePrices.currency })
+    .from(packagePrices)
+    .where(and(eq(packagePrices.packageId, row.package.id), eq(packagePrices.versionId, row.version.id)));
+  const markets = packageImageMarkets(prices.map(price => priceMarket(price.market, price.currency)));
+  const requestedMarket = form?.get("market") ?? markets[0];
+  const market = markets.find(value => value === requestedMarket);
+  if (!market) return Response.json({ error: "Choose an image market on this package version." }, { status: 422 });
+  const folder = packageImageDestination(row.store.name, market, project || undefined);
   if (!folder) return Response.json({ error: "Media Resources is not configured for this project." }, { status: 422 });
 
+  const metadata = row.version.calculatorSettings?._packageMetadata as {name?: unknown} | undefined;
+  const packageName = typeof metadata?.name === "string" ? metadata.name : row.package.name;
   const files: { kind: "main" | "package"; image: File; name: string }[] = [];
   for (const kind of ["main", "package"] as const) {
     const image = form?.get(kind);
@@ -103,7 +115,7 @@ export async function POST(request: Request) {
     const issue = await packageImageIssue(image).catch(() => "The image could not be read.");
     if (issue) return Response.json({ error: issue }, { status: image.size >= packageImageMaxBytes ? 413 : 400 });
     const extension = packageImageExtensions[image.type as keyof typeof packageImageExtensions];
-    files.push({ kind, image, name: packageImageName(row.package.name, kind, extension) });
+    files.push({ kind, image, name: packageImageName(packageName, kind, extension, market) });
   }
   if (!files.length) return new Response(null, { status: 400 });
   try {
@@ -130,7 +142,7 @@ export async function POST(request: Request) {
       const reservations: ImageReservation[] = await db.execute<ImageReservation>(sql`
         insert into public.package_image_versions
           (package_version_id, market, kind, folder_id, project_name, sha256, drive_file_id, file_name, mime_type, byte_size, actor)
-        values (${row.version.id}, ${row.package.market}, ${kind}, ${folder}, ${project}, ${hash}, ${generatedId}, ${name}, ${image.type}, ${image.size}, ${user.email})
+        values (${row.version.id}, ${market}, ${kind}, ${folder}, ${project}, ${hash}, ${generatedId}, ${name}, ${image.type}, ${image.size}, ${user.email})
         on conflict (package_version_id, market, kind, folder_id, sha256) do update
           set drive_file_id = package_image_versions.drive_file_id
         returning drive_file_id, file_name, uploaded_at

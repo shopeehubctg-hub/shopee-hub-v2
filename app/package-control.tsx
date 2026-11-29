@@ -1,5 +1,7 @@
 "use client";
-import { PackageImageFields, type PackageImageKind, type PackageImageSelection, type PackageImageValidation } from "./package-image-fields";
+import { PackageImageFields, type PackageImageSelection, type PackageImageValidation } from "./package-image-fields";
+import { packageImageDestination } from "./package-image-destination";
+import { PACKAGE_IMAGE_SLOTS, packageImageMarkets, packageImageSlotTarget, type PackageImageSlot } from "./package-image-markets";
 import "./pricing-periods.css";
 import {PACKAGE_PRICING_MODES,PRICE_SOURCE_PERIODS,type PriceApplication,type PriceSourcePeriod,pricingMode,pricingModeLabels,readNormalMonthlyRule,normalPeriodAmounts,pricingPeriodLabels,snapshotPeriod,type PricingMode} from "./pricing-periods";
 import "./package-repricing.css";
@@ -229,11 +231,11 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
   const [showCreate,setShowCreate] = useState(false);
   const [saving,setSaving] = useState(false);
   const [packageImages,setPackageImages] = useState<PackageImageSelection>({});
-  const [imageValidation,setImageValidation] = useState<Partial<Record<PackageImageKind,PackageImageValidation>>>({});
+  const [imageValidation,setImageValidation] = useState<Partial<Record<PackageImageSlot,PackageImageValidation>>>({});
   const [imageUploadError,setImageUploadError] = useState("");
   const [imageProject,setImageProject] = useState("");
   const [imageRetry,setImageRetry] = useState<{packageId:string;version:number}|null>(null);
-  const queuedImageCount = Number(Boolean(packageImages.main)) + Number(Boolean(packageImages.package));
+  const queuedImageCount = PACKAGE_IMAGE_SLOTS.filter(slot => packageImages[slot]).length;
   const hasPackageImages = queuedImageCount > 0;
   const imageSelectionBlocked = Object.values(imageValidation).some(Boolean);
   const imageRejected = Object.values(imageValidation).includes("rejected");
@@ -258,6 +260,11 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
   const historyRequests=useRef(new Map<string,AbortController>());
   const listController=useRef<AbortController|null>(null);
   const [form,setForm] = useState(()=>blankForm(marketFromPlatform(storePlatform)));
+  const imageMarkets = packageImageMarkets(form.markets);
+  const imageStore = editingStore?.name ?? storeName;
+  const imageProjectRequired = imageStore === "Mizino Premium";
+  const canChoosePackageImages = imageUploadsEnabled && imageMarkets.length > 0 &&
+    (imageProjectRequired || Boolean(packageImageDestination(imageStore, imageMarkets[0])));
   const [campaignPeriods,setCampaignPeriods] = useState<CampaignPeriod[]>([]);
   const [campaignMonths,setCampaignMonths] = useState<string[]>([]);
   const [nonCampaignMonths,setNonCampaignMonths] = useState<string[]>([]);
@@ -773,17 +780,24 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
   }
 
   async function sendPackageImages(saved: {packageId:string;version:number}) {
-    const payload = new FormData();
-    payload.set("packageId", saved.packageId);
-    payload.set("version", String(saved.version));
-    payload.set("project", imageProject);
-    for (const [kind, file] of Object.entries(packageImages)) {
-      if (file) payload.set(kind, file);
-    }
-    const response = await fetch("/api/packages/images", { method: "POST", body: payload });
-    if (!response.ok) {
-      const result = await response.json().catch(() => null);
-      throw new Error(typeof result?.error === "string" ? result.error : `Drive upload failed (HTTP ${response.status}). Try again.`);
+    for (const slot of PACKAGE_IMAGE_SLOTS) {
+      const file = packageImages[slot];
+      if (!file) continue;
+      const target = packageImageSlotTarget(slot, imageMarkets);
+      if (!target) throw new Error("Review the selling markets for the selected images.");
+      const payload = new FormData();
+      payload.set("packageId", saved.packageId);
+      payload.set("version", String(saved.version));
+      payload.set("project", imageProject);
+      payload.set("market", target.market);
+      payload.set(target.kind, file);
+      const response = await fetch("/api/packages/images", {
+        method: "POST", body: payload, signal: AbortSignal.timeout(60000),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(typeof result?.error === "string" ? result.error : `Drive upload failed (HTTP ${response.status}). Try again.`);
+      }
     }
   }
 
@@ -812,7 +826,12 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
       return;
     }
     if (!validateForm()) return;
-    if (hasPackageImages && (editingStore?.name??storeName) === "Mizino Premium" && !imageProject) {
+    if (hasPackageImages && (!canChoosePackageImages ||
+        PACKAGE_IMAGE_SLOTS.some(slot => packageImages[slot] && !packageImageSlotTarget(slot, imageMarkets)))) {
+      setImageUploadError("Review selling markets before saving with the selected images.");
+      return;
+    }
+    if (hasPackageImages && imageProjectRequired && !imageProject) {
       setImageUploadError("Choose Mizino Placenta or Mizino SlimPro before saving with images.");
       return;
     }
@@ -1142,14 +1161,14 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
         <strong>Images were not uploaded</strong>
         <p>{imageUploadError}</p>
       </div>}
-      {imageUploadsEnabled && <div className="form-section">
-        <PackageImageFields images={packageImages}
+      {canChoosePackageImages && <div className="form-section">
+        <PackageImageFields images={packageImages} markets={imageMarkets}
           onChange={(kind, file) => setPackageImages(current => ({ ...current, [kind]: file }))}
           onValidationChange={(kind, state) => {
             setImageValidation(current => ({ ...current, [kind]: state }));
             setImageUploadError("");
           }}
-          mizino={(editingStore?.name ?? storeName) === "Mizino Premium"} project={imageProject}
+          mizino={imageProjectRequired} project={imageProject}
           onProjectChange={setImageProject} disabled={saving || Boolean(imageRetry)} />
         {editingPackageId && !editingDraft && <p><small>Selected images upload to Drive when you save changes.</small></p>}
       </div>}

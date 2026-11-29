@@ -7,7 +7,8 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {applyBatchDates,applyBatchPricing,batchIssues,blankDates,dateIssues,sameBatchPrice,type BatchDates,type BatchPackage} from './package-batch-model';
 import {recurringEventIds,recurringEventLabels,type RecurringEventId} from './recurring-campaign';
 import './package-batch.css';
-import {PackageImageFields,type PackageImageKind,type PackageImageSelection} from './package-image-fields';
+import {PackageImageFields,type PackageImageSelection,type PackageImageValidation} from './package-image-fields';
+import {PACKAGE_IMAGE_SLOTS, packageBulkImageFileName, packageImageMarkets, packageImageSlotTarget, type PackageImageSlot} from './package-image-markets';
 import {packageImageIssue} from './package-image-validation';
 import {packageImageDestination} from './package-image-destination';
 import {linkCalculatorRows,readBatchSession,writeBatchSession,type CalculatorBatch} from './calculator-batch-entry';
@@ -52,8 +53,16 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
  const mizino=storeName==='Mizino Premium';
  const imageUploadsEnabled = staging || process.env.NEXT_PUBLIC_PACKAGE_DRIVE_PRODUCTION_UPLOADS_ENABLED === "1";
  const imageRows=imageUploadsEnabled&&(mizino||packageImageDestination(storeName,'MY'))
-  ? rows.filter(row=>Object.keys(row.prices).length===1&&row.prices.MY)
+  ? rows.filter(row=>packageImageMarkets(Object.keys(row.prices)).length)
   : [];
+ const [imageChecks,setImageChecks]=useState<Record<string,Partial<Record<PackageImageSlot,PackageImageValidation>>>>({});
+ const imageBlocked=imageRows.some(row=>PACKAGE_IMAGE_SLOTS.some(slot=>packageImageSlotTarget(slot,Object.keys(row.prices))&&imageChecks[row.id]?.[slot]));
+ const updateImage=(id:string,slot:PackageImageSlot,file?:File)=>{
+  setMedia(current=>{
+   const row=current[id]??{project:'',images:{}};
+   return {...current,[id]:{...row,images:{...row.images,[slot]:file}}};
+  });
+ };
  const [bulkPicking,setBulkPicking]=useState(false);
  const [bulkReport,setBulkReport]=useState<{selected:number;errors:string[]}|null>(null);
  const selectBulkImages=async(files:File[])=>{
@@ -64,11 +73,12 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
    const selections=await Promise.all(files.map(async file=>{
     const issue=await packageImageIssue(file).catch(()=>"The image could not be read.");
     if(issue)return {file,issue};
-    const match=/^(.*?)\s+[-–—]\s+(main|package)\.[^.]+$/i.exec(file.name);
+    const match=packageBulkImageFileName(file.name);
     if(!match)return {file,issue:'Name the file “Package Name — MAIN” or “Package Name — PACKAGE”.'};
-    const targets=imageRows.filter(row=>imageMatchKey(row.name)===imageMatchKey(match[1]));
+    const targets=imageRows.filter(row=>imageMatchKey(row.name)===imageMatchKey(match.packageName));
     if(targets.length!==1)return {file,issue:targets.length?'More than one package uses this name. Select the image on the package card.':'No package matches this file name.'};
-    return {file,id:targets[0].id,kind:match[2].toLowerCase() as PackageImageKind};
+    if(!packageImageSlotTarget(match.slot,Object.keys(targets[0].prices)))return {file,issue:'The SG suffix is for a package that sells in both MY and SG.'};
+    return {file,id:targets[0].id,kind:match.slot};
    }));
    const counts=new Map<string,number>();
    for(const item of selections){
@@ -110,15 +120,16 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
  const rowIssues=(row:BatchPackage,includeDates=true)=>batchIssues(row,rows,includeDates,!!calculatorBatch,listingIndex);
  const contentInvalid=rows.filter(p=>rowIssues(p,false).length),invalid=rows.filter(p=>rowIssues(p).length),chosen=rows.filter(p=>selected.includes(p.id));
  const openEditor=(id:string,fromPreview=false)=>{setFailure(null);setExpanded(id);setReturnToPreview(fromPreview);setIndividualDates(false);setDates(null);setError('');setStep(2);};
- const create=async()=>{if(saving.current||bulkPicking)return;saving.current=true;setBusy(true);setError('');try{
+ const create=async()=>{if(saving.current||bulkPicking||imageBlocked)return;saving.current=true;setBusy(true);setError('');try{
   if(rows.some(row=>rowIssues(row).length))throw Error('Fix all package issues before creating.');
   const uploads=journal?.imageUploads??{};
   const pending={...uploads};
   for(const row of rows){
    if(pending[row.id])continue;
    const choice=media[row.id];
-   const kinds=(['main','package'] as const).filter(kind=>choice?.images[kind]);
+   const kinds=PACKAGE_IMAGE_SLOTS.filter(slot=>choice?.images[slot]);
    if(!kinds.length)continue;
+   if(kinds.some(slot=>!packageImageSlotTarget(slot,Object.keys(row.prices))))throw Error(`Review the image markets for ${row.name}.`);
    if(!packageImageDestination(storeName,'MY',choice.project||undefined))throw Error('Choose a Media Resources project for each package with images.');
    pending[row.id]={project:choice.project,kinds};
   }
@@ -141,7 +152,10 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
     payload.set('packageId',receipt.packageId);
     payload.set('version',String(receipt.version));
     payload.set('project',pending[row.id].project);
-    payload.set(kind,file);
+    const target=packageImageSlotTarget(kind,Object.keys(row.prices));
+    if(!target)throw Error(`Review the image markets for ${row.name}.`);
+    payload.set('market',target.market);
+    payload.set(target.kind,file);
     const upload=await fetch('/api/packages/images',{method:'POST',body:payload,signal:AbortSignal.timeout(60000)}).catch(()=>null);
     if(!upload?.ok){
      const status=upload?.status;
@@ -239,6 +253,8 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
  {!journal&&imageRows.length>0&&<fieldset className="batch-panel" disabled={busy||bulkPicking}>
   <legend>Bulk Upload Images</legend>
   <p>Choose multiple images at once. Name files after the package, for example “Summer Set — MAIN.jpg” and “Summer Set — PACKAGE.jpg”.</p>
+  {imageRows.some(row=>packageImageMarkets(Object.keys(row.prices)).length===2)&&
+   <p><small>For an SG-only replacement, add SG before the image type, such as “Summer Set — SG — PACKAGE.jpg”.</small></p>}
   <p><small>JPG, PNG or WebP · Square (1:1) · Under 2 MB each</small></p>
   <label>Select images <input type="file" multiple accept="image/jpeg,image/png,image/webp"
    onChange={event=>{const files=Array.from(event.currentTarget.files??[]);event.currentTarget.value='';void selectBulkImages(files);}} /></label>
@@ -250,17 +266,19 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   </div>}
  </fieldset>}
  {rows.map(p=>{const result=journal?.results[p.id];return <article className={`batch-panel batch-preview-card${result?.kind==='rejected'?' batch-rejected':''}`} key={p.id}><div className="batch-card-heading"><h3>{p.name}</h3>{(!journal||result?.kind==='rejected')&&<button type="button" className={result?.kind==='rejected'?'batch-primary':'batch-secondary'} disabled={busy} onClick={()=>openEditor(p.id,true)}>{result?.kind==='rejected'?'Fix Package Errors':'Edit Package'}</button>}</div>{result&&<p role="status" className={['failed','rejected'].includes(result.kind)?'batch-error':''}><b>{result.kind==='created'?'Created':result.kind==='draft'?'Saved as Draft':result.kind==='rejected'?'Not Created':result.kind==='ready'?'Ready to Create':'Not Confirmed'}</b> · {result.message}</p>}{Object.entries(p.skus).filter(([,v])=>v).map(([k,v])=><p key={k}>{k} SKU: <b>{listingValues(v).join(' · ')}</b></p>)}{Object.entries(p.prices).map(([m,v])=><div className="batch-price-card" key={m}><b>{m} · {MARKET_CONFIG[m as MarketCode].symbol}</b><span>Original Price <s>{MARKET_CONFIG[m as MarketCode].symbol} {Number(v.original).toFixed(2)}</s></span><div><span>{p.pricingMode!=='split_normal'&&Number(v.normal)===Number(v.campaign||v.normal)?'Campaign Day & Normal Day Same Price':p.pricingMode==='split_normal'?'Normal Day · 1st–15th':'Normal Day Price'}</span><strong>{MARKET_CONFIG[m as MarketCode].symbol} {Number(v.normal).toFixed(2)}</strong></div>{(p.pricingMode==='split_normal'||Number(v.normal)!==Number(v.campaign||v.normal))&&<div><span>Campaign Day Price</span><strong>{MARKET_CONFIG[m as MarketCode].symbol} {Number(v.campaign||v.normal).toFixed(2)}</strong></div>}{p.pricingMode==='split_normal'&&<div><span>Normal Day · 16th–End</span><strong>{MARKET_CONFIG[m as MarketCode].symbol} {Number(v.normalLate).toFixed(2)}</strong></div>}</div>)}<DatesSummary row={p}/>{p.exportSnapshot&&<details className="batch-pricing-evidence"><summary>Calculator Settings · {adjustedPrices(p.prices,p.exportSnapshot,p.priceApplication)?'Price Adjusted':'Original Calculated Prices'}</summary>{p.exportSnapshot.scenarios.map(snapshot=><p key={snapshotPeriod(snapshot)}><b>{pricingPeriodLabels[snapshotPeriod(snapshot)]}</b> · {snapshot.pricingGoal==='facebookPayout'?'Match Meta Order Income':snapshot.pricingGoal==='sameCustomerPrice'?'Match Meta Buyer Payment':'Lower Than Meta'} · Meta RM {snapshot.facebookPrice.toFixed(2)} · Shopee RM {snapshot.suggestedShopeePrice.toFixed(2)}</p>)}{!calculatorBatch&&p.priceAdjustmentReason&&<p>Price Change Reason: {p.priceAdjustmentReason}</p>}</details>}<h4>Inventory Items</h4><ul>{p.items.filter(i=>i.sku||i.quantity).map((i,j)=><li key={j}>{i.sku}{i.name&&i.name!==i.sku?' · '+i.name:''} × {i.quantity}</li>)}</ul>
- {imageUploadsEnabled&&Object.keys(p.prices).length===1&&p.prices.MY&&(mizino||packageImageDestination(storeName,'MY'))&&
+ {imageRows.includes(p)&&
   (!journal||!!journal.imageUploads?.[p.id]?.kinds.length)&&<>
   {journal?.imageUploads?.[p.id]?.kinds.length ? <p role="status">Pending images: {journal.imageUploads[p.id].kinds.join(', ')}. Reselect the same files if needed.</p> : null}
   <PackageImageFields images={media[p.id]?.images??{}} project={journal?.imageUploads?.[p.id]?.project??media[p.id]?.project??''}
+   markets={packageImageMarkets(Object.keys(p.prices))} pending={journal?.imageUploads?.[p.id]?.kinds}
    mizino={mizino} disabled={busy||bulkPicking} projectLocked={!!journal?.imageUploads?.[p.id]}
+   onValidationChange={(slot,state)=>setImageChecks(current=>({...current,[p.id]:{...current[p.id],[slot]:state}}))}
    onProjectChange={project=>updateMedia(p.id,{project})}
-   onChange={(kind,file)=>updateMedia(p.id,{images:{...media[p.id]?.images,[kind]:file}})} />
+   onChange={(slot,file)=>updateImage(p.id,slot,file)}/>
   </>}
  </article>;})}</div>
  {error&&<p role="alert" className="package-image-error">{error}</p>}
- <div className="batch-save-actions batch-action-row">{!journal&&<button type="button" className="batch-secondary" disabled={busy} onClick={()=>{setExpanded(null);setStep(2);}}>Back to Edit</button>}<button className="batch-primary" type="button" disabled={busy||bulkPicking||!!invalid.length||!rows.length||!pendingImages&&!!journal&&journal.rows.every(r=>journal.results[r.id]&&!['failed','ready'].includes(journal.results[r.id].kind))} onClick={create}>{busy?'Saving Packages…':onlyImageRetry?'Retry Image Upload':journal?(Object.values(journal.results).some(r=>r.kind==='ready')?'Create Corrected Packages':'Retry Unconfirmed Packages'):`Create ${packageCount}`}</button>
+ <div className="batch-save-actions batch-action-row">{!journal&&<button type="button" className="batch-secondary" disabled={busy} onClick={()=>{setExpanded(null);setStep(2);}}>Back to Edit</button>}<button className="batch-primary" type="button" disabled={busy||bulkPicking||imageBlocked||!!invalid.length||!rows.length||!pendingImages&&!!journal&&journal.rows.every(r=>journal.results[r.id]&&!['failed','ready'].includes(journal.results[r.id].kind))} onClick={create}>{busy?'Saving Packages…':onlyImageRetry?'Retry Image Upload':journal?(Object.values(journal.results).some(r=>r.kind==='ready')?'Create Corrected Packages':'Retry Unconfirmed Packages'):`Create ${packageCount}`}</button>
  {journal&&<p role="status">{Object.values(journal.results).filter(r=>r.kind==='created').length} Created · {Object.values(journal.results).filter(r=>r.kind==='draft').length} Saved as Draft · {Object.values(journal.results).filter(r=>r.kind==='failed').length} Unconfirmed · {Object.values(journal.results).filter(r=>r.kind==='rejected').length} Need Correction</p>}</div></div>}
  {failure&&<FailureDialog journal={failure} onClose={()=>setFailure(null)} onFix={id=>openEditor(id,true)}/>}
  </section>;

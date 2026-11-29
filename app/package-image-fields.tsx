@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { packageImageIssue } from "./package-image-validation";
 
-export type PackageImageKind = "main" | "package";
-export type PackageImageSelection = Partial<Record<PackageImageKind, File>>;
+import type { PackageImageMarket, PackageImageSlot } from "./package-image-markets";
+
+export type { PackageImageKind } from "./package-image-markets";
+export type PackageImageSelection = Partial<Record<PackageImageSlot, File>>;
 export type PackageImageValidation = "checking" | "rejected" | undefined;
 
 function ImageField({ label, file, disabled, onChange, onValidationChange }: {
@@ -73,16 +75,28 @@ function ImageField({ label, file, disabled, onChange, onValidationChange }: {
   </div>;
 }
 
-export function PackageImageFields({ images, onChange, onValidationChange, mizino, project, onProjectChange, disabled, projectLocked = false }: {
+export function PackageImageFields({ images, onChange, onValidationChange, markets, pending = [],
+  mizino, project, onProjectChange, disabled, projectLocked = false }: {
   images: PackageImageSelection;
-  onChange: (kind: PackageImageKind, file?: File) => void;
-  onValidationChange?: (kind: PackageImageKind, state: PackageImageValidation) => void;
+  onChange: (slot: PackageImageSlot, file?: File) => void;
+  onValidationChange?: (slot: PackageImageSlot, state: PackageImageValidation) => void;
+  markets: readonly PackageImageMarket[];
+  pending?: readonly PackageImageSlot[];
   mizino: boolean;
   project: string;
   onProjectChange: (project: string) => void;
   projectLocked?: boolean;
   disabled: boolean;
 }) {
+  const [separateSG, setSeparateSG] = useState(false);
+  const both = markets.length === 2;
+  const pendingSG = pending.includes("sg-main") || pending.includes("sg-package");
+  const split = both && (separateSG || pendingSG || Boolean(images["sg-main"] || images["sg-package"]));
+  const imageField = (slot: PackageImageSlot, label: string) => (
+    <ImageField label={label} file={images[slot]} disabled={disabled}
+      onChange={file => onChange(slot, file)} onValidationChange={state => onValidationChange?.(slot, state)} />
+  );
+
   return <fieldset disabled={disabled}>
     <legend>Package Images</legend>
     <p><small>JPG, PNG or WebP · Square (1:1) · Under 2 MB each · <a href="/drive-privacy.html" target="_blank" rel="noopener noreferrer">Drive privacy notice</a></small></p>
@@ -93,9 +107,29 @@ export function PackageImageFields({ images, onChange, onValidationChange, mizin
         <option>Mizino SlimPro</option>
       </select>
     </label>}
+    {both && <div style={{ marginBlock: 10 }}>
+      <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <input type="checkbox" style={{ width: 16, height: 16, minWidth: 16, minHeight: 16, flex: "0 0 16px", padding: 0, margin: 0 }}
+          checked={split} disabled={pendingSG} onChange={event => {
+        const enabled = event.currentTarget.checked;
+        setSeparateSG(enabled);
+        if (!enabled) {
+          onChange("sg-main");
+          onChange("sg-package");
+          onValidationChange?.("sg-main", undefined);
+          onValidationChange?.("sg-package", undefined);
+        }
+      }} /> Use different images for SG</label>
+      <p><small>{split ? "Add only the SG images that differ. Empty SG slots use the shared images."
+        : "Upload once for both MY and SG."}</small></p>
+    </div>}
     <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
-      <ImageField label="Main image" file={images.main} disabled={disabled} onChange={file => onChange("main", file)} onValidationChange={state => onValidationChange?.("main", state)} />
-      <ImageField label="Package image" file={images.package} disabled={disabled} onChange={file => onChange("package", file)} onValidationChange={state => onValidationChange?.("package", state)} />
+      {imageField("main", split ? "MY main image" : "Main image")}
+      {imageField("package", split ? "MY package image" : "Package image")}
     </div>
+    {split && <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 14 }}>
+      {imageField("sg-main", "SG main image")}
+      {imageField("sg-package", "SG package image")}
+    </div>}
   </fieldset>;
 }
