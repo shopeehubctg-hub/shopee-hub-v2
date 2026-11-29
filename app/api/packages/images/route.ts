@@ -162,8 +162,9 @@ export async function POST(request: Request) {
           set drive_file_id = package_image_versions.drive_file_id
         returning drive_file_id, file_name, uploaded_at
       `;
-      const reserve = async (connection: Pick<typeof db, "execute">) => (await connection.execute<ImageReservation>(reservation))[0];
-      const record = requiresCurrent ? await db.transaction(async tx => {
+      const reserve = async (connection: Pick<typeof db, "execute">): Promise<ImageReservation | undefined> =>
+        (await connection.execute<ImageReservation>(reservation))[0];
+      const record: ImageReservation | undefined = requiresCurrent ? await db.transaction<ImageReservation | undefined>(async tx => {
         const [current] = await tx.execute<{id: string}>(sql`
           select id from public.packages where id = ${row.package.id} and tenant_id = ${membership.tenantId}
             and store_id = ${row.store.id} and deleted_at is null for update
