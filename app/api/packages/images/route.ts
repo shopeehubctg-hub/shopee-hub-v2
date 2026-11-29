@@ -164,7 +164,7 @@ export async function POST(request: Request) {
       `;
       const reserve = async (connection: Pick<typeof db, "execute">): Promise<ImageReservation | undefined> =>
         (await connection.execute<ImageReservation>(reservation))[0];
-      const record: ImageReservation | undefined = requiresCurrent ? await db.transaction<ImageReservation | undefined>(async tx => {
+      const record: ImageReservation | undefined = requiresCurrent ? await db.transaction(async (tx): Promise<ImageReservation | undefined> => {
         const [current] = await tx.execute<{id: string}>(sql`
           select id from public.packages where id = ${row.package.id} and tenant_id = ${membership.tenantId}
             and store_id = ${row.store.id} and deleted_at is null for update
@@ -174,12 +174,12 @@ export async function POST(request: Request) {
           select id from public.package_versions where package_id = ${row.package.id} order by version desc limit 1
         `);
         if (latest?.id !== row.version.id) {
-          const [previous] = await tx.execute<ImageReservation>(sql`
+          const previous: ImageReservation[] = await tx.execute<ImageReservation>(sql`
             select drive_file_id, file_name, uploaded_at from public.package_image_versions
             where package_version_id = ${row.version.id} and market = ${market} and kind = ${kind}
               and folder_id = ${folder} and sha256 = ${hash}
           `);
-          return previous;
+          return previous[0];
         }
         if (selectedSku) {
           const [listing] = await tx.execute<{sku: string}>(sql`
