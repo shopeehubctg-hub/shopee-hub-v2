@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { packageDriveOrigin, packageDriveOwner, packageDriveTenant, packageDriveUploadsEnabled, packageImageDriveToken, uploadPackageImage } from "../image-drive";
+import { packageDriveFolderStatus, packageDriveOrigin, packageDriveOwner, packageDriveTenant, packageDriveUploadsEnabled, packageImageDriveToken, uploadPackageImage } from "../image-drive";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "../../../../db";
 import { customerUsers, packages, packageVersions, stores } from "../../../../db/schema";
@@ -29,25 +29,9 @@ export async function GET(request: Request) {
         and has_table_privilege(current_user, 'public.package_image_versions', 'SELECT') as writable
     `);
     const token = await packageImageDriveToken();
-    const destinations = await Promise.all(packageImageDestinations().map(async ({ project, folder }) => {
-      try {
-        const response = await fetch(
-          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folder)}?fields=name,mimeType,trashed,capabilities(canAddChildren)&supportsAllDrives=true`,
-          { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(10000) },
-        );
-        const result = await response.json();
-        const insufficientScope = result.error?.details?.some?.(
-          (detail: { reason?: string }) => detail.reason === "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
-        );
-        const status = !response.ok ? (insufficientScope ? "drive_scope_required" : `drive_http_${response.status}`)
-          : result.trashed || result.mimeType !== "application/vnd.google-apps.folder" ? "not_an_active_folder"
-          : result.name !== "Dashboard Upload" ? "unexpected_folder_name"
-          : result.capabilities?.canAddChildren ? "writable" : "write_permission_required";
-        return { project, status };
-      } catch {
-        return { project, status: "unavailable" };
-      }
-    }));
+    const destinations = await Promise.all(packageImageDestinations().map(async ({ project, folder }) => ({
+      project, folder, status: await packageDriveFolderStatus(token, folder),
+    })));
     return Response.json({ tokenRefresh: "ok", databaseWriteAccess: storage?.writable === true, destinations },
       { headers: { "Cache-Control": "no-store" } });
   } catch {
@@ -124,6 +108,13 @@ export async function POST(request: Request) {
   if (!files.length) return new Response(null, { status: 400 });
   try {
     const token = await packageImageDriveToken();
+    const folderStatus = await packageDriveFolderStatus(token, folder);
+    if (folderStatus !== "writable") {
+      const error = folderStatus === "unavailable"
+        ? "Google Drive is temporarily unavailable. Retry the same images."
+        : "The project’s Dashboard Upload folder needs authorization. Ask your Dashboard administrator to connect it.";
+      return Response.json({ error }, { status: 503 });
+    }
     const saved: { kind: "main" | "package"; name: string; fileId: string }[] = [];
     for (const { kind, image, name } of files) {
       const hash = createHash("sha256").update(Buffer.from(await image.arrayBuffer())).digest("hex");

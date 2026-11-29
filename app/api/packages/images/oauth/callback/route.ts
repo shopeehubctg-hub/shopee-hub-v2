@@ -4,11 +4,10 @@ import { getChatGPTUser } from "../../../../../chatgpt-auth";
 import { customerUsers } from "../../../../../../db/schema";
 import { getDb } from "../../../../../../db";
 import { eq, sql } from "drizzle-orm";
-import { assertPackageDriveStorageConfigured, packageDriveOrigin, packageDriveOwner, packageDriveTenant, savePackageDriveRefreshToken } from "../../../image-drive";
+import { assertPackageDriveStorageConfigured, hasPackageDriveFileScope, packageDriveFileScope, packageDriveOrigin, packageDriveOwner, packageDriveTenant, savePackageDriveRefreshToken } from "../../../image-drive";
 
 const path = "/api/packages/images/oauth/callback";
 const cookie = "__Secure-package-drive-oauth";
-const driveScope = "https://www.googleapis.com/auth/drive";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -42,7 +41,7 @@ export async function GET(request: Request) {
       client_id:clientId, redirect_uri:redirectUri, response_type:"code", state,
       code_challenge:createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method:"S256", access_type:"offline", prompt:"consent", login_hint:packageDriveOwner,
-      scope:`openid email ${driveScope}`,
+      scope:`openid email ${packageDriveFileScope}`, include_granted_scopes:"false",
     });
     const reply = NextResponse.redirect("https://accounts.google.com/o/oauth2/v2/auth?" + params);
     reply.cookies.set(cookie, state + "." + verifier, {httpOnly:true, secure:true, sameSite:"lax", path, maxAge:600});
@@ -67,13 +66,13 @@ export async function GET(request: Request) {
     });
     const identity = await identityResponse.json();
     if (!identityResponse.ok || identity.email !== packageDriveOwner || identity.email_verified !== true) throw Error();
-    if (typeof tokens.scope !== "string" || !tokens.scope.split(/\s+/).includes(driveScope)) {
-      return new Response("Google Drive access was not granted. Restart authorization and select Google Drive access.", {
+    if (!hasPackageDriveFileScope(tokens.scope)) {
+      return new Response("File-level Google Drive access is required. Restart authorization and approve the requested file access.", {
         status: 403, headers: {"Referrer-Policy":"no-referrer","Cache-Control":"no-store"},
       });
     }
     await savePackageDriveRefreshToken(tokens.refresh_token);
-    const reply = NextResponse.redirect(origin + "/?section=packages");
+    const reply = NextResponse.redirect(origin + "/api/packages/images/folders");
     reply.cookies.set(cookie, "", {httpOnly:true,secure:true,sameSite:"lax",path,maxAge:0});
     reply.headers.set("Referrer-Policy","no-referrer");
     return reply;

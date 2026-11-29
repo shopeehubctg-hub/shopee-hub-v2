@@ -4,6 +4,15 @@ import { sql } from "drizzle-orm";
 import { getDb } from "../../../db";
 import { assertDeploymentIsolation, PRODUCTION_SUPABASE_REF, STAGING_SUPABASE_REF } from "../../deployment-isolation";
 
+export const packageDriveFileScope = "https://www.googleapis.com/auth/drive.file";
+
+export function hasPackageDriveFileScope(scope: unknown) {
+  if (typeof scope !== "string") return false;
+  const permissions = scope.trim().split(/\s+/);
+  const allowed = [packageDriveFileScope, "openid", "email", "https://www.googleapis.com/auth/userinfo.email"];
+  return permissions.includes(packageDriveFileScope) && permissions.every(permission => allowed.includes(permission));
+}
+
 export const packageDriveTenant = "j-packaging";
 export const packageDriveOwner = "shopeehub.ctg@gmail.com";
 
@@ -33,7 +42,7 @@ function driveEncryptionKey() {
 
 function driveTokenBinding() {
   const ref = assertDeploymentIsolation() === "staging" ? STAGING_SUPABASE_REF : PRODUCTION_SUPABASE_REF;
-  return Buffer.from(`package-drive:v1:${ref}:${packageDriveTenant}:${process.env.PACKAGE_DRIVE_CLIENT_ID}`);
+  return Buffer.from(`package-drive:v2:drive.file:${ref}:${packageDriveTenant}:${process.env.PACKAGE_DRIVE_CLIENT_ID}`);
 }
 
 export function assertPackageDriveStorageConfigured() {
@@ -45,7 +54,7 @@ export async function savePackageDriveRefreshToken(token: string) {
   const cipher = createCipheriv("aes-256-gcm", driveEncryptionKey(), iv);
   cipher.setAAD(driveTokenBinding());
   const encrypted = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
-  const value = "v1." + [iv, cipher.getAuthTag(), encrypted].map(part => part.toString("base64url")).join(".");
+  const value = "v2." + [iv, cipher.getAuthTag(), encrypted].map(part => part.toString("base64url")).join(".");
   const db = await getDb();
   await db.execute(sql`insert into private.package_drive_oauth (singleton, encrypted_token)
     values (true, ${value}) on conflict (singleton) do update set encrypted_token = excluded.encrypted_token`);
@@ -58,7 +67,7 @@ async function readPackageDriveRefreshToken() {
     select encrypted_token from private.package_drive_oauth where singleton = true`);
   if (!rows[0]) return undefined;
   const [version, ...parts] = rows[0].encrypted_token.split(".");
-  if (version !== "v1" || parts.length !== 3) throw new Error("Invalid Drive token envelope.");
+  if (version !== "v2" || parts.length !== 3) return undefined;
   const [iv, tag, encrypted] = parts.map(part => Buffer.from(part, "base64url"));
   const decipher = createDecipheriv("aes-256-gcm", key, iv);
   decipher.setAAD(driveTokenBinding());
@@ -86,8 +95,29 @@ export async function packageImageDriveToken() {
     signal: AbortSignal.timeout(10000),
   });
   const result = await response.json();
-  if (!response.ok || typeof result.access_token !== "string") throw new Error("Drive authorization failed.");
+  if (!response.ok || typeof result.access_token !== "string" || !hasPackageDriveFileScope(result.scope)) {
+    throw new Error("Drive authorization must be renewed with file-level access.");
+  }
   return result.access_token as string;
+}
+
+export async function packageDriveFolderStatus(token: string, folderId: string) {
+  const fields = "id,name,mimeType,trashed,isAppAuthorized,capabilities(canAddChildren)";
+  try {
+    const response = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folderId)}?fields=${fields}&supportsAllDrives=true`,
+      { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(10000) },
+    );
+    if (response.status === 403 || response.status === 404) return "authorization_required";
+    if (!response.ok) return "unavailable";
+    const folder = await response.json();
+    if (folder.id !== folderId || folder.trashed || folder.mimeType !== "application/vnd.google-apps.folder" ||
+        folder.name !== "Dashboard Upload") return "invalid_folder";
+    if (!folder.isAppAuthorized || !folder.capabilities?.canAddChildren) return "authorization_required";
+    return "writable";
+  } catch {
+    return "unavailable";
+  }
 }
 
 export async function uploadPackageImage(token: string, folderId: string, name: string, image: Blob, fileId: string) {
