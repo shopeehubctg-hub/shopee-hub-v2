@@ -58,13 +58,13 @@ export function packageImageDestinations() {
 
 /** Resolve only after validating the store and project against the package owner. */
 export function packageImageDestination(storeName: string, market: string, project?: string) {
-  if (market !== "MY" || !Object.hasOwn(dashboardUploadFolders, storeName)) return null;
+  if ((market !== "MY" && market !== "SG") || !Object.hasOwn(dashboardUploadFolders, storeName)) return null;
   const folders = dashboardUploadFolders[storeName];
   if (typeof folders === "string") return project ? null : folders;
   return project && Object.hasOwn(folders, project) ? folders[project] : null;
 }
 
-export function packageImageName(name: string, kind: "main" | "package", extension: "jpg" | "png" | "webp") {
+export function packageImageName(name: string, kind: "main" | "package", extension: "jpg" | "png" | "webp", market: "MY" | "SG" = "MY") {
   const label = name.replace(/[\\/\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
-  return `${Array.from(label || "Package").slice(0, 150).join("")} — ${kind.toUpperCase()}.${extension}`;
+  return `${Array.from(label || "Package").slice(0, 150).join("")} — ${market === "SG" ? "SG — " : ""}${kind.toUpperCase()}.${extension}`;
 }
