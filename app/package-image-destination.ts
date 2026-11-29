@@ -64,7 +64,9 @@ export function packageImageDestination(storeName: string, market: string, proje
   return project && Object.hasOwn(folders, project) ? folders[project] : null;
 }
 
-export function packageImageName(name: string, kind: "main" | "package", extension: "jpg" | "png" | "webp", market: "MY" | "SG" = "MY") {
-  const label = name.replace(/[\\/\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
-  return `${Array.from(label || "Package").slice(0, 150).join("")} — ${market === "SG" ? "SG — " : ""}${kind.toUpperCase()}.${extension}`;
+export function packageImageName(label: string, kind: "main" | "package", extension: "jpg" | "png" | "webp", market: "MY" | "SG" = "MY") {
+  const safeLabel = label.replace(/[\\/\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  const country = market === "SG" ? " SG" : "";
+  const name = Array.from(safeLabel || "Package").slice(0, 150).join("");
+  return `${name}${country}${kind === "main" ? " MAIN" : ""}.${extension}`;
 }
