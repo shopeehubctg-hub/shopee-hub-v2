@@ -108,7 +108,9 @@ export function PackageImageFields({ images, onChange, onValidationChange, marke
       </select>
     </label>}
     {both && <div style={{ marginBlock: 10 }}>
-      <label><input type="checkbox" checked={split} disabled={pendingSG} onChange={event => {
+      <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <input type="checkbox" style={{ width: 16, height: 16, minWidth: 16, minHeight: 16, flex: "0 0 16px", padding: 0, margin: 0 }}
+          checked={split} disabled={pendingSG} onChange={event => {
         const enabled = event.currentTarget.checked;
         setSeparateSG(enabled);
         if (!enabled) {
