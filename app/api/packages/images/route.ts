@@ -2,14 +2,14 @@ import { createHash } from "node:crypto";
 import { packageDriveFolderStatus, packageDriveOrigin, packageDriveOwner, packageDriveTenant, packageDriveUploadsEnabled, packageImageDriveToken, uploadPackageImage } from "../image-drive";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "../../../../db";
-import { customerUsers, packagePrices, packages, packageVersions, stores } from "../../../../db/schema";
+import { customerUsers, packagePlatformSkus, packagePrices, packages, packageVersions, stores } from "../../../../db/schema";
 import { getChatGPTUser } from "../../../chatgpt-auth";
 import { canAccessModule, canAccessStore } from "../../../module-access";
 import { packageImageExtensions, packageImageIssue, packageImageMaxBytes } from "../../../package-image-validation";
 import { packageImageDestination, packageImageDestinations, packageImageName } from "../../../package-image-destination";
 
-import { priceMarket } from "../../../markets";
-import { packageImageMarkets } from "../../../package-image-markets";
+import { marketDate, priceMarket } from "../../../markets";
+import { bulkImageIdentity, imageListingKey, packageImageMarkets, packageMainImageDate } from "../../../package-image-markets";
 
 const requestLimit = 2 * packageImageMaxBytes + 100_000;
 
@@ -83,6 +83,11 @@ export async function POST(request: Request) {
   const packageId = form?.get("packageId");
   const version = Number(form?.get("version"));
   const project = form?.get("project");
+  const requiresCurrent = form?.get("existing") === "1";
+  const selectedSku = form?.get("listingSku");
+  if (selectedSku !== null && selectedSku !== undefined && typeof selectedSku !== "string") {
+    return Response.json({ error: "Choose a valid Listing SKU." }, { status: 400 });
+  }
   if (typeof packageId !== "string" || !Number.isSafeInteger(version) || version < 1 || typeof project !== "string") {
     return new Response(null, { status: 400 });
   }
@@ -105,8 +110,15 @@ export async function POST(request: Request) {
   const folder = packageImageDestination(row.store.name, market, project || undefined);
   if (!folder) return Response.json({ error: "Media Resources is not configured for this project." }, { status: 422 });
 
-  const metadata = row.version.calculatorSettings?._packageMetadata as {name?: unknown} | undefined;
-  const packageName = typeof metadata?.name === "string" ? metadata.name : row.package.name;
+  const listings = await db.select({ sku: packagePlatformSkus.packageSku, platform: packagePlatformSkus.platform })
+    .from(packagePlatformSkus).where(and(eq(packagePlatformSkus.packageId, row.package.id),
+      eq(packagePlatformSkus.versionId, row.version.id), eq(packagePlatformSkus.storeId, row.store.id)));
+  const skuOrder = { Shopee: 0, Lazada: 1, "TikTok Shop": 2 } as const;
+  listings.sort((a, b) => skuOrder[a.platform] - skuOrder[b.platform] || a.sku.localeCompare(b.sku));
+  const findSku = (value: string) => listings.find(listing => imageListingKey(listing.sku) === imageListingKey(value))?.sku;
+  if (selectedSku && !findSku(selectedSku)) {
+    return Response.json({ error: "The selected SKU changed. Reload the list and match the image again." }, { status: 409 });
+  }
   const files: { kind: "main" | "package"; image: File; name: string }[] = [];
   for (const kind of ["main", "package"] as const) {
     const image = form?.get(kind);
@@ -115,7 +127,10 @@ export async function POST(request: Request) {
     const issue = await packageImageIssue(image).catch(() => "The image could not be read.");
     if (issue) return Response.json({ error: issue }, { status: image.size >= packageImageMaxBytes ? 413 : 400 });
     const extension = packageImageExtensions[image.type as keyof typeof packageImageExtensions];
-    files.push({ kind, image, name: packageImageName(packageName, kind, extension, market) });
+    const label = kind === "main" ? (packageMainImageDate(image.name) ?? marketDate(market))
+      : (findSku(selectedSku || bulkImageIdentity(image.name, kind, false).identifier) ?? listings[0]?.sku);
+    if (!label) return Response.json({ error: "This package version has no Listing SKU." }, { status: 422 });
+    files.push({ kind, image, name: packageImageName(label, kind, extension, market) });
   }
   if (!files.length) return new Response(null, { status: 400 });
   try {
@@ -139,16 +154,46 @@ export async function POST(request: Request) {
       if (!idsResponse.ok || typeof generatedId !== "string") throw new Error("Drive ID reservation failed");
 
       type ImageReservation = {drive_file_id: string; file_name: string; uploaded_at: string | null};
-      const reservations: ImageReservation[] = await db.execute<ImageReservation>(sql`
+      const reservation = sql`
         insert into public.package_image_versions
           (package_version_id, market, kind, folder_id, project_name, sha256, drive_file_id, file_name, mime_type, byte_size, actor)
         values (${row.version.id}, ${market}, ${kind}, ${folder}, ${project}, ${hash}, ${generatedId}, ${name}, ${image.type}, ${image.size}, ${user.email})
         on conflict (package_version_id, market, kind, folder_id, sha256) do update
           set drive_file_id = package_image_versions.drive_file_id
         returning drive_file_id, file_name, uploaded_at
-      `);
-      const record: ImageReservation | undefined = reservations[0];
-      if (!record) throw new Error("Image reservation failed");
+      `;
+      const reserve = async (connection: Pick<typeof db, "execute">) => (await connection.execute<ImageReservation>(reservation))[0];
+      const record = requiresCurrent ? await db.transaction(async tx => {
+        const [current] = await tx.execute<{id: string}>(sql`
+          select id from public.packages where id = ${row.package.id} and tenant_id = ${membership.tenantId}
+            and store_id = ${row.store.id} and deleted_at is null for update
+        `);
+        if (!current) return undefined;
+        const [latest] = await tx.execute<{id: string}>(sql`
+          select id from public.package_versions where package_id = ${row.package.id} order by version desc limit 1
+        `);
+        if (latest?.id !== row.version.id) {
+          const [previous] = await tx.execute<ImageReservation>(sql`
+            select drive_file_id, file_name, uploaded_at from public.package_image_versions
+            where package_version_id = ${row.version.id} and market = ${market} and kind = ${kind}
+              and folder_id = ${folder} and sha256 = ${hash}
+          `);
+          return previous;
+        }
+        if (selectedSku) {
+          const [listing] = await tx.execute<{sku: string}>(sql`
+            select package_sku as sku from public.package_platform_skus
+            where package_id = ${row.package.id} and version_id = ${row.version.id}
+              and store_id = ${row.store.id} and package_sku = ${findSku(selectedSku)}
+            limit 1
+          `);
+          if (!listing) return undefined;
+        }
+        return reserve(tx);
+      }) : await reserve(db);
+      if (!record) {
+        return Response.json({ error: "The saved package version changed. Reload the list and match the image again." }, { status: 409 });
+      }
       if (!record.uploaded_at) {
         try {
           await uploadPackageImage(token, folder, record.file_name, image, record.drive_file_id);
