@@ -1,4 +1,4 @@
-import type {PackageImageKind} from './package-image-fields';
+import type {PackageImageSlot} from './package-image-markets';
 import {platformListings} from './listing-skus';
 import {batchIssues,monthRange,sameBatchPrice,type BatchPackage,type BatchMarket} from './package-batch-model';
 import {defaultRecurringEvent,recurringEventWindow,type RecurringCampaignRule} from './recurring-campaign';
@@ -19,7 +19,7 @@ export function batchCreatePayload(row:BatchPackage,storeId:string,storeName:str
   components:row.items.filter(i=>i.sku||i.quantity).map(i=>({inventorySku:i.sku.trim(),name:i.name?.trim()||i.sku.trim(),quantity:Number(i.quantity),kind:'product'})),changeNote:row.exportId?'Created from Calculator prices':'Created with Batch Create'};
 }
 export type BatchSaveResult={kind:'created'|'draft'|'failed'|'rejected'|'ready';message:string;packageId?:string;version?:number};
-export type BatchSaveJournal={storeId:string;storeName:string;rows:BatchPackage[];requests:Record<string,string>;results:Record<string,BatchSaveResult>;active:boolean;imageUploads?:Record<string,{project:string;kinds:PackageImageKind[]}>};
+export type BatchSaveJournal={storeId:string;storeName:string;rows:BatchPackage[];requests:Record<string,string>;results:Record<string,BatchSaveResult>;active:boolean;imageUploads?:Record<string,{project:string;kinds:PackageImageSlot[]}>};
 export async function submitBatch(journal:BatchSaveJournal,persist:(journal:BatchSaveJournal)=>void,send:typeof fetch=fetch,fromCalculator=false){
  let next=structuredClone(journal);
  for(const row of next.rows){
