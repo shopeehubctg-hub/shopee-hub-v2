@@ -56,7 +56,7 @@ async function handle(request: Request) {
     const peer = room?.viewers[String(member.id)];
     const allowed = isAdmin || Boolean(room?.active && peer);
     if (!isAdmin && params.has("subscribe")) {
-      return reply({ allowed, subscription: salesCastSubscription(member.tenant, String(member.id)) });
+      return reply({ allowed, subscription: await salesCastSubscription(member.tenant, String(member.id)) });
     }
     return reply({ allowed });
   }

@@ -9,13 +9,12 @@ type Subscription = {
   endpoint: string;
   apiKey: string;
   topic: string;
-  token: string;
-  expiresAt: number;
+  renewInMs: number;
 };
 
 type Access = { allowed?: boolean; subscription?: Subscription | null };
 const liveRecheckMs = 25_000;
-const refreshLeadMs = 60_000;
+const subscriptionRetryMs = 60_000;
 
 export function useSalesCastAccess(viewerEmail: string | undefined, isAdmin: boolean, waitingScreen: boolean) {
   const [access, setAccess] = useState<{ email: string; allowed: boolean } | null>(null);
@@ -27,6 +26,11 @@ export function useSalesCastAccess(viewerEmail: string | undefined, isAdmin: boo
     const controller = new AbortController();
     const { signal } = controller;
     let realtime: RealtimeClient | undefined;
+    let renewalTimer: ReturnType<typeof setTimeout> | undefined;
+    let channel: ReturnType<RealtimeClient["channel"]> | undefined;
+    let subscribedTopic: string | undefined;
+    let renewAt = 0;
+    let subscribing = false;
     let resultTimer: ReturnType<typeof setTimeout> | undefined;
     let checking = false;
     let checkAgain = false;
@@ -76,54 +80,50 @@ export function useSalesCastAccess(viewerEmail: string | undefined, isAdmin: boo
     }
 
     async function subscribe() {
+      if (signal.aborted || subscribing) return;
+      subscribing = true;
+      clearTimeout(renewalTimer);
       try {
         const initial = await readAccess(!isAdmin);
         const subscription = initial.subscription;
-        if (!subscription || signal.aborted) return;
+        if (signal.aborted || isAdmin) return;
+        if (!subscription) {
+          if (channel) renewalTimer = setTimeout(() => void subscribe(), subscriptionRetryMs);
+          return;
+        }
         const { RealtimeClient: Client } = await import("@supabase/realtime-js");
         if (signal.aborted) return;
 
-        let current = subscription;
-        let refresh: Promise<string | null> | undefined;
-        let retryTokenAfter = 0;
-        const accessToken = async () => {
-          if (signal.aborted) return null;
-          if (Date.now() < current.expiresAt - refreshLeadMs || Date.now() < retryTokenAfter) {
-            return Date.now() < current.expiresAt ? current.token : null;
-          }
-          refresh ??= readAccess(true).then(result => {
-            if (result.subscription?.topic === current.topic) {
-              current = result.subscription;
-              return current.token;
-            }
-            retryTokenAfter = Date.now() + refreshLeadMs;
-            return null;
-          }).catch(() => {
-            retryTokenAfter = Date.now() + refreshLeadMs;
-            return Date.now() < current.expiresAt ? current.token : null;
-          }).finally(() => { refresh = undefined; });
-          return refresh;
-        };
-        realtime = new Client(subscription.endpoint, {
+        realtime ??= new Client(subscription.endpoint, {
           params: { apikey: subscription.apiKey },
-          accessToken,
         });
-        await realtime.setAuth(subscription.token);
-        if (signal.aborted) return;
-
-        realtime.channel(subscription.topic, { config: { private: true } })
+        const delay = Math.max(1_000, subscription.renewInMs + 1_000);
+        renewAt = Date.now() + delay;
+        renewalTimer = setTimeout(() => void subscribe(), delay);
+        if (subscribedTopic === subscription.topic) return;
+        subscribedTopic = subscription.topic;
+        const previous = channel;
+        channel = realtime.channel(subscription.topic, { config: { private: true } })
           .on("broadcast", { event: "cast_access_changed" }, () => { void check(); })
           .subscribe(status => {
-            // Read after every successful join to catch events missed during initial connection or reconnect.
-            if (status === "SUBSCRIBED") void check();
+            // Recheck after the join, including network reconnects.
+            if (status !== "SUBSCRIBED") return;
+            if (previous && previous !== channel) void realtime?.removeChannel(previous);
+            void check();
           });
       } catch {
-        if (!signal.aborted) void check();
+        if (!signal.aborted && channel) {
+          renewalTimer = setTimeout(() => void subscribe(), subscriptionRetryMs);
+        }
+      } finally {
+        subscribing = false;
       }
     }
 
     const checkWhenVisible = () => {
-      if (document.visibilityState === "visible") void check();
+      if (document.visibilityState !== "visible") return;
+      if (isAdmin || (channel && Date.now() < renewAt)) void check();
+      else void subscribe();
     };
     document.addEventListener("visibilitychange", checkWhenVisible);
     window.addEventListener("online", checkWhenVisible);
@@ -133,6 +133,7 @@ export function useSalesCastAccess(viewerEmail: string | undefined, isAdmin: boo
       checkAccess.current = () => {};
       controller.abort();
       clearTimeout(resultTimer);
+      clearTimeout(renewalTimer);
       document.removeEventListener("visibilitychange", checkWhenVisible);
       window.removeEventListener("online", checkWhenVisible);
       if (realtime) void realtime.disconnect().catch(() => {});

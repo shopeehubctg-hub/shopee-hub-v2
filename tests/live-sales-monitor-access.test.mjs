@@ -22,12 +22,10 @@ test("idle Dashboard stays quiet and grant/revoke notifications use the authorit
     endpoint: "wss://example.test/realtime/v1",
     apiKey: "public",
     topic: "private-test-channel",
-    token: "test-token",
-    expiresAt: Date.now() + 900_000,
+    renewInMs: 900_000,
   };
 
   class RealtimeClient {
-    async setAuth(token) { assert.equal(token, subscription.token); }
     async disconnect() { cleanup = true; }
     channel(topic, options) {
       assert.equal(topic, subscription.topic);
@@ -76,7 +74,8 @@ test("idle Dashboard stays quiet and grant/revoke notifications use the authorit
   await setImmediate();
   assert.equal(state.allowed, false);
   assert.equal(calls.length, 2);
-  assert.equal(timers.size, 0, "no scheduled status requests while the viewer is idle");
+  assert.equal(timers.size, 1, "an idle viewer only schedules subscription renewal");
+  assert.ok([...timers.values()][0].delay > 800_000);
 
   broadcast({ payload: { allowed: true } });
   await setImmediate();
@@ -86,14 +85,16 @@ test("idle Dashboard stays quiet and grant/revoke notifications use the authorit
   broadcast();
   await setImmediate();
   assert.equal(state.allowed, true);
-  assert.equal([...timers.values()][0].delay, 25_000, "only a live viewer gets expiry recovery");
+  assert.equal(timers.size, 2);
+  assert.ok([...timers.values()].some(timer => timer.delay === 25_000), "only a live viewer gets expiry recovery");
 
   allowed = false;
   broadcast();
   await setImmediate();
   assert.equal(state.allowed, false);
-  assert.equal(timers.size, 0, "revocation clears the recovery timer");
+  assert.equal(timers.size, 1, "revocation clears the recovery timer");
   unmount();
   await setImmediate();
   assert.equal(cleanup, true);
+  assert.equal(timers.size, 0);
 });
