@@ -17,8 +17,12 @@ import {isMarket} from './markets';
 type Lookup = {input:HTMLInputElement;row:number;slot:string;query:string};
 type GridDraft = {rows:GridRow[];choice:MarketChoice;mode:GridMode;slots:number};
 const pageSize = 12;
-export function PackageEntryGrid({storeId, busy, onEdit, onReview, calculatorBatch, defaultMarket}: {
-  defaultMarket:MarketChoice; calculatorBatch?:CalculatorBatch; storeId: string; busy: boolean; onEdit: () => void; onReview: (rows: BatchPackage[]) => void;
+export type PackageGridPreview = ReturnType<typeof gridReview> | null;
+export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, showErrors, submitRef, calculatorBatch, defaultMarket}: {
+  defaultMarket:MarketChoice; calculatorBatch?:CalculatorBatch; storeId: string; busy: boolean; onEdit: () => void; onReview?: (rows: BatchPackage[]) => void;
+  onPreview?: (preview: PackageGridPreview) => void;
+  showErrors?: boolean;
+  submitRef?: React.RefObject<HTMLButtonElement | null>;
 }) {
   const draftKey=calculatorBatch && 'calculator-grid:'+calculatorBatch.id;
   const [draft]=useState(()=>readBatchSession<GridDraft>(draftKey));
@@ -27,6 +31,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, calculatorBat
   const [mode, setMode] = useState<GridMode>(draft?.mode ?? 'product');
   const [slots, setSlots] = useState(Math.max(DEFAULT_GRID_ITEM_SLOTS,draft?.slots??0));
   const [addCount,setAddCount]=useState('1');
+  const addColumnsMenu=useRef<HTMLDetailsElement>(null);
   const [lookup,setLookup]=useState<Lookup|null>(null);
   const [addingProduct, setAddingProduct] = useState<Lookup | null>(null);
   const addProductButton = useRef<HTMLButtonElement>(null);
@@ -102,7 +107,9 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, calculatorBat
       setRows(next.rows); setSlots(next.slots); setMessage(''); onEdit();
     } catch(err) {setMessage((err as Error).message);}
   }
-  const issues = useMemo(() => validate ? gridReview(rows, choice, slots, products ?? [], calculatorBatch?.entries).issues : [], [rows, choice, slots, products, validate, calculatorBatch]);
+  const preview = useMemo(() => products ? gridReview(rows, choice, slots, products, calculatorBatch?.entries) : null, [rows, choice, slots, products, calculatorBatch]);
+  useEffect(() => { onPreview?.(preview); }, [onPreview, preview]);
+  const issues = validate || showErrors ? preview?.issues ?? [] : [];
   const goToCell = (row:number, col:number) => {
     if (row < 0 || row >= (calculatorBatch?.entries.length ?? MAX_GRID_ROWS)) return;
     setRows(current => current.length > row ? current : [...current, {}]);
@@ -134,7 +141,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, calculatorBat
       goToCell(first.row, Math.max(0, columns.findIndex(c => first.fields.includes(c.key))));
       return;
     }
-    setMessage(''); onReview(result.rows);
+    setMessage(''); onReview?.(result.rows);
   }
   const start = page * pageSize;
   return <div className="batch-grid-panel">
@@ -145,10 +152,25 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, calculatorBat
         const cell=table.current?.querySelector<HTMLInputElement>('tbody input[role="combobox"]');
         cell?.scrollIntoView({block:'nearest',inline:'center'});cell?.focus();
       }}>Product Library</button>
-      <div className="batch-item-columns"><label>Columns to add<input type="number" min="1" max={MAX_INVENTORY_ITEMS-slots} value={addCount} disabled={busy||slots===MAX_INVENTORY_ITEMS} onChange={e=>setAddCount(e.target.value)}/></label>
-      <button type="button" className="batch-secondary" disabled={busy || !Number.isInteger(Number(addCount)) || Number(addCount)<1 || slots+Number(addCount)>MAX_INVENTORY_ITEMS} onClick={()=>{
-        focusTarget.current=[page*pageSize,columns.length];setSlots(slots+Number(addCount));setMessage('');
-      }}>Add columns</button><span>{slots} / {MAX_INVENTORY_ITEMS}</span></div>
+      <div className="batch-item-columns">
+        {slots < MAX_INVENTORY_ITEMS && <details className="batch-add-columns" ref={addColumnsMenu}>
+          <summary className="batch-secondary">Add columns</summary>
+          <form onSubmit={event=>{
+            event.preventDefault();
+            const count=Number(addCount);
+            if(busy||!Number.isInteger(count)||count<1||count>MAX_INVENTORY_ITEMS-slots)return;
+            focusTarget.current=[page*pageSize,columns.length];
+            setSlots(slots+count);
+            setAddCount('1');
+            setMessage('');
+            if(addColumnsMenu.current)addColumnsMenu.current.open=false;
+          }}>
+            <label>Columns to add<input type="number" min="1" max={MAX_INVENTORY_ITEMS-slots} required value={addCount} disabled={busy} onChange={event=>setAddCount(event.currentTarget.value)}/></label>
+            <button type="submit" className="batch-secondary" disabled={busy}>Add</button>
+          </form>
+        </details>}
+        <span>{slots} / {MAX_INVENTORY_ITEMS}</span>
+      </div>
     </div>
     <p id="batch-grid-help">{calculatorBatch ? 'Your three Calculator prices are filled in. Add original prices, platform SKUs and products for the selected packages.' : 'One package per row.'} Paste multiple rows, or use Tab to move across and Enter to move down. In a platform SKU cell, paste one listing SKU per line for the same package.</p>
     {catalogError && <p role="alert" className="batch-error">{catalogError} <button type="button" className="batch-text-button" onClick={()=>setAttempt(attempt+1)}>Retry product library</button></p>}
@@ -242,7 +264,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, calculatorBat
             if (e.shiftKey) lookup.input.focus();
             else if (nextColumn < columns.length) goToCell(lookup.row, nextColumn);
             else if (lookup.row + 1 < rows.length) goToCell(lookup.row + 1, 0);
-            else reviewButton.current?.focus();
+            else (submitRef?.current ?? reviewButton.current)?.focus();
           }
         }}>+ Add New Product</button>}
     </div>,document.body)}
@@ -261,8 +283,8 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, calculatorBat
         setAddingProduct(null);
       }}/>}
     <div className="batch-grid-footer">{!calculatorBatch&&<button type="button" disabled={busy||rows.length>=MAX_GRID_ROWS} className="batch-secondary" onClick={()=>goToCell(rows.length,0)}>+ Add row</button>}
-      {rows.length>pageSize&&<><button type="button" disabled={page===0} className="batch-text-button" onClick={()=>setPage(page-1)}>Previous</button><span>Rows {start+1}–{Math.min(start+pageSize,rows.length)} of {rows.length}</span><button type="button" disabled={start+pageSize>=rows.length} className="batch-text-button" onClick={()=>setPage(page+1)}>Next</button></>}
-      <button ref={reviewButton} type="button" className="batch-primary" disabled={busy||!products} onClick={review}>{busy?'Checking packages…':'Review Packages'}</button>
+      {rows.length>pageSize&&<><button type="button" disabled={page===0} className="batch-text-button" onClick={()=>setPage(page-1)}>Previous</button><span>Rows {start+1}–{Math.min(start+pageSize,rows.length)} of {rows.length}</span><button type="button" disabled={start+pageSize>=rows.length} className="batch-text-button" onClick={()=>setPage(page+1)}>Next rows</button></>}
+      {onReview&&<button ref={reviewButton} type="button" className="batch-primary" disabled={busy||!products} onClick={review}>{busy?'Checking packages…':'Review Packages'}</button>}
     </div>
   </div>;
 }

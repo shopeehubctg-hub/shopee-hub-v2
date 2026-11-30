@@ -12,6 +12,8 @@ import type {PricingEvidence} from "./pricing-evidence";
 import {InventorySkuPicker} from "./inventory-sku-picker";
 import type {CalculatorBatch} from "./calculator-batch-entry";
 import {PackageBatchPreview} from "./package-batch-preview";
+import {PackageBulkImages, type BulkImageAssignment} from "./package-bulk-images";
+import {checkPackageImageFolders} from "./package-image-readiness";
 
 import { MARKET_CODES, MARKET_CONFIG, isMarket, marketMoney, marketFromPlatform, marketDate, type MarketCode } from "./markets";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -218,6 +220,9 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
   const [canDelete,setCanDelete] = useState(false);
   const [canExportKits,setCanExportKits] = useState(false);
   const [selectedKitIds,setSelectedKitIds] = useState<string[]>([]);
+  const [bulkImageStore,setBulkImageStore] = useState<string|null>(null);
+  const [bulkImageProject,setBulkImageProject] = useState("");
+  const [bulkImagePending,setBulkImagePending] = useState(false);
   const [kitPreview,setKitPreview] = useState<KitExportPreview|null>(null);
   const [kitBusy,setKitBusy] = useState(false);
   const [kitError,setKitError] = useState("");
@@ -263,6 +268,7 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
   const imageMarkets = packageImageMarkets(form.markets);
   const imageStore = editingStore?.name ?? storeName;
   const imageProjectRequired = imageStore === "Mizino Premium";
+  const packageImageRequired = imageUploadsEnabled && imageMarkets.length > 0 && (!editingPackageId || editingDraft);
   const canChoosePackageImages = imageUploadsEnabled && imageMarkets.length > 0 &&
     (imageProjectRequired || Boolean(packageImageDestination(imageStore, imageMarkets[0])));
   const [campaignPeriods,setCampaignPeriods] = useState<CampaignPeriod[]>([]);
@@ -291,6 +297,12 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
   const hasPackageScope=Boolean(storeId);
   const hasSelectedStore=Boolean(storeId&&storeId!=="all");
   const allStoresSelected=storeId==="all";
+  const bulkImageTargets = useMemo(()=>items.filter(item => item.storeId===storeId && item.version>0 &&
+    !item.pendingVersion && packageImageMarkets(sellingMarkets(item)).length &&
+    (item.storeName === "Mizino Premium" || storeName === "Mizino Premium" ||
+      Boolean(packageImageDestination(item.storeName ?? storeName,"MY"))))
+    .map(item=>({id:item.id,name:item.name,version:item.version,
+      markets:sellingMarkets(item),skus:item.platforms.map(line=>line.packageSku)})),[items,storeId,storeName]);
 
   function setHistoryOpen(id:string|null){historyOpenId.current=id;setOpenHistory(id);}
   function historyKey(item:PackageItem,environment=packageEnvironment){return `${environment}:${item.storeId}:${item.id}:${item.version}:${item.pendingVersion??""}`;}
@@ -779,6 +791,41 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
     return errors.length===0;
   }
 
+  async function uploadExistingImages(entries:BulkImageAssignment[]) {
+    const completed:string[]=[];
+    const issues:string[]=[];
+    if (storeName === "Mizino Premium" && !bulkImageProject) {
+      return {completed,issues:["Choose Mizino Placenta or Mizino SlimPro first."]};
+    }
+    for (const entry of entries) {
+      const item=bulkImageTargets.find(target=>target.id===entry.targetId);
+      const target=item && packageImageSlotTarget(entry.slot,item.markets);
+      if (!item || !target) {
+        issues.push(entry.file.name+": Reload the package list and check the selected market.");
+        continue;
+      }
+      const payload=new FormData();
+      payload.set("packageId",item.id);
+      payload.set("version",String(item.version));
+      payload.set("existing","1");
+      payload.set("market",target.market);
+      payload.set("project",bulkImageProject);
+      if (entry.listingSku) payload.set("listingSku",entry.listingSku);
+      payload.set(target.kind,entry.file);
+      try {
+        const response=await fetch("/api/packages/images",{method:"POST",body:payload,signal:AbortSignal.timeout(60000)});
+        if (!response.ok) {
+          const result=await response.json().catch(()=>null);
+          throw new Error(typeof result?.error==="string"?result.error:`Upload failed (HTTP ${response.status}).`);
+        }
+        completed.push(entry.key);
+      } catch (error) {
+        issues.push(entry.file.name+": "+(error instanceof Error?error.message:"Upload failed."));
+      }
+    }
+    return {completed,issues};
+  }
+
   async function sendPackageImages(saved: {packageId:string;version:number}) {
     for (const slot of PACKAGE_IMAGE_SLOTS) {
       const file = packageImages[slot];
@@ -826,6 +873,14 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
       return;
     }
     if (!validateForm()) return;
+    if (mode === "publish" && packageImageRequired && !canChoosePackageImages) {
+      setImageUploadError(`${imageStore}: Ask your Dashboard administrator to set up a Dashboard Upload folder before creating packages.`);
+      return;
+    }
+    if (mode === "publish" && packageImageRequired && !packageImages.package) {
+      setImageUploadError("Add a package image before creating this package. A main image is optional.");
+      return;
+    }
     if (hasPackageImages && (!canChoosePackageImages ||
         PACKAGE_IMAGE_SLOTS.some(slot => packageImages[slot] && !packageImageSlotTarget(slot, imageMarkets)))) {
       setImageUploadError("Review selling markets before saving with the selected images.");
@@ -853,9 +908,13 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
     setFormErrors([]);
     try {
       if (hasPackageImages) {
-        const readiness = await fetch("/api/packages/images", { method: "HEAD", cache: "no-store" }).catch(() => null);
-        if (!readiness?.ok) {
-          setImageUploadError("Drive is unavailable. Your changes have not been saved. Try again or clear the images to save without them.");
+        try {
+          await checkPackageImageFolders(editingStore?.id ?? storeId, PACKAGE_IMAGE_SLOTS.flatMap(slot => {
+            const target = packageImages[slot] && packageImageSlotTarget(slot, imageMarkets);
+            return target ? [{ market: target.market, project: imageProject }] : [];
+          }));
+        } catch (error) {
+          setImageUploadError(error instanceof Error ? error.message : "Drive could not be checked before saving.");
           return;
         }
       }
@@ -1100,10 +1159,26 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
         {!staging&&<a href={HISTORY_SHEET_URL} target="_blank" rel="noopener noreferrer">Google Sheet History</a>}
         <span>{sampleMode?"Sample data":!hasPackageScope?"Select a Store":allStoresSelected?"Accessible Stores":source==="sheet-migration-preview"?"Sheet Migration Preview":"Live Database"}</span>
         {!sampleMode&&canExportKits&&hasSelectedStore&&loadedStoreId===storeId&&source==="database"&&<button type="button" className="kit-export-button" onClick={previewKitExport} disabled={!selectedKitIds.length||kitBusy}>Generate Fulfillment Sheet{selectedKitIds.length?` (${selectedKitIds.length})`:""}</button>}
+        {imageUploadsEnabled&&!sampleMode&&canCreate&&hasSelectedStore&&loadedStoreId===storeId&&source==="database"&&bulkImageTargets.length>0&&
+          <button type="button" className="secondary" aria-expanded={bulkImageStore===storeId} aria-controls="existing-package-bulk-images" onClick={()=>{
+            setBulkImageStore(current=>current===storeId?null:storeId);
+            setBulkImageProject("");
+            setBulkImagePending(false);
+          }}>Bulk Upload Images</button>}
         {!sampleMode&&canCreate&&hasSelectedStore&&<button type="button" onClick={()=>setBatchStore(storeId)}>Create Packages</button>}
       </div>
     </div>
 
+    {bulkImageStore===storeId&&imageUploadsEnabled&&!sampleMode&&canCreate&&hasSelectedStore&&loadedStoreId===storeId&&source==="database"&&bulkImageTargets.length>0&&
+      <section id="existing-package-bulk-images" aria-label="Upload images for existing packages" style={{marginBlock:16}}>
+        {storeName==="Mizino Premium"&&<label>Media Resources project
+          <select disabled={bulkImagePending} value={bulkImageProject} onChange={event=>setBulkImageProject(event.currentTarget.value)}>
+            <option value="">Select project</option><option>Mizino Placenta</option><option>Mizino SlimPro</option>
+          </select>
+        </label>}
+        <PackageBulkImages key={storeId} targets={bulkImageTargets} uploadImmediately
+          disabled={storeName==="Mizino Premium"&&!bulkImageProject} onPendingChange={setBulkImagePending} onConfirm={uploadExistingImages}/>
+      </section>}
     {sampleMode&&canShowSamples&&!standaloneCreate&&<div className="package-sample-toolbar"><span role="status">{sampleMode?"Sample data · Read only":""}</span><button type="button" disabled={saving||showCreate} aria-pressed={sampleMode} onClick={()=>{resetListScope();setFilter("all");setDurationFilter("all");setCountryFilter("all");setSearch("");setSampleMode(value=>!value);}}>{sampleMode?"Back to real data":"View sample data"}</button></div>}
 
     <p className="package-summary-scope">Summary · {sampleMode?"All sample packages":storeName} · All selling countries</p>
@@ -1162,7 +1237,7 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
         <p>{imageUploadError}</p>
       </div>}
       {canChoosePackageImages && <div className="form-section">
-        <PackageImageFields images={packageImages} markets={imageMarkets}
+        <PackageImageFields images={packageImages} markets={imageMarkets} packageRequired={packageImageRequired}
           onChange={(kind, file) => setPackageImages(current => ({ ...current, [kind]: file }))}
           onValidationChange={(kind, state) => {
             setImageValidation(current => ({ ...current, [kind]: state }));
