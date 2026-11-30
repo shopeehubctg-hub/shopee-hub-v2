@@ -76,7 +76,7 @@ function ImageField({ label, file, disabled, onChange, onValidationChange }: {
 }
 
 export function PackageImageFields({ images, onChange, onValidationChange, markets, pending = [],
-  mizino, project, onProjectChange, disabled, projectLocked = false }: {
+  mizino, project, onProjectChange, disabled, projectLocked = false, packageRequired = false }: {
   images: PackageImageSelection;
   onChange: (slot: PackageImageSlot, file?: File) => void;
   onValidationChange?: (slot: PackageImageSlot, state: PackageImageValidation) => void;
@@ -86,6 +86,7 @@ export function PackageImageFields({ images, onChange, onValidationChange, marke
   project: string;
   onProjectChange: (project: string) => void;
   projectLocked?: boolean;
+  packageRequired?: boolean;
   disabled: boolean;
 }) {
   const [separateSG, setSeparateSG] = useState(false);
@@ -124,8 +125,8 @@ export function PackageImageFields({ images, onChange, onValidationChange, marke
         : "Upload once for both MY and SG."}</small></p>
     </div>}
     <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
-      {imageField("main", split ? "MY main image" : "Main image")}
-      {imageField("package", split ? "MY package image" : "Package image")}
+      {imageField("main", split ? "MY main image (optional)" : "Main image (optional)")}
+      {imageField("package", (split ? "MY package image" : "Package image") + (packageRequired ? " (required)" : ""))}
     </div>
     {split && <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 14 }}>
       {imageField("sg-main", "SG main image")}
