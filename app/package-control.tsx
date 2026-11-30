@@ -1162,7 +1162,7 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
             <option value="">Select project</option><option>Mizino Placenta</option><option>Mizino SlimPro</option>
           </select>
         </label>}
-        <PackageBulkImages key={storeId} targets={bulkImageTargets} confirmLabel="Upload images"
+        <PackageBulkImages key={storeId} targets={bulkImageTargets} uploadImmediately
           disabled={storeName==="Mizino Premium"&&!bulkImageProject} onPendingChange={setBulkImagePending} onConfirm={uploadExistingImages}/>
       </section>}
     {sampleMode&&canShowSamples&&!standaloneCreate&&<div className="package-sample-toolbar"><span role="status">{sampleMode?"Sample data · Read only":""}</span><button type="button" disabled={saving||showCreate} aria-pressed={sampleMode} onClick={()=>{resetListScope();setFilter("all");setDurationFilter("all");setCountryFilter("all");setSearch("");setSampleMode(value=>!value);}}>{sampleMode?"Back to real data":"View sample data"}</button></div>}
