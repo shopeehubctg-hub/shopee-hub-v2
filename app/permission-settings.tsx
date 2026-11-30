@@ -131,7 +131,6 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
   const [editEntityMonth, setEditEntityMonth] = useState(malaysiaMonth);
   const storeRequest = useRef<{ payload: string; id: string } | null>(null);
   const userRequest = useRef<{ payload: string; id: string } | null>(null);
-  const folderAccessRequest = useRef<{ payload: string; id: string } | null>(null);
   const storeModalRef = useRef<HTMLDivElement>(null);
   const storeNameInputRef = useRef<HTMLInputElement>(null);
   const storeReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -372,27 +371,6 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
       setSaving(false);
     }
   }
-  async function setDashboardUploadAccess() {
-    if (!isSuperAdmin || !editing || !editing.editable || editing.role!=="manager" || saving) return;
-    const payload = {id:editing.id,canOpenDashboardUpload:!editing.canOpenDashboardUpload,expectedVersion:editing.permissionsVersion};
-    const payloadText=JSON.stringify(payload);
-    if (folderAccessRequest.current?.payload!==payloadText) folderAccessRequest.current={payload:payloadText,id:crypto.randomUUID()};
-    setUserError("");
-    setSaving(true);
-    try {
-      const response=await fetch("/api/admin/users",{method:"PATCH",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({...payload,requestId:folderAccessRequest.current.id})});
-      const result=await response.json();
-      if (!response.ok) {setUserError(result.error||"Unable to update Dashboard Upload access");return;}
-      const updated=(result as UserData).users.find(user=>user.id===payload.id);
-      if (!updated) {setUserError("Refresh Permission Settings to verify the shortcut.");return;}
-      setData(result);
-      setEditing(current=>current?.id===updated.id?{...current,permissionsVersion:updated.permissionsVersion,canOpenDashboardUpload:updated.canOpenDashboardUpload}:current);
-      folderAccessRequest.current=null;
-    } catch {
-      setUserError("Unable to verify Dashboard Upload access. Try again.");
-    } finally {setSaving(false);}
-  }
   async function saveUser() {
     if (!editing || !editing.editable) return;
     setUserError("");
@@ -404,6 +382,9 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
         enabledModules: (isSuperAdmin ? editing.enabledModules : editing.enabledModules.filter(id => access?.grantableModules.includes(id))).filter(id=>editing.moduleAccessMode==="custom"||!id.startsWith("overview_")),
         storeAccessMode: isSuperAdmin ? editing.storeAccessMode : "selected", storeIds: editing.storeIds,
         ...(isSuperAdmin ? { role: editing.role, canManagePermissions: editing.canManagePermissions } : {}),
+        ...(isSuperAdmin && editing.role==="manager" &&
+          Boolean(editing.canOpenDashboardUpload)!==Boolean(data?.users.find(user=>user.id===editing.id)?.canOpenDashboardUpload)
+          ? {canOpenDashboardUpload: Boolean(editing.canOpenDashboardUpload)} : {}),
         expectedVersion: editing.permissionsVersion,
       };
       const payloadText = JSON.stringify(payload);
@@ -468,11 +449,21 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
       if(!next.enabledModules.includes("overview"))next.enabledModules=next.enabledModules.filter(id=>id!=="overview_leaderboard"&&id!=="overview_leaderboard_all_stores"&&id!=="overview_store_sales");
       if(!next.enabledModules.includes("overview_leaderboard"))next.enabledModules=next.enabledModules.filter(id=>id!=="overview_leaderboard_all_stores");
       if (next.role === "superadmin") next.canManagePermissions = false;
+      if (next.role !== "manager" || (!next.active && !data?.users.find(user=>user.id===next.id)?.canOpenDashboardUpload))
+        next.canOpenDashboardUpload = false;
       if(next.role==="customer"&&patch.enabledModules?.includes("live_calendar")&&next.storeAccessMode==="all")
         return {...next,storeAccessMode:"selected",storeIds:[]};
       return next;
     });
   }
+  const dashboardUploadOption=isSuperAdmin&&editing?.role==="manager" ? (
+    <label title="Google Drive sharing permissions apply.">
+      <input type="checkbox" checked={editing.canOpenDashboardUpload===true}
+        disabled={saving||!editing.editable||(!editing.active&&!editing.canOpenDashboardUpload)}
+        onChange={event=>updateEditing({canOpenDashboardUpload:event.currentTarget.checked})} />
+      <span>Dashboard Upload shortcut</span>
+    </label>
+  ) : null;
   if (!data) return <div className="permission-page"><section className="permission-hero permission-heading"><div><h2>Permission settings</h2></div></section>{loadError?<div className="access-error" role="alert">{loadError} <button type="button" onClick={loadUsers}>Retry</button></div>:<div className="access-toolbar card" role="status" aria-busy="true">Loading permissions…</div>}</div>;
   return (
     <div className="permission-page" onClick={event=>{if(!(event.target as HTMLElement).closest('.directory-menu'))document.querySelectorAll<HTMLDetailsElement>('.directory-menu[open]').forEach(menu=>{menu.open=false;});}}>
@@ -1042,20 +1033,12 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                         Custom access
                       </button>
                     </div> : <p className="access-scope-note">Custom access</p>}
-                    {isSuperAdmin && editing.role==="manager" && data?.users.some(user=>user.id===editing.id&&user.role==="manager") &&
-                      <div className="account-toggle" role="group" aria-label="Dashboard Upload shortcut">
-                        <span>
-                          <b>Dashboard Upload shortcut</b>
-                          <small>Google Drive sharing permissions apply.</small>
-                          <small role="status">{editing.canOpenDashboardUpload?"Enabled":"Disabled"}</small>
-                        </span>
-                        <button type="button" className="edit-access" disabled={saving||!editing.editable||(!editing.active&&!editing.canOpenDashboardUpload)} onClick={()=>void setDashboardUploadAccess()}>
-                          {editing.canOpenDashboardUpload?"Disable shortcut":"Enable shortcut"}
-                        </button>
-                      </div>}
+                    {dashboardUploadOption && editing.moduleAccessMode!=="custom" &&
+                      <div className="access-check-grid modules">{dashboardUploadOption}</div>}
                     {isSuperAdmin && editing.role !== "superadmin" && (
                       <button type="button" className="edit-access" onClick={() => updateEditing({
                         moduleAccessMode: "custom", enabledModules: [...STANDARD_CLIENT_MODULES],
+                        ...(dashboardUploadOption ? {canOpenDashboardUpload:false} : {}),
                       })}>
                         Set four standard modules
                       </button>
@@ -1064,8 +1047,8 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                       <>
                         <div className="access-bulk-actions">
                           <span>
-                            {editing.enabledModules.filter(id=>id!=="overview_leaderboard_all_stores").length} of{" "}
-                            {grantableModules.length} selected
+                            {editing.enabledModules.filter(id=>id!=="overview_leaderboard_all_stores").length + Number(Boolean(dashboardUploadOption && editing.canOpenDashboardUpload))} of{" "}
+                            {grantableModules.length + Number(Boolean(dashboardUploadOption))} selected
                           </span>
                           <div>
                             <button
@@ -1075,6 +1058,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                                   enabledModules: grantableModules.filter(module => module.id !== "health" || editing.enabledModules.includes("health")).map(
                                     (module) => module.id,
                                   ),
+                                  ...(dashboardUploadOption && editing.active ? {canOpenDashboardUpload:true} : {}),
                                 })
                               }
                             >
@@ -1083,7 +1067,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                             <button
                               type="button"
                               onClick={() =>
-                                updateEditing({ enabledModules: [] })
+                                updateEditing({ enabledModules: [], ...(dashboardUploadOption ? {canOpenDashboardUpload:false} : {}) })
                               }
                             >
                               Deselect all
@@ -1113,6 +1097,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                             <span>{module.label}{module.id === "health" && !editing.enabledModules.includes("health") ? " · Grant from Users & roles" : ""}</span>
                           </label>
                         ))}
+                        {dashboardUploadOption}
                         </div>
                         {editing.enabledModules.includes("overview_leaderboard")&&<label>Leaderboard stores
                           <select value={editing.enabledModules.includes("overview_leaderboard_all_stores")?"all":"assigned"} onChange={event=>updateEditing({enabledModules:event.target.value==="all"?[...editing.enabledModules.filter(id=>id!=="overview_leaderboard_all_stores"),"overview_leaderboard_all_stores"]:editing.enabledModules.filter(id=>id!=="overview_leaderboard_all_stores")})}>
