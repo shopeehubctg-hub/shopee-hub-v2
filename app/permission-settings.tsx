@@ -936,15 +936,6 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                     <input type="checkbox" checked={editing.canManagePermissions} onChange={event => updateEditing({ canManagePermissions: event.target.checked })} />
                     <span><b>Permission Settings</b><small>Allow this user to manage access for assigned users.</small></span>
                   </label>}
-                  {isSuperAdmin && editing.role==="manager" && data?.users.some(user=>user.id===editing.id&&user.role==="manager") &&
-                    <fieldset>
-                      <legend>Dashboard Upload shortcut</legend>
-                      <p>Opens the selected store’s folder in Google Drive. Drive sharing permissions still apply.</p>
-                      <button type="button" className="edit-access" disabled={saving||!editing.editable||(!editing.active&&!editing.canOpenDashboardUpload)} onClick={()=>void setDashboardUploadAccess()}>
-                        {editing.canOpenDashboardUpload?"Disable shortcut":"Enable shortcut"}
-                      </button>
-                      <span role="status"> {editing.canOpenDashboardUpload?"Enabled":"Disabled"}</span>
-                    </fieldset>}
                   <fieldset>
                     <legend>Store access</legend>
                     {editing.role==="customer"&&isSuperAdmin&&<p>Live Calendar requires explicitly selected stores for this customer. All stores does not grant calendar access.</p>}
@@ -1051,6 +1042,17 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                         Custom access
                       </button>
                     </div> : <p className="access-scope-note">Custom access</p>}
+                    {isSuperAdmin && editing.role==="manager" && data?.users.some(user=>user.id===editing.id&&user.role==="manager") &&
+                      <div className="account-toggle" role="group" aria-label="Dashboard Upload shortcut">
+                        <span>
+                          <b>Dashboard Upload shortcut</b>
+                          <small>Google Drive sharing permissions apply.</small>
+                          <small role="status">{editing.canOpenDashboardUpload?"Enabled":"Disabled"}</small>
+                        </span>
+                        <button type="button" className="edit-access" disabled={saving||!editing.editable||(!editing.active&&!editing.canOpenDashboardUpload)} onClick={()=>void setDashboardUploadAccess()}>
+                          {editing.canOpenDashboardUpload?"Disable shortcut":"Enable shortcut"}
+                        </button>
+                      </div>}
                     {isSuperAdmin && editing.role !== "superadmin" && (
                       <button type="button" className="edit-access" onClick={() => updateEditing({
                         moduleAccessMode: "custom", enabledModules: [...STANDARD_CLIENT_MODULES],
