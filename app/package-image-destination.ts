@@ -48,8 +48,10 @@ const dashboardUploadFolders: Readonly<Record<string, string | Readonly<Record<s
   "Zeero Skincare Official": "1IPuDsD3vO-uILdSoRASyX3sdDedHSrOE"
 };
 
-export function packageImageDestinations() {
-  return Object.entries(dashboardUploadFolders).flatMap(([storeName, folders]) =>
+export function packageImageDestinations(selectedStore?: string) {
+  return Object.entries(dashboardUploadFolders)
+    .filter(([storeName]) => selectedStore === undefined || storeName === selectedStore)
+    .flatMap(([storeName, folders]) =>
     typeof folders === "string"
       ? [{ project: storeName, folder: folders }]
       : Object.entries(folders).map(([project, folder]) => ({ project, folder })),

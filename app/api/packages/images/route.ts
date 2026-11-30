@@ -5,6 +5,7 @@ import { getDb } from "../../../../db";
 import { customerUsers, packagePlatformSkus, packagePrices, packages, packageVersions, stores } from "../../../../db/schema";
 import { getChatGPTUser } from "../../../chatgpt-auth";
 import { canAccessModule, canAccessStore } from "../../../module-access";
+import { canOpenDashboardUpload } from "../../../package-folder-shortcut";
 import { packageImageExtensions, packageImageIssue, packageImageMaxBytes } from "../../../package-image-validation";
 import { packageImageDestination, packageImageDestinations, packageImageName } from "../../../package-image-destination";
 
@@ -62,6 +63,25 @@ async function checkImageFolders(request: Request, db: Awaited<ReturnType<typeof
 export async function GET(request: Request) {
   if (new URL(request.url).origin !== packageDriveOrigin()) return new Response(null, { status: 404 });
   const user = await getChatGPTUser();
+  const query = new URL(request.url).searchParams;
+  const selectedStore = query.get("openFolder");
+  if (selectedStore !== null) {
+    const headers = {"Cache-Control":"private, no-store", "Referrer-Policy":"no-referrer"};
+    const unavailable = () => new Response("Dashboard Upload folder unavailable.", {status:404, headers});
+    const project = query.get("project");
+    if (!user || !packageDriveUploadsEnabled() || !selectedStore || selectedStore.length > 200 ||
+        selectedStore === "all" || !project || project.length > 160) return unavailable();
+    const db = await getDb();
+    const [member] = await db.select().from(customerUsers).where(eq(customerUsers.email,user.email.toLowerCase())).limit(1);
+    if (!member || !canOpenDashboardUpload(member) || member.tenantId !== packageDriveTenant ||
+        !await canAccessModule(db,member,"packages") || !await canAccessStore(db,member,selectedStore)) return unavailable();
+    const [store] = await db.select({name:stores.name}).from(stores)
+      .where(and(eq(stores.id,selectedStore),eq(stores.tenantId,member.tenantId))).limit(1);
+    const destination = store && packageImageDestinations(store.name).find(folder => folder.project === project);
+    return destination
+      ? new Response(null,{status:302,headers:{...headers,Location:"https://drive.google.com/drive/folders/"+encodeURIComponent(destination.folder)}})
+      : unavailable();
+  }
   if (user?.email.toLowerCase() !== packageDriveOwner) {
     return new Response(null, { status: 404 });
   }
