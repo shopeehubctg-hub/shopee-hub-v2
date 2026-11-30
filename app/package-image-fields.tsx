@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { packageImageIssue } from "./package-image-validation";
+import { packageImageAccept, packageImageIssue } from "./package-image-validation";
 
 import type { PackageImageMarket, PackageImageSlot } from "./package-image-markets";
 
@@ -45,7 +45,7 @@ function ImageField({ label, file, disabled, onChange, onValidationChange }: {
   return <div style={{ display: "grid", gap: 6, alignContent: "start" }}>
     <label style={{ display: "grid", gap: 6 }}>
       <span>{label}</span>
-      <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" aria-invalid={!!issue} disabled={disabled}
+      <input ref={inputRef} type="file" accept={packageImageAccept} aria-invalid={!!issue} disabled={disabled}
         onChange={async event => {
           const candidate = event.currentTarget.files?.[0];
           if (!candidate) return;
@@ -100,7 +100,7 @@ export function PackageImageFields({ images, onChange, onValidationChange, marke
 
   return <fieldset disabled={disabled}>
     <legend>Package Images</legend>
-    <p><small>JPG, PNG or WebP · Square (1:1) · Under 2 MB each · <a href="/drive-privacy.html" target="_blank" rel="noopener noreferrer">Drive privacy notice</a></small></p>
+    <p><small>JPG or PNG · Square (1:1) · Under 2 MB each · <a href="/drive-privacy.html" target="_blank" rel="noopener noreferrer">Drive privacy notice</a></small></p>
     {mizino && <label>Project
       <select disabled={projectLocked} value={project} onChange={event => onProjectChange(event.currentTarget.value)}>
         <option value="">Select project</option>
