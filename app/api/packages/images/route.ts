@@ -50,7 +50,7 @@ async function checkImageFolders(request: Request, db: Awaited<ReturnType<typeof
     const token = await packageImageDriveToken();
     const checks = await Promise.all([...folders].map(async ([folder, project]) => ({
       project, status: await packageDriveFolderStatus(token, folder),
-    })));
+    } as const)));
     const issues = checks.filter(check => check.status !== "writable").map(check => folderError(check.status, check.project));
     if (issues.length) return Response.json({ error: issues.join(" ") }, { status: 503 });
     return new Response(null, { status: 204 });
