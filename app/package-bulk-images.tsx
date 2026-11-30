@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import "./package-bulk-images.css";
 import { packageImageIssue } from "./package-image-validation";
 import {
   bulkImageIdentity, imageListingKey, packageImageSlotTarget, type PackageImageKind, type PackageImageSlot,
@@ -8,11 +9,6 @@ import {
 
 export type BulkImageTarget = { id: string; name: string; skus: string[]; markets: readonly string[] };
 export type BulkImageAssignment = { key: string; targetId: string; file: File; slot: PackageImageSlot; listingSku?: string };
-const controlStyle = {
-  width: "100%", minWidth: 0, padding: "8px 10px", border: "1px solid #d8e0e9",
-  background: "#fff", borderRadius: 7, minHeight: 38,
-} as const;
-const controlLabel = { display: "grid", gap: 5, alignContent: "start", fontWeight: 650 } as const;
 
 type Selection = {
   key: string; file: File; targetId: string; slot: PackageImageSlot; identifier: string;
@@ -26,12 +22,12 @@ function targetSlot(slot: PackageImageSlot, target: BulkImageTarget): PackageIma
   return packageImageSlotTarget(slot, target.markets) ? slot : null;
 }
 
-export function PackageBulkImages({ targets, disabled, allowLegacyName = false, confirmLabel = "Apply images",
+export function PackageBulkImages({ targets, disabled, allowLegacyName = false, uploadImmediately = false,
   onPendingChange, onConfirm }: {
   targets: readonly BulkImageTarget[];
   disabled?: boolean;
   allowLegacyName?: boolean;
-  confirmLabel?: string;
+  uploadImmediately?: boolean;
   onPendingChange?: (pending: boolean) => void;
   onConfirm: (entries: BulkImageAssignment[]) => Promise<{completed: string[]; issues?: string[]}> | {completed:string[]; issues?: string[]};
 }) {
@@ -77,7 +73,7 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
           key: crypto.randomUUID(), file, slot: info.slot, identifier: info.identifier, issue,
           targetId: !issue && matches.length === 1 ? matches[0].id : "",
           message: matches.length > 1 ? (info.datedMain ? "Choose the package for this main image." : "Several packages match this SKU.")
-            : !matches.length ? "Choose a package for this image." : undefined,
+            : !matches.length ? "No package SKU matches this filename." : undefined,
         });
       }
       setSelections(current => [...current, ...incoming]);
@@ -95,7 +91,7 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
       const completed = new Set(result.completed);
       const pending = selections.filter(selection => !completed.has(selection.key));
       setSelections(pending);
-      setDone(current => current + completed.size);
+      setDone(completed.size);
       setIssues(result.issues ?? []);
       onPendingChange?.(pending.length > 0);
     } catch {
@@ -105,61 +101,100 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
     }
   }
 
-  return <fieldset className="batch-panel" style={{minWidth:0,margin:0,border:"1px solid #dce4eb",borderRadius:12,padding:16,background:"#fff"}} disabled={disabled || busy}>
-    <legend style={{fontWeight:750,paddingInline:4}}>Bulk Upload Images</legend>
-    <p><small>Use the Listing SKU for package images (SS01.jpg) or a date plus MAIN (2026-11-30 MAIN.jpg). Square · Under 2 MB.</small></p>
-    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%, 185px),1fr))",gap:12}}>
-      <label style={controlLabel}>Image type
-        <select style={controlStyle} value={kind} onChange={event => setKind(event.currentTarget.value as PackageImageKind)}>
-          <option value="package">Package image</option><option value="main">Main image</option>
-        </select>
-      </label>
-      {targets.some(target => target.markets.includes("SG")) && <label style={controlLabel}>Image market
-        <select style={controlStyle} value={sgOnly ? "SG" : "shared"} onChange={event => setSgOnly(event.currentTarget.value === "SG")}>
-          <option value="shared">Default (shared for MY and SG)</option><option value="SG">SG only</option>
-        </select>
-      </label>}
-      <label style={controlLabel}>Select images
-        <input type="file" style={controlStyle} multiple accept="image/jpeg,image/png,image/webp" onChange={event => {
+  const supportsSg = targets.some(target => target.markets.includes("SG"));
+  const needsReview = selections.length - assignments.length;
+  const canConfirm = selections.length > 0 && needsReview === 0 && duplicateKeys.size === 0;
+  const countLabel = selections.length === 1 ? "1 image" : selections.length + " images";
+
+  function setPackage(key: string, targetId: string) {
+    setSelections(current => current.map(row => row.key === key ? {...row, targetId} : row));
+  }
+
+  function skipImage(key: string) {
+    const remaining = selections.filter(row => row.key !== key);
+    setSelections(remaining);
+    onPendingChange?.(remaining.length > 0);
+  }
+
+  return <fieldset className="bulk-images" disabled={disabled || busy}>
+    <legend>Add package images</legend>
+    <div className="bulk-images-start">
+      <label className="bulk-images-pick">
+        {selections.length ? "Choose more images" : "Choose images"}
+        <input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={event => {
           const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = "";
           void addFiles(files);
         }} />
       </label>
+      <div className="bulk-images-help">
+        <p>Select several photos at once. Use the package SKU as the filename, e.g. <b>SS01.jpg</b>.</p>
+        <small>Square (1:1) · Under 2 MB each</small>
+      </div>
     </div>
+    <details className="bulk-images-options">
+      <summary>Image options <span>{kind === "package" ? "Package images" : "Main images"}{supportsSg && (sgOnly ? " · SG only" : " · Shared for MY / SG")}</span></summary>
+      <div className="bulk-images-option-fields">
+        <label>Image type
+          <select value={kind} onChange={event => setKind(event.currentTarget.value as PackageImageKind)}>
+            <option value="package">Package image</option>
+            <option value="main">Main image</option>
+          </select>
+        </label>
+        {supportsSg && <label>Image market
+          <select value={sgOnly ? "SG" : "shared"} onChange={event => setSgOnly(event.currentTarget.value === "SG")}>
+            <option value="shared">Shared for MY and SG</option>
+            <option value="SG">SG only</option>
+          </select>
+        </label>}
+      </div>
+      <p>For a main image, use the date and MAIN, e.g. <b>2026-11-30 MAIN.jpg</b>. If several packages are listed, choose the package.</p>
+    </details>
     {busy && <p role="status">Processing images…</p>}
-    {done > 0 && <p role="status">{done} {done === 1 ? "image confirmed" : "images confirmed"}</p>}
+    {done > 0 && <p role="status" className="bulk-images-done">
+      {done} {done === 1 ? "image" : "images"} {uploadImmediately ? "uploaded." : "added. Select Create Packages to upload to Drive."}
+    </p>}
     {!!issues.length && <div role="alert" className="package-image-error">
       <ul>{issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>
     </div>}
-    {!!selections.length && <>
-      <p role="status">{assignments.length} matched · {selections.length - assignments.length} need review</p>
-      {duplicateKeys.size > 0 && <p role="alert" className="package-image-error">Keep one image for each package, type and market.</p>}
-      <ul style={{listStyle:"none",padding:0,display:"grid",gap:8,maxHeight:320,overflow:"auto"}}>
-        {selections.map(selection => <li key={selection.key} style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center"}}>
-          <span style={{overflowWrap:"anywhere"}}>{selection.file.name}</span>
-          {!selection.issue && <label>
-            <select style={controlStyle} aria-label={"Package for " + selection.file.name} value={selection.targetId} onChange={event => {
-              const targetId = event.currentTarget.value;
-              setSelections(current => current.map(row => row.key === selection.key ? {...row,targetId} : row));
-            }}>
-              <option value="">Choose package</option>
-              {targets.filter(target => targetSlot(selection.slot,target)).map(target =>
-                <option key={target.id} value={target.id}>{target.name}{target.skus[0] ? " · " + target.skus[0] : ""}</option>)}
-            </select>
-          </label>}
-          <small>{selection.slot.startsWith("sg-") ? "SG " : ""}{selection.slot.endsWith("main") ? "Main image" : "Package image"}</small>
-          {(selection.issue || (!selection.targetId && selection.message)) &&
-            <small role={selection.issue ? "alert" : undefined}>{selection.issue || selection.message}</small>}
-          <button className="batch-secondary" type="button" aria-label={"Skip " + selection.file.name} onClick={() => {
-            const remaining = selections.filter(row => row.key !== selection.key);
-            setSelections(remaining);
-            onPendingChange?.(remaining.length > 0);
-          }}>Skip</button>
-        </li>)}
+    {!!selections.length && <div className="bulk-images-review">
+      <p role="status"><b>{countLabel} selected</b> · {needsReview ? needsReview + " need review" : "All matched"}</p>
+      <ul className="bulk-images-list">
+        {selections.map(selection => {
+          const target = byId.get(selection.targetId);
+          const slot = target && targetSlot(selection.slot, target);
+          const matchedTarget = slot && !selection.issue ? target : undefined;
+          const duplicate = matchedTarget && duplicateKeys.has(matchedTarget.id + ":" + slot);
+          const sku = matchedTarget?.skus.find(value => imageListingKey(value) === imageListingKey(selection.identifier)) ?? matchedTarget?.skus[0];
+          const choosePackage = <select aria-label={"Package for " + selection.file.name} value={matchedTarget?.id ?? ""} onChange={event => {
+            setPackage(selection.key, event.currentTarget.value);
+          }}>
+            <option value="">Choose package</option>
+            {targets.filter(candidate => targetSlot(selection.slot, candidate)).map(candidate =>
+              <option key={candidate.id} value={candidate.id}>{candidate.name}{candidate.skus[0] ? " · " + candidate.skus[0] : ""}</option>)}
+          </select>;
+          return <li key={selection.key}>
+            <div className="bulk-images-file">
+              <b>{selection.file.name}</b>
+              <small>{selection.slot.startsWith("sg-") ? "SG only · " : ""}{selection.slot.endsWith("main") ? "Main image" : "Package image"}</small>
+              {matchedTarget && <span>{matchedTarget.name}{sku ? " · " + sku : ""}</span>}
+              {duplicate && <small role="alert" className="bulk-images-warning">More than one image uses this slot. Skip one or choose a different package.</small>}
+              {selection.issue && <small role="alert" className="bulk-images-warning">{selection.issue}</small>}
+              {!matchedTarget && !selection.issue && <>
+                {selection.message && <small className="bulk-images-warning">{selection.message}</small>}
+                {choosePackage}
+              </>}
+            </div>
+            <div className="bulk-images-row-actions">
+              {matchedTarget && <details><summary>Change package</summary>{choosePackage}</details>}
+              <button className="bulk-images-skip" type="button" aria-label={"Skip " + selection.file.name}
+                onClick={() => skipImage(selection.key)}>Skip</button>
+            </div>
+          </li>;
+        })}
       </ul>
-      <button className="batch-primary" type="button" disabled={assignments.length !== selections.length || !!duplicateKeys.size}
-        onClick={() => void confirm()}>{confirmLabel}</button>
-    </>}
+      <button className="bulk-images-confirm" type="button" disabled={!canConfirm}
+        onClick={() => void confirm()}>{uploadImmediately ? "Upload " + countLabel : "Use " + countLabel}</button>
+    </div>}
   </fieldset>;
 }
