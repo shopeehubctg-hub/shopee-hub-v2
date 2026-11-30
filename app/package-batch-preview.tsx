@@ -127,13 +127,14 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   setJournal(value);
  };
  const saveDraft=async()=>{
-  if(!draftKey||!gridDraft.current||journal||bulkPending||imageBlocked||saving.current)return;
+  if(!draftKey||!gridDraft.current||journal||saving.current)return;
   saving.current=true;setBusy(true);setSavingDraft(true);setError('');
   try {
    savedDraft.current=await writeCreateDraft(draftKey,{
-    grid:gridDraft.current,shared,overrides,media,calculator:calculatorBatch,
+    grid:gridDraft.current,shared,overrides,calculator:calculatorBatch,
+    media:Object.fromEntries(Object.entries(media).filter(([,choice])=>choice.project).map(([id,choice])=>[id,{project:choice.project,images:{}}])),
    },savedDraft.current?.revision);
-   setDirty(false);onExit('Draft saved on this device.');
+   setDirty(false);onExit('Draft saved on this device. Select images when you resume.');
   } catch(err){
    setError(err instanceof Error?err.message:'Could not save on this device. Keep this page open and try again.');
   } finally{saving.current=false;setSavingDraft(false);setBusy(false);}
@@ -341,7 +342,7 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
  {error&&<p role="alert" className="package-image-error">{error}</p>}
  <div className="batch-save-actions batch-action-row">
  {!journal&&draftKey&&<button type="button" className="batch-secondary"
-  disabled={busy||bulkPending||imageBlocked||!dirty} onClick={()=>void saveDraft()}>{savingDraft?'Saving draft…':'Save as Draft'}</button>}
+  disabled={busy||!dirty} onClick={()=>void saveDraft()}>{savingDraft?'Saving draft…':'Save as Draft'}</button>}
  <button ref={submitRef} className="batch-primary" type="button"
   disabled={busy||bulkPending||imageBlocked||imageDestinationMissing||!!missingImages.length||!rows.length||!pendingImages&&!!journal&&journal.rows.some(r=>journal.results[r.id]?.kind==='rejected')&&journal.rows.every(r=>journal.results[r.id]&&!['failed','ready'].includes(journal.results[r.id].kind))}
   onClick={create}>{busy&&!savingDraft?'Saving packages…':onlyImageRetry?(pendingImages?'Retry image upload':'Finish saving'):journal?'Retry pending packages':`Create ${packageCount}`}</button>
