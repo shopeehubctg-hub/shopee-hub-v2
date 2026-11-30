@@ -39,14 +39,15 @@ export function packageMainImageDate(fileName: string) {
 
 export function bulkImageIdentity(fileName: string, kind: PackageImageKind, sgOnly: boolean) {
   const datedMain = packageMainImageDate(fileName);
-  const legacy = !datedMain ? packageBulkImageFileName(fileName) : null;
-  const imageKind = datedMain ? "main" : legacy?.slot.endsWith("main") ? "main"
+  const namedMain = Boolean(datedMain) || /^MAIN(?:\.[^.]+)?$/i.test(fileName.trim());
+  const legacy = !namedMain ? packageBulkImageFileName(fileName) : null;
+  const imageKind = namedMain ? "main" : legacy?.slot.endsWith("main") ? "main"
     : legacy ? "package" : kind;
   const sg = sgOnly || Boolean(legacy?.slot.startsWith("sg-")) ||
     Boolean(datedMain && /[ _-]SG[ _-]+MAIN\./i.test(fileName));
   const slot: PackageImageSlot = sg ? (imageKind === "main" ? "sg-main" : "sg-package") : imageKind;
   return {
-    slot, datedMain, legacy: Boolean(legacy),
-    identifier: datedMain ? "" : (legacy?.packageName ?? fileName.replace(/\.[^.]+$/,"")).trim(),
+    slot, legacy: Boolean(legacy),
+    identifier: namedMain ? "" : (legacy?.packageName ?? fileName.replace(/\.[^.]+$/,"")).trim(),
   };
 }

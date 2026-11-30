@@ -72,7 +72,7 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
         incoming.push({
           key: crypto.randomUUID(), file, slot: info.slot, identifier: info.identifier, issue,
           targetId: !issue && matches.length === 1 ? matches[0].id : "",
-          message: matches.length > 1 ? (info.datedMain ? "Choose the package for this main image." : "Several packages match this SKU.")
+          message: matches.length > 1 ? (info.slot.endsWith("main") && !key ? "Choose the package for this main image." : "Several packages match this SKU.")
             : !matches.length ? "No package SKU matches this filename." : undefined,
         });
       }
@@ -148,7 +148,7 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
           </select>
         </label>}
       </div>
-      <p>For a main image, use the date and MAIN, e.g. <b>2026-11-30 MAIN.jpg</b>. If several packages are listed, choose the package.</p>
+      <p>Name a main image <b>MAIN.jpg</b>. We add the upload date in Drive. If several packages are listed, choose which one it belongs to.</p>
     </details>
     {busy && <p role="status">Processing images…</p>}
     {done > 0 && <p role="status" className="bulk-images-done">
