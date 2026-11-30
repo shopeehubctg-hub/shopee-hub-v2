@@ -60,6 +60,8 @@ export async function GET() {
       headers: {
         ...headers,
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Length": String(file.byteLength),
+        "X-Listing-Count": String(rows.length),
         "Content-Disposition": 'attachment; filename="active-listings-' + marketToday("MY", now) + '.xlsx"',
       },
     });
