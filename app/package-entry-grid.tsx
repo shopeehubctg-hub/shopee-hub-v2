@@ -17,8 +17,12 @@ import {isMarket} from './markets';
 type Lookup = {input:HTMLInputElement;row:number;slot:string;query:string};
 type GridDraft = {rows:GridRow[];choice:MarketChoice;mode:GridMode;slots:number};
 const pageSize = 12;
-export function PackageEntryGrid({storeId, busy, onEdit, onReview, calculatorBatch, defaultMarket}: {
-  defaultMarket:MarketChoice; calculatorBatch?:CalculatorBatch; storeId: string; busy: boolean; onEdit: () => void; onReview: (rows: BatchPackage[]) => void;
+export type PackageGridPreview = ReturnType<typeof gridReview> | null;
+export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, showErrors, submitRef, calculatorBatch, defaultMarket}: {
+  defaultMarket:MarketChoice; calculatorBatch?:CalculatorBatch; storeId: string; busy: boolean; onEdit: () => void; onReview?: (rows: BatchPackage[]) => void;
+  onPreview?: (preview: PackageGridPreview) => void;
+  showErrors?: boolean;
+  submitRef?: React.RefObject<HTMLButtonElement | null>;
 }) {
   const draftKey=calculatorBatch && 'calculator-grid:'+calculatorBatch.id;
   const [draft]=useState(()=>readBatchSession<GridDraft>(draftKey));
@@ -102,7 +106,9 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, calculatorBat
       setRows(next.rows); setSlots(next.slots); setMessage(''); onEdit();
     } catch(err) {setMessage((err as Error).message);}
   }
-  const issues = useMemo(() => validate ? gridReview(rows, choice, slots, products ?? [], calculatorBatch?.entries).issues : [], [rows, choice, slots, products, validate, calculatorBatch]);
+  const preview = useMemo(() => products ? gridReview(rows, choice, slots, products, calculatorBatch?.entries) : null, [rows, choice, slots, products, calculatorBatch]);
+  useEffect(() => { onPreview?.(preview); }, [onPreview, preview]);
+  const issues = validate || showErrors ? preview?.issues ?? [] : [];
   const goToCell = (row:number, col:number) => {
     if (row < 0 || row >= (calculatorBatch?.entries.length ?? MAX_GRID_ROWS)) return;
     setRows(current => current.length > row ? current : [...current, {}]);
@@ -134,7 +140,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, calculatorBat
       goToCell(first.row, Math.max(0, columns.findIndex(c => first.fields.includes(c.key))));
       return;
     }
-    setMessage(''); onReview(result.rows);
+    setMessage(''); onReview?.(result.rows);
   }
   const start = page * pageSize;
   return <div className="batch-grid-panel">
@@ -242,7 +248,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, calculatorBat
             if (e.shiftKey) lookup.input.focus();
             else if (nextColumn < columns.length) goToCell(lookup.row, nextColumn);
             else if (lookup.row + 1 < rows.length) goToCell(lookup.row + 1, 0);
-            else reviewButton.current?.focus();
+            else (submitRef?.current ?? reviewButton.current)?.focus();
           }
         }}>+ Add New Product</button>}
     </div>,document.body)}
@@ -261,8 +267,8 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, calculatorBat
         setAddingProduct(null);
       }}/>}
     <div className="batch-grid-footer">{!calculatorBatch&&<button type="button" disabled={busy||rows.length>=MAX_GRID_ROWS} className="batch-secondary" onClick={()=>goToCell(rows.length,0)}>+ Add row</button>}
-      {rows.length>pageSize&&<><button type="button" disabled={page===0} className="batch-text-button" onClick={()=>setPage(page-1)}>Previous</button><span>Rows {start+1}–{Math.min(start+pageSize,rows.length)} of {rows.length}</span><button type="button" disabled={start+pageSize>=rows.length} className="batch-text-button" onClick={()=>setPage(page+1)}>Next</button></>}
-      <button ref={reviewButton} type="button" className="batch-primary" disabled={busy||!products} onClick={review}>{busy?'Checking packages…':'Review Packages'}</button>
+      {rows.length>pageSize&&<><button type="button" disabled={page===0} className="batch-text-button" onClick={()=>setPage(page-1)}>Previous</button><span>Rows {start+1}–{Math.min(start+pageSize,rows.length)} of {rows.length}</span><button type="button" disabled={start+pageSize>=rows.length} className="batch-text-button" onClick={()=>setPage(page+1)}>Next rows</button></>}
+      {onReview&&<button ref={reviewButton} type="button" className="batch-primary" disabled={busy||!products} onClick={review}>{busy?'Checking packages…':'Review Packages'}</button>}
     </div>
   </div>;
 }
