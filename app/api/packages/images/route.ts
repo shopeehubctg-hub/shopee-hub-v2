@@ -13,6 +13,52 @@ import { bulkImageIdentity, imageListingKey, packageImageMarkets, packageMainIma
 
 const requestLimit = 2 * packageImageMaxBytes + 100_000;
 
+function folderError(status: Awaited<ReturnType<typeof packageDriveFolderStatus>>, project: string) {
+  if (status === "unavailable") return "Google Drive is temporarily unavailable. Try again.";
+  if (status === "invalid_folder") return `${project}: The Dashboard Upload folder is unavailable. Ask your Dashboard administrator to check the project setup.`;
+  return `${project}: Google Drive access is required for its Dashboard Upload folder. Ask your Dashboard administrator to connect it.`;
+}
+
+async function checkImageFolders(request: Request, db: Awaited<ReturnType<typeof getDb>>, membership: typeof customerUsers.$inferSelect) {
+  const raw = await request.text();
+  if (raw.length > 4096) return new Response(null, { status: 413 });
+  let body;
+  try { body = JSON.parse(raw); } catch { return new Response(null, { status: 400 }); }
+  if (!body || typeof body.storeId !== "string" || !Array.isArray(body.destinations) ||
+      !body.destinations.length || body.destinations.length > 4) {
+    return new Response(null, { status: 400 });
+  }
+
+  const [store] = await db.select().from(stores)
+    .where(and(eq(stores.id, body.storeId), eq(stores.tenantId, membership.tenantId))).limit(1);
+  if (!store || store.serviceStatus !== "active" || !await canAccessStore(db, membership, store.id)) {
+    return new Response(null, { status: 404 });
+  }
+
+  const folders = new Map<string, string>();
+  for (const destination of body.destinations) {
+    if (!destination || typeof destination.project !== "string" ||
+        (destination.market !== "MY" && destination.market !== "SG")) {
+      return new Response(null, { status: 400 });
+    }
+    const folder = packageImageDestination(store.name, destination.market, destination.project || undefined);
+    if (!folder) return Response.json({ error: `${store.name}: Choose a project with a configured Dashboard Upload folder.` }, { status: 422 });
+    folders.set(folder, destination.project || store.name);
+  }
+
+  try {
+    const token = await packageImageDriveToken();
+    const checks = await Promise.all([...folders].map(async ([folder, project]) => ({
+      project, status: await packageDriveFolderStatus(token, folder),
+    })));
+    const issues = checks.filter(check => check.status !== "writable").map(check => folderError(check.status, check.project));
+    if (issues.length) return Response.json({ error: issues.join(" ") }, { status: 503 });
+    return new Response(null, { status: 204 });
+  } catch {
+    return Response.json({ error: "Google Drive could not be checked. Try again or ask your Dashboard administrator to check the Drive connection." }, { status: 503 });
+  }
+}
+
 export async function GET(request: Request) {
   if (new URL(request.url).origin !== packageDriveOrigin()) return new Response(null, { status: 404 });
   const user = await getChatGPTUser();
@@ -78,6 +124,10 @@ export async function POST(request: Request) {
     return new Response(null, { status: 403 });
   }
   const length = Number(request.headers.get("content-length"));
+  if (new URL(request.url).searchParams.has("readiness")) {
+    if (length > 4096) return new Response(null, { status: 413 });
+    return checkImageFolders(request, db, membership);
+  }
   if (length > requestLimit) return Response.json({ error: "Each image must be under 2 MB." }, { status: 413 });
   const form = await request.formData().catch(() => null);
   const packageId = form?.get("packageId");
@@ -130,17 +180,14 @@ export async function POST(request: Request) {
     const label = kind === "main" ? (packageMainImageDate(image.name) ?? marketDate(market))
       : (findSku(selectedSku || bulkImageIdentity(image.name, kind, false).identifier) ?? listings[0]?.sku);
     if (!label) return Response.json({ error: "This package version has no Listing SKU." }, { status: 422 });
-    files.push({ kind, image, name: packageImageName(label, kind, extension, market) });
+    files.push({ kind, image, name: packageImageName(label, kind, extension, markets.length === 2 ? market : "MY") });
   }
   if (!files.length) return new Response(null, { status: 400 });
   try {
     const token = await packageImageDriveToken();
     const folderStatus = await packageDriveFolderStatus(token, folder);
     if (folderStatus !== "writable") {
-      const error = folderStatus === "unavailable"
-        ? "Google Drive is temporarily unavailable. Retry the same images."
-        : "The project’s Dashboard Upload folder needs authorization. Ask your Dashboard administrator to connect it.";
-      return Response.json({ error }, { status: 503 });
+      return Response.json({ error: folderError(folderStatus, project || row.store.name) }, { status: 503 });
     }
     const saved: { kind: "main" | "package"; name: string; fileId: string }[] = [];
     for (const { kind, image, name } of files) {

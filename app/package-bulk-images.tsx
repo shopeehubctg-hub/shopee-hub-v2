@@ -117,7 +117,7 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
   }
 
   return <fieldset className="bulk-images" disabled={disabled || busy}>
-    <legend>Add package images</legend>
+    <legend>Bulk Upload Images</legend>
     <div className="bulk-images-start">
       <label className="bulk-images-pick">
         {selections.length ? "Choose more images" : "Choose images"}
@@ -138,7 +138,7 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
         <label>Image type
           <select value={kind} onChange={event => setKind(event.currentTarget.value as PackageImageKind)}>
             <option value="package">Package image</option>
-            <option value="main">Main image</option>
+            <option value="main">Main image (optional)</option>
           </select>
         </label>
         {supportsSg && <label>Image market

@@ -11,6 +11,7 @@ import {PackageImageFields,type PackageImageSelection,type PackageImageValidatio
 import {PACKAGE_IMAGE_SLOTS, imageListingKey, packageImageMarkets, packageImageSlotTarget, type PackageImageSlot} from './package-image-markets';
 import {PackageBulkImages, type BulkImageAssignment} from './package-bulk-images';
 import {packageImageDestination} from './package-image-destination';
+import {checkPackageImageFolders, packageImageError} from './package-image-readiness';
 import {linkCalculatorRows,readBatchSession,writeBatchSession,type CalculatorBatch} from './calculator-batch-entry';
 import {PackageEntryGrid} from './package-entry-grid';
 import {InventorySkuPicker} from './inventory-sku-picker';
@@ -63,6 +64,10 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   });
  };
  const [bulkPending,setBulkPending]=useState(false);
+ const isAlreadySaved=(id:string)=>['created','draft'].includes(journal?.results[id]?.kind??'');
+ const needsImage=(row:BatchPackage)=>imageUploadsEnabled && !!packageImageMarkets(Object.keys(row.prices)).length && !isAlreadySaved(row.id);
+ const missingImages=imageRows.filter(row=>needsImage(row)&&!media[row.id]?.images.package);
+ const imageDestinationMissing=rows.some(row=>needsImage(row)&&!imageRows.includes(row));
  const bulkTargets=imageRows.map(row=>({id:row.id,name:row.name,
   skus:Object.values(row.skus).flatMap(sku=>listingValues(sku)),markets:Object.keys(row.prices)}));
  const applyBulkImages=(entries:BulkImageAssignment[])=>{
@@ -99,10 +104,12 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
  const openEditor=(id:string,fromPreview=false)=>{setFailure(null);setExpanded(id);setReturnToPreview(fromPreview);setIndividualDates(false);setDates(null);setError('');setStep(2);};
  const create=async()=>{if(saving.current||bulkPending||imageBlocked)return;saving.current=true;setBusy(true);setError('');try{
   if(rows.some(row=>rowIssues(row).length))throw Error('Fix all package issues before creating.');
+  if(imageDestinationMissing)throw Error(`${storeName}: Ask your Dashboard administrator to set up a Dashboard Upload folder before creating packages.`);
+  if(missingImages.length)throw Error('Add a package image for each package before creating.');
   const uploads=journal?.imageUploads??{};
   const pending={...uploads};
   for(const row of rows){
-   if(pending[row.id])continue;
+   if(pending[row.id]?.kinds.length||isAlreadySaved(row.id))continue;
    const choice=media[row.id];
    const kinds=PACKAGE_IMAGE_SLOTS.filter(slot=>choice?.images[slot]);
    if(!kinds.length)continue;
@@ -118,7 +125,12 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   for(const row of withImages){
    if(pending[row.id].kinds.some(kind=>!media[row.id]?.images[kind]))throw Error(`Reselect the pending images for ${row.name} before retrying.`);
   }
-  if(withImages.length && !(await fetch('/api/packages/images',{method:'HEAD',signal:AbortSignal.timeout(20000)})).ok)throw Error('Drive is unavailable. Try again.');
+  await checkPackageImageFolders(storeId,withImages.filter(row=>!isAlreadySaved(row.id)).flatMap(row=>
+   pending[row.id].kinds.flatMap(slot=>{
+    const target=packageImageSlotTarget(slot,Object.keys(row.prices));
+    return target?[{market:target.market,project:pending[row.id].project}]:[];
+   })));
+
   const initial={...(journal??{storeId,storeName,rows:structuredClone(rows),requests:Object.fromEntries(rows.map(row=>[row.id,crypto.randomUUID()])),results:{},active:true}),imageUploads:pending};
   initial.rows.forEach(row=>batchCreatePayload(row,storeId,storeName,initial.requests[row.id],!!calculatorBatch));persist(initial);
   const result=await submitBatch(initial,persist,fetch,!!calculatorBatch);
@@ -142,16 +154,14 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
     const upload=await fetch('/api/packages/images',{method:'POST',body:payload,signal:AbortSignal.timeout(60000)}).catch(()=>null);
     if(!upload?.ok){
      const status=upload?.status;
-     const detail=(status===400||status===413)?await upload?.json().catch(()=>null):null;
-     const hint=typeof detail?.error==='string'?detail.error
-      :status===400?'The server rejected the image or its upload details.'
+     const hint=await packageImageError(upload,status===400?'The server rejected the image or its upload details.'
       :status===401?'Your Dashboard login expired.'
       :status===403?'The server denied the upload.'
       :status===404?'The saved package or version is unavailable for upload.'
       :status===413?'The image exceeds the server upload limit.'
       :status===422?'Media Resources is unavailable for the selected project.'
       :status===503?'The server could not confirm the Google Drive upload.'
-      :'The upload request did not complete.';
+      :'The upload request did not complete.');
      throw Error(`${row.name} was saved. ${kind} image: ${hint}${status ? ` (HTTP ${status})` : ''} Retry Image Upload to continue.`);
     }
     pending[row.id]={...pending[row.id],kinds:pending[row.id].kinds.filter(item=>item!==kind)};
@@ -233,23 +243,30 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
  {dates&&<div className="batch-panel"><h3>Set Dates for {selected.length} Selected {selected.length===1?'Package':'Packages'}</h3><p>These dates apply to the selected packages only.</p><div className="batch-fields"><label>Package Pricing<select aria-label="Selected Package Pricing" value={applyMode} onChange={e=>setApplyMode(e.target.value as typeof applyMode)}>{PACKAGE_PRICING_MODES.map(mode=><option key={mode} value={mode}>{pricingModeLabels[mode]}</option>)}</select></label>{applyMode==='uniform'&&<label>Whole-month Price From<select aria-label="Selected Whole-month Price From" value={uniformSource} onChange={e=>setUniformSource(e.target.value as PriceSourcePeriod)}><option value="">Select a price</option>{PRICE_SOURCE_PERIODS.map(period=><option key={period} value={period}>{pricingPeriodLabels[period]}</option>)}</select></label>}</div><BatchDatesEditor value={dates} onChange={setDates} showCampaign={applyMode!=='uniform'}/><div className="batch-action-row"><button className="batch-primary" type="button" disabled={!!journal||!chosen.length} onClick={applySelectedDates}>{finalDateSelection?'Continue to Final Preview':`Apply Dates to ${chosen.length} Package${chosen.length===1?'':'s'}`}</button><button className="batch-cancel" type="button" onClick={()=>{setDates(null);setError('');}}>Cancel</button></div></div>}
  </>}
  {step===3&&<div><h3>{packageCount} · Final Preview</h3><p>Check your prices, dates and inventory items before creating these packages for {storeName}.</p><div className="batch-preview-grid">
+ {!!imageRows.length&&<p className="batch-muted">A package image is required for each new package. Main images are optional.</p>}
  {!journal&&imageRows.length>0&&<PackageBulkImages targets={bulkTargets} disabled={busy} allowLegacyName
   onPendingChange={setBulkPending} onConfirm={applyBulkImages}/>}
 
  {rows.map(p=>{const result=journal?.results[p.id];return <article className={`batch-panel batch-preview-card${result?.kind==='rejected'?' batch-rejected':''}`} key={p.id}><div className="batch-card-heading"><h3>{p.name}</h3>{(!journal||result?.kind==='rejected')&&<button type="button" className={result?.kind==='rejected'?'batch-primary':'batch-secondary'} disabled={busy} onClick={()=>openEditor(p.id,true)}>{result?.kind==='rejected'?'Fix Package Errors':'Edit Package'}</button>}</div>{result&&<p role="status" className={['failed','rejected'].includes(result.kind)?'batch-error':''}><b>{result.kind==='created'?'Created':result.kind==='draft'?'Saved as Draft':result.kind==='rejected'?'Not Created':result.kind==='ready'?'Ready to Create':'Not Confirmed'}</b> · {result.message}</p>}{Object.entries(p.skus).filter(([,v])=>v).map(([k,v])=><p key={k}>{k} SKU: <b>{listingValues(v).join(' · ')}</b></p>)}{Object.entries(p.prices).map(([m,v])=><div className="batch-price-card" key={m}><b>{m} · {MARKET_CONFIG[m as MarketCode].symbol}</b><span>Original Price <s>{MARKET_CONFIG[m as MarketCode].symbol} {Number(v.original).toFixed(2)}</s></span><div><span>{p.pricingMode!=='split_normal'&&Number(v.normal)===Number(v.campaign||v.normal)?'Campaign Day & Normal Day Same Price':p.pricingMode==='split_normal'?'Normal Day · 1st–15th':'Normal Day Price'}</span><strong>{MARKET_CONFIG[m as MarketCode].symbol} {Number(v.normal).toFixed(2)}</strong></div>{(p.pricingMode==='split_normal'||Number(v.normal)!==Number(v.campaign||v.normal))&&<div><span>Campaign Day Price</span><strong>{MARKET_CONFIG[m as MarketCode].symbol} {Number(v.campaign||v.normal).toFixed(2)}</strong></div>}{p.pricingMode==='split_normal'&&<div><span>Normal Day · 16th–End</span><strong>{MARKET_CONFIG[m as MarketCode].symbol} {Number(v.normalLate).toFixed(2)}</strong></div>}</div>)}<DatesSummary row={p}/>{p.exportSnapshot&&<details className="batch-pricing-evidence"><summary>Calculator Settings · {adjustedPrices(p.prices,p.exportSnapshot,p.priceApplication)?'Price Adjusted':'Original Calculated Prices'}</summary>{p.exportSnapshot.scenarios.map(snapshot=><p key={snapshotPeriod(snapshot)}><b>{pricingPeriodLabels[snapshotPeriod(snapshot)]}</b> · {snapshot.pricingGoal==='facebookPayout'?'Match Meta Order Income':snapshot.pricingGoal==='sameCustomerPrice'?'Match Meta Buyer Payment':'Lower Than Meta'} · Meta RM {snapshot.facebookPrice.toFixed(2)} · Shopee RM {snapshot.suggestedShopeePrice.toFixed(2)}</p>)}{!calculatorBatch&&p.priceAdjustmentReason&&<p>Price Change Reason: {p.priceAdjustmentReason}</p>}</details>}<h4>Inventory Items</h4><ul>{p.items.filter(i=>i.sku||i.quantity).map((i,j)=><li key={j}>{i.sku}{i.name&&i.name!==i.sku?' · '+i.name:''} × {i.quantity}</li>)}</ul>
  {imageRows.includes(p)&&
-  (!journal||!!journal.imageUploads?.[p.id]?.kinds.length)&&<>
+  (needsImage(p)||!journal||!!journal.imageUploads?.[p.id]?.kinds.length)&&<>
   {journal?.imageUploads?.[p.id]?.kinds.length ? <p role="status">Pending images: {journal.imageUploads[p.id].kinds.join(', ')}. Reselect the same files if needed.</p> : null}
   <PackageImageFields images={media[p.id]?.images??{}} project={journal?.imageUploads?.[p.id]?.project??media[p.id]?.project??''}
    markets={packageImageMarkets(Object.keys(p.prices))} pending={journal?.imageUploads?.[p.id]?.kinds}
-   mizino={mizino} disabled={busy} projectLocked={!!journal?.imageUploads?.[p.id]}
+   packageRequired={needsImage(p)} mizino={mizino} disabled={busy} projectLocked={!!journal?.imageUploads?.[p.id]}
    onValidationChange={(slot,state)=>setImageChecks(current=>({...current,[p.id]:{...current[p.id],[slot]:state}}))}
    onProjectChange={project=>updateMedia(p.id,{project})}
    onChange={(slot,file)=>updateImage(p.id,slot,file)}/>
   </>}
  </article>;})}</div>
+ {imageDestinationMissing&&<p role="alert" className="package-image-error">
+  Ask your Dashboard administrator to set up a Dashboard Upload folder for {storeName}.
+ </p>}
+ {missingImages.length>0&&<p role="status" className="batch-muted">
+  Package image needed for {missingImages.length} {missingImages.length===1?'package':'packages'}.
+ </p>}
  {error&&<p role="alert" className="package-image-error">{error}</p>}
- <div className="batch-save-actions batch-action-row">{!journal&&<button type="button" className="batch-secondary" disabled={busy} onClick={()=>{setExpanded(null);setStep(2);}}>Back to Edit</button>}<button className="batch-primary" type="button" disabled={busy||bulkPending||imageBlocked||!!invalid.length||!rows.length||!pendingImages&&!!journal&&journal.rows.every(r=>journal.results[r.id]&&!['failed','ready'].includes(journal.results[r.id].kind))} onClick={create}>{busy?'Saving Packages…':onlyImageRetry?'Retry Image Upload':journal?(Object.values(journal.results).some(r=>r.kind==='ready')?'Create Corrected Packages':'Retry Unconfirmed Packages'):`Create ${packageCount}`}</button>
+ <div className="batch-save-actions batch-action-row">{!journal&&<button type="button" className="batch-secondary" disabled={busy} onClick={()=>{setExpanded(null);setStep(2);}}>Back to Edit</button>}<button className="batch-primary" type="button" disabled={busy||bulkPending||imageBlocked||imageDestinationMissing||!!missingImages.length||!!invalid.length||!rows.length||!pendingImages&&!!journal&&journal.rows.every(r=>journal.results[r.id]&&!['failed','ready'].includes(journal.results[r.id].kind))} onClick={create}>{busy?'Saving Packages…':onlyImageRetry?'Retry Image Upload':journal?(Object.values(journal.results).some(r=>r.kind==='ready')?'Create Corrected Packages':'Retry Unconfirmed Packages'):`Create ${packageCount}`}</button>
  {journal&&<p role="status">{Object.values(journal.results).filter(r=>r.kind==='created').length} Created · {Object.values(journal.results).filter(r=>r.kind==='draft').length} Saved as Draft · {Object.values(journal.results).filter(r=>r.kind==='failed').length} Unconfirmed · {Object.values(journal.results).filter(r=>r.kind==='rejected').length} Need Correction</p>}</div></div>}
  {failure&&<FailureDialog journal={failure} onClose={()=>setFailure(null)} onFix={id=>openEditor(id,true)}/>}
  </section>;

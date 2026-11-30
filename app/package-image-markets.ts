@@ -30,7 +30,7 @@ export function imageListingKey(value: string) {
 }
 
 export function packageMainImageDate(fileName: string) {
-  const match = /^(\d{4})-?(\d{2})-?(\d{2})[ _-]+MAIN\.[^.]+$/i.exec(fileName);
+  const match = /^(\d{4})-?(\d{2})-?(\d{2})[ _-]+(?:SG[ _-]+)?MAIN\.[^.]+$/i.exec(fileName);
   if (!match) return null;
   const iso = match.slice(1).join("-");
   const date = new Date(iso + "T00:00:00Z");
@@ -42,7 +42,8 @@ export function bulkImageIdentity(fileName: string, kind: PackageImageKind, sgOn
   const legacy = !datedMain ? packageBulkImageFileName(fileName) : null;
   const imageKind = datedMain ? "main" : legacy?.slot.endsWith("main") ? "main"
     : legacy ? "package" : kind;
-  const sg = sgOnly || Boolean(legacy?.slot.startsWith("sg-"));
+  const sg = sgOnly || Boolean(legacy?.slot.startsWith("sg-")) ||
+    Boolean(datedMain && /[ _-]SG[ _-]+MAIN\./i.test(fileName));
   const slot: PackageImageSlot = sg ? (imageKind === "main" ? "sg-main" : "sg-package") : imageKind;
   return {
     slot, datedMain, legacy: Boolean(legacy),

@@ -13,6 +13,7 @@ import {InventorySkuPicker} from "./inventory-sku-picker";
 import type {CalculatorBatch} from "./calculator-batch-entry";
 import {PackageBatchPreview} from "./package-batch-preview";
 import {PackageBulkImages, type BulkImageAssignment} from "./package-bulk-images";
+import {checkPackageImageFolders} from "./package-image-readiness";
 
 import { MARKET_CODES, MARKET_CONFIG, isMarket, marketMoney, marketFromPlatform, marketDate, type MarketCode } from "./markets";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -267,6 +268,7 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
   const imageMarkets = packageImageMarkets(form.markets);
   const imageStore = editingStore?.name ?? storeName;
   const imageProjectRequired = imageStore === "Mizino Premium";
+  const packageImageRequired = imageUploadsEnabled && imageMarkets.length > 0 && (!editingPackageId || editingDraft);
   const canChoosePackageImages = imageUploadsEnabled && imageMarkets.length > 0 &&
     (imageProjectRequired || Boolean(packageImageDestination(imageStore, imageMarkets[0])));
   const [campaignPeriods,setCampaignPeriods] = useState<CampaignPeriod[]>([]);
@@ -871,6 +873,14 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
       return;
     }
     if (!validateForm()) return;
+    if (mode === "publish" && packageImageRequired && !canChoosePackageImages) {
+      setImageUploadError(`${imageStore}: Ask your Dashboard administrator to set up a Dashboard Upload folder before creating packages.`);
+      return;
+    }
+    if (mode === "publish" && packageImageRequired && !packageImages.package) {
+      setImageUploadError("Add a package image before creating this package. A main image is optional.");
+      return;
+    }
     if (hasPackageImages && (!canChoosePackageImages ||
         PACKAGE_IMAGE_SLOTS.some(slot => packageImages[slot] && !packageImageSlotTarget(slot, imageMarkets)))) {
       setImageUploadError("Review selling markets before saving with the selected images.");
@@ -898,9 +908,13 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
     setFormErrors([]);
     try {
       if (hasPackageImages) {
-        const readiness = await fetch("/api/packages/images", { method: "HEAD", cache: "no-store" }).catch(() => null);
-        if (!readiness?.ok) {
-          setImageUploadError("Drive is unavailable. Your changes have not been saved. Try again or clear the images to save without them.");
+        try {
+          await checkPackageImageFolders(editingStore?.id ?? storeId, PACKAGE_IMAGE_SLOTS.flatMap(slot => {
+            const target = packageImages[slot] && packageImageSlotTarget(slot, imageMarkets);
+            return target ? [{ market: target.market, project: imageProject }] : [];
+          }));
+        } catch (error) {
+          setImageUploadError(error instanceof Error ? error.message : "Drive could not be checked before saving.");
           return;
         }
       }
@@ -1223,7 +1237,7 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
         <p>{imageUploadError}</p>
       </div>}
       {canChoosePackageImages && <div className="form-section">
-        <PackageImageFields images={packageImages} markets={imageMarkets}
+        <PackageImageFields images={packageImages} markets={imageMarkets} packageRequired={packageImageRequired}
           onChange={(kind, file) => setPackageImages(current => ({ ...current, [kind]: file }))}
           onValidationChange={(kind, state) => {
             setImageValidation(current => ({ ...current, [kind]: state }));
