@@ -5,6 +5,7 @@ import { customerUsers, tenants } from "../../../db/schema";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { assertDeploymentIsolation } from "../../deployment-isolation";
 import { portalSecurityEnabled } from "../../portal-session-store";
+import { notifySalesCastViewers, salesCastSubscription } from "../../sales-cast-realtime";
 
 export const dynamic = "force-dynamic";
 const reply = (body: unknown, status = 200) => Response.json(body, {
@@ -41,7 +42,8 @@ async function handle(request: Request) {
   if (!member) return reply({}, 403);
   const isAdmin = member.role === "superadmin";
   if (request.method === "GET") {
-    if (isAdmin && new URL(request.url).searchParams.has("viewers")) {
+    const params = new URL(request.url).searchParams;
+    if (isAdmin && params.has("viewers")) {
       const viewers = await db.select({ email: customerUsers.email, name: customerUsers.displayName })
         .from(customerUsers)
         .where(and(eq(customerUsers.tenantId, member.tenant), eq(customerUsers.active, true),
@@ -52,7 +54,11 @@ async function handle(request: Request) {
     const [room] = await db.execute<Room>(sql`select room_id, host_id, viewers, expires_at > now() as active
       from ${rooms} where tenant_id = ${member.tenant}`);
     const peer = room?.viewers[String(member.id)];
-    return reply({ allowed: isAdmin || Boolean(room?.active && peer) });
+    const allowed = isAdmin || Boolean(room?.active && peer);
+    if (!isAdmin && params.has("subscribe")) {
+      return reply({ allowed, subscription: await salesCastSubscription(member.tenant, String(member.id)) });
+    }
+    return reply({ allowed });
   }
   const raw = await request.text();
   if (raw.length > 32000) return reply({}, 413);
@@ -69,7 +75,8 @@ async function handle(request: Request) {
     return reply({ room: room.room_id, iceServers: relayServers(relayConfig) });
   }
 
-  return db.transaction(async tx => {
+  let changedViewers: string[] = [];
+  const response = await db.transaction(async tx => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('live-sales-cast'), hashtext(${member.tenant}))`);
     const [room] = await tx.execute<Room>(sql`select room_id, host_id, viewers, expires_at > now() as active
       from ${rooms} where tenant_id = ${member.tenant}`);
@@ -97,6 +104,7 @@ async function handle(request: Request) {
       const viewers = Object.fromEntries(members.map(user => [String(user.id), room.viewers[String(user.id)] ?? {}]));
       await tx.execute(sql`update ${rooms} set viewers = ${JSON.stringify(viewers)}::jsonb
         where tenant_id = ${member.tenant}`);
+      changedViewers = [...new Set([...Object.keys(room.viewers), ...Object.keys(viewers)])];
       return reply({});
     }
 
@@ -107,6 +115,7 @@ async function handle(request: Request) {
     if (host && body.action === "stop") {
       await tx.execute(sql`update ${rooms} set expires_at = now(), viewers = '{}'::jsonb
         where tenant_id = ${member.tenant}`);
+      changedViewers = Object.keys(viewers);
       return reply({});
     }
     if (host && body.action === "host") {
@@ -139,6 +148,8 @@ async function handle(request: Request) {
     const own = viewers[String(member.id)];
     return reply({ room: room.room_id, token: own.token, answer: own.answer });
   });
+  const sent = await notifySalesCastViewers(member.tenant, changedViewers);
+  return !sent && body.action === "viewers" ? reply({ notificationDelayed: true }) : response;
 }
 
 export async function GET(request: Request) {
