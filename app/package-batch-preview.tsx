@@ -1,10 +1,10 @@
 "use client";
 import "./pricing-periods.css";
-import {PACKAGE_PRICING_MODES,PRICE_SOURCE_PERIODS,pricingModeLabels,pricingPeriodLabels,snapshotPeriod,type PriceSourcePeriod} from './pricing-periods';
+import {PACKAGE_PRICING_MODES,PRICE_SOURCE_PERIODS,pricingModeLabels,type PriceSourcePeriod} from './pricing-periods';
 import {PlatformListingInputs} from './platform-listing-inputs';
 import {indexListings, listingConflict, listingPlatforms, listingValues} from './listing-skus';
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {applyBatchDates,applyBatchPricing,batchIssues,blankDates,dateIssues,sameBatchPrice,type BatchDates,type BatchPackage} from './package-batch-model';
+import {applyBatchPricing,batchIssues,blankDates,dateIssues,sameBatchPrice,type BatchDates,type BatchPackage} from './package-batch-model';
 import {recurringEventIds,recurringEventLabels,type RecurringEventId} from './recurring-campaign';
 import './package-batch.css';
 import {PackageImageFields,type PackageImageSelection,type PackageImageValidation} from './package-image-fields';
@@ -13,11 +13,11 @@ import {PackageBulkImages, type BulkImageAssignment} from './package-bulk-images
 import {packageImageDestination} from './package-image-destination';
 import {checkPackageImageFolders, packageImageError} from './package-image-readiness';
 import {linkCalculatorRows,readBatchSession,writeBatchSession,type CalculatorBatch} from './calculator-batch-entry';
-import {PackageEntryGrid} from './package-entry-grid';
+import {PackageEntryGrid,type PackageGridPreview} from './package-entry-grid';
 import {InventorySkuPicker} from './inventory-sku-picker';
 import {duplicateInventory,MAX_INVENTORY_ITEMS} from './inventory-items';
 import {adjustedPrices} from './pricing-evidence';
-import {MARKET_CONFIG,type MarketCode} from './markets';
+import type {MarketCode} from './markets';
 import {batchCreatePayload,submitBatch,type BatchSaveJournal} from './package-batch-save';
 const monthLabel=(m:string)=>new Date(m+'-01T00:00:00Z').toLocaleDateString('en-GB',{month:'short',year:'numeric',timeZone:'UTC'});
 export function BatchDatesEditor({value,onChange,showCampaign}:{value:BatchDates;onChange:(v:BatchDates)=>void;showCampaign:boolean}){
@@ -43,12 +43,25 @@ function FailureDialog({journal,onClose,onFix}:{journal:BatchSaveJournal;onClose
 }
 export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,staging=false,defaultMarket="MY"}:{calculatorBatch?:CalculatorBatch;storeId:string;storeName:string;staging?:boolean;onExit:(message?:string)=>void;defaultMarket?:MarketCode}){
  const reviewKey=calculatorBatch && 'calculator-review:'+calculatorBatch.id;
- const [restored]=useState(()=>readBatchSession<{rows:BatchPackage[];selected:string[];step:1|2|3;gridChanged:boolean}>(reviewKey));
- const [applyMode,setApplyMode]=useState<'uniform'|'split_normal'>('split_normal'),[uniformSource,setUniformSource]=useState<PriceSourcePeriod|''>('');
- const [gridChanged,setGridChanged]=useState(restored?.gridChanged??false);
- const [step,setStep]=useState<1|2|3>(restored?.step??1),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const [rows,setRows]=useState<BatchPackage[]>(restored?.rows??[]),[selected,setSelected]=useState<string[]>(restored?.selected??[]),[dirty,setDirty]=useState(!!calculatorBatch),[expanded,setExpanded]=useState<string|null>(null),[dates,setDates]=useState<BatchDates|null>(null);
- const [journal,setJournal]=useState<BatchSaveJournal|null>(null),[failure,setFailure]=useState<BatchSaveJournal|null>(null),[returnToPreview,setReturnToPreview]=useState(false),[individualDates,setIndividualDates]=useState(false);
+ type Schedule = { dates:BatchDates; mode:'uniform'|'split_normal'; source:PriceSourcePeriod|'' };
+ const [restored]=useState(()=>readBatchSession<{shared?:Schedule;overrides?:Record<string,Schedule>;rows?:BatchPackage[]}>(reviewKey));
+ const [shared,setShared]=useState<Schedule>(restored?.shared??{dates:blankDates(),mode:'split_normal',source:''});
+ const [overrides,setOverrides]=useState<Record<string,Schedule>>(()=>restored?.overrides??Object.fromEntries(
+  (restored?.rows??[]).flatMap<[string,Schedule]>(row=>row.dates?[[row.id,{dates:row.dates,mode:row.pricingMode==='uniform'?'uniform':'split_normal',source:row.priceApplication?.sourcePeriod??''}]]:[])
+ ));
+ const [grid,setGrid]=useState<PackageGridPreview>(null);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[showGridErrors,setShowGridErrors]=useState(false);
+ const [journalRows,setRows]=useState<BatchPackage[]>([]),[dirty,setDirty]=useState(!!calculatorBatch),[expanded,setExpanded]=useState<string|null>(null);
+ const [journal,setJournal]=useState<BatchSaveJournal|null>(null),[failure,setFailure]=useState<BatchSaveJournal|null>(null),[individualDates,setIndividualDates]=useState(false);
+ const applySchedule=(row:BatchPackage):BatchPackage=>{
+  const {dates,mode,source}=overrides[row.id]??shared;
+  if(mode==='uniform'&&source) {
+   try{return {...applyBatchPricing(row,mode,source),dates};}
+   catch {return {...row,pricingMode:mode,dates};}
+  }
+  return {...row,pricingMode:mode,dates};
+ };
+ const rows=journal?journalRows:(grid?.rows??[]).map(applySchedule);
  const [media,setMedia]=useState<Record<string,{project:string;images:PackageImageSelection;skus?:Partial<Record<PackageImageSlot,string>>}>>({});
  const mizino=storeName==='Mizino Premium';
  const imageUploadsEnabled = staging || process.env.NEXT_PUBLIC_PACKAGE_DRIVE_PRODUCTION_UPLOADS_ENABLED === "1";
@@ -75,6 +88,12 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   const completed:string[]=[];
   const issues:string[]=[];
   for(const entry of entries) {
+   const target=bulkTargets.find(target=>target.id===entry.targetId);
+   if(!target||!packageImageSlotTarget(entry.slot,target.markets)||
+      entry.listingSku&&!target.skus.some(sku=>imageListingKey(sku)===imageListingKey(entry.listingSku!))) {
+    issues.push(entry.file.name+': The package or SKU changed. Select the package again.');
+    continue;
+   }
    const row=next[entry.targetId]??{project:'',images:{}};
    if(row.images[entry.slot]) {
     issues.push(entry.file.name+': This slot already has a selected image. Clear it on the package card first.');
@@ -91,19 +110,21 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
  const updateMedia=(id:string,patch:Partial<{project:string;images:PackageImageSelection}>)=>{
   setMedia(current=>({...current,[id]:{...(current[id]??{project:'',images:{}}),...patch}}));
  };
- const saving=useRef(false),editorRef=useRef<HTMLDivElement>(null),journalKey=calculatorBatch ? `shopeehub:calculator-save:${calculatorBatch.owner}:${storeId}` : `shopeehub:batch-save:${storeId}`;
- useEffect(()=>{if(!journal)writeBatchSession(reviewKey,{rows,selected,step,gridChanged});},[reviewKey,rows,selected,step,gridChanged,journal]);
+ const saving=useRef(false),editorRef=useRef<HTMLDivElement>(null),submitRef=useRef<HTMLButtonElement>(null),journalKey=calculatorBatch ? `shopeehub:calculator-save:${calculatorBatch.owner}:${storeId}` : `shopeehub:batch-save:${storeId}`;
+ useEffect(()=>{if(!journal)writeBatchSession(reviewKey,{shared,overrides});},[reviewKey,shared,overrides,journal]);
  const persist=(value:BatchSaveJournal)=>{sessionStorage.setItem(journalKey,JSON.stringify(value));setJournal(value);};
  useEffect(()=>{try{const raw=sessionStorage.getItem(journalKey);if(raw){const saved=JSON.parse(raw) as BatchSaveJournal;if(saved.active&&saved.storeId===storeId&&Array.isArray(saved.rows)&&saved.requests&&saved.results){if(calculatorBatch && saved.rows.some(row=>!calculatorBatch.entries.some(entry=>entry.requestId===row.id)))setError('A previous Calculator batch has unfinished saves for this store. Resolve those results before starting a new batch.');
-      setJournal(saved);setRows(saved.rows);setStep(3);setDirty(true);}}}catch{setError('Unable to restore the previous batch. Check existing packages before trying again.');}},[journalKey,storeId,calculatorBatch]);
+      setJournal(saved);setRows(saved.rows);setDirty(true);}}}catch{setError('Unable to restore the previous batch. Check existing packages before trying again.');}},[journalKey,storeId,calculatorBatch]);
  useEffect(()=>{const leave=(e:Event)=>{if(saving.current){e.preventDefault();setError('Please wait until the batch finishes saving.');return;}if(dirty&&!window.confirm('Leave this batch? Submitted results are retained for safe retry. Unsaved edits will be discarded.'))e.preventDefault();};const unload=(e:BeforeUnloadEvent)=>{if(dirty||saving.current){e.preventDefault();e.returnValue='';}};window.addEventListener('package-batch-leave',leave);window.addEventListener('beforeunload',unload);return()=>{window.removeEventListener('package-batch-leave',leave);window.removeEventListener('beforeunload',unload);};},[dirty]);
  useEffect(()=>{if(expanded)editorRef.current?.scrollIntoView?.({behavior:'smooth',block:'start'});},[expanded]);
  const listingIndex=useMemo(()=>indexListings(rows),[rows]);
  const rowIssues=(row:BatchPackage,includeDates=true)=>batchIssues(row,rows,includeDates,!!calculatorBatch,listingIndex);
- const contentInvalid=rows.filter(p=>rowIssues(p,false).length),invalid=rows.filter(p=>rowIssues(p).length),chosen=rows.filter(p=>selected.includes(p.id));
- const openEditor=(id:string,fromPreview=false)=>{setFailure(null);setExpanded(id);setReturnToPreview(fromPreview);setIndividualDates(false);setDates(null);setError('');setStep(2);};
+ const openEditor=(id:string)=>{setFailure(null);setExpanded(id);setIndividualDates(false);setError('');};
  const create=async()=>{if(saving.current||bulkPending||imageBlocked)return;saving.current=true;setBusy(true);setError('');try{
-  if(rows.some(row=>rowIssues(row).length))throw Error('Fix all package issues before creating.');
+  setShowGridErrors(true);
+  if(!rows.length||!journal&&grid?.issues.length)throw Error('Complete the highlighted package details before creating.');
+  const issue=rows.flatMap(row=>rowIssues(row).map(message=>`${row.name}: ${message}`))[0];
+  if(issue)throw Error(issue);
   if(imageDestinationMissing)throw Error(`${storeName}: Ask your Dashboard administrator to set up a Dashboard Upload folder before creating packages.`);
   if(missingImages.length)throw Error('Add a package image for each package before creating.');
   const uploads=journal?.imageUploads??{};
@@ -131,7 +152,19 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
     return target?[{market:target.market,project:pending[row.id].project}]:[];
    })));
 
-  const initial={...(journal??{storeId,storeName,rows:structuredClone(rows),requests:Object.fromEntries(rows.map(row=>[row.id,crypto.randomUUID()])),results:{},active:true}),imageUploads:pending};
+  let initial:BatchSaveJournal;
+  if(journal)initial={...journal,imageUploads:pending};
+  else {
+   const raw=grid!.rows;
+   const linked=calculatorBatch?await linkCalculatorRows(calculatorBatch,raw):raw;
+   const reviewed=(await reviewRows(linked)).map(applySchedule);
+   for(const row of reviewed) {
+    const issue=batchIssues(row,reviewed,true,!!calculatorBatch)[0];
+    if(issue)throw Error(`${row.name}: ${issue}`);
+   }
+   initial={storeId,storeName,rows:reviewed,requests:Object.fromEntries(reviewed.map(row=>[row.id,crypto.randomUUID()])),results:{},active:true,imageUploads:pending};
+   setRows(reviewed);
+  }
   initial.rows.forEach(row=>batchCreatePayload(row,storeId,storeName,initial.requests[row.id],!!calculatorBatch));persist(initial);
   const result=await submitBatch(initial,persist,fetch,!!calculatorBatch);
   for(const row of withImages){
@@ -175,59 +208,60 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
  }catch(err){setError(err instanceof Error?err.message:'Unable to save batch.');}finally{saving.current=false;setBusy(false);}};
  const patch=(id:string,update:Partial<BatchPackage>)=>{if(journal&&journal.results[id]?.kind!=='rejected')return;setDirty(true);setRows(current=>current.map(p=>p.id===id?{...p,...update}:p));};
  const exit=()=>{if(saving.current)return;if(journal){const unresolved=journal.rows.some(r=>journal.imageUploads?.[r.id]?.kinds.length||!journal.results[r.id]||!['created','draft'].includes(journal.results[r.id].kind));if(unresolved&&!window.confirm('Some packages or images are still pending. The batch will be retained, but images must be reselected.'))return;if(!unresolved)persist({...journal,active:false});onExit();return;}if(!dirty||window.confirm('This batch is not saved. Return and discard the preview?'))onExit();};
- const correct=(row:BatchPackage)=>{if(!journal||journal.results[row.id]?.kind!=='rejected')return;const issues=rowIssues(row);if(issues.length){setError(issues.join(' '));return;}const next={...journal,rows:journal.rows.map(r=>r.id===row.id?structuredClone(row):r),requests:{...journal.requests,[row.id]:crypto.randomUUID()},results:{...journal.results,[row.id]:{kind:'ready' as const,message:'Corrected · Ready to create'}}};try{persist(next);setError('');setExpanded(null);setStep(3);}catch{setError('Unable to retain corrections. Please try again.');}};
- const finishEdit=(p:BatchPackage)=>{const problems=rowIssues(p,returnToPreview||!!p.dates);if(problems.length){setError(problems.join(' '));return;}if(journal){correct(p);return;}setExpanded(null);setError('');if(returnToPreview)setStep(3);};
+ const correct=async(row:BatchPackage)=>{
+  if(saving.current||!journal||journal.results[row.id]?.kind!=='rejected')return;
+  const issue=rowIssues(row)[0];
+  if(issue){setError(issue);return;}
+  saving.current=true;setBusy(true);
+  try{
+   const [reviewed]=await reviewRows([{...row,pricingMode:row.exportSnapshot?.pricingMode??row.pricingMode}]);
+   const corrected={...reviewed,pricingMode:row.pricingMode};
+   const nextRows=rows.map(current=>current.id===row.id?corrected:current);
+   const next={...journal,rows:nextRows,requests:{...journal.requests,[row.id]:crypto.randomUUID()},
+    results:{...journal.results,[row.id]:{kind:'ready' as const,message:'Corrected · Ready to create'}}};
+   persist(next);setRows(nextRows);setError('');setExpanded(null);
+  }catch(err){setError(err instanceof Error?err.message:'Unable to verify corrections.');}
+  finally{saving.current=false;setBusy(false);}
+ };
  const packageCount=rows.length+' Package'+(rows.length===1?'':'s');
  const pendingImages=rows.some(row=>journal?.imageUploads?.[row.id]?.kinds.length||Object.values(media[row.id]?.images??{}).some(Boolean));
  const onlyImageRetry=!!journal&&journal.rows.every(row=>['created','draft'].includes(journal.results[row.id]?.kind));
- const readyForPreview=rows.length>0&&invalid.length===0;
- const finalDateSelection=chosen.length>0&&invalid.every(row=>selected.includes(row.id));
- const openDates=(targets:BatchPackage[])=>{
-  if(!targets.length)return;
-  setSelected(targets.map(p=>p.id));setExpanded(null);setError('');
-  setApplyMode(targets.every(p=>p.pricingMode==='uniform')?'uniform':'split_normal');
-  const source=targets[0].priceApplication?.sourcePeriod;
-  setUniformSource(targets.every(p=>p.priceApplication?.sourcePeriod===source)?source??'':'');
-  setDates(structuredClone(targets[0].dates??blankDates()));
- };
- const applySelectedDates=()=>{
-  if(!dates||!chosen.length||journal)return;
-  try{
-   const priced=rows.map(p=>selected.includes(p.id)?applyBatchPricing(p,applyMode,uniformSource||undefined):p);
-   const next=applyBatchDates(priced,selected,dates);
-   const issues=[...new Set(next.filter(p=>selected.includes(p.id)).flatMap(p=>dateIssues(dates,sameBatchPrice(p))))];
-   if(issues.length){setError(issues.join(' '));return;}
-   if(chosen.length>1&&chosen.some(p=>p.dates)&&!window.confirm(`Replace dates for ${chosen.length} selected packages?`))return;
-   setRows(next);setDirty(true);setDates(null);setError('');
-   if(next.every(p=>!batchIssues(p,next,true,!!calculatorBatch).length))setStep(3);
-  }catch(err){setError(err instanceof Error?err.message:'Unable to apply dates.');}
- };
  const showIssue=(issues:string[],match:(issue:string)=>boolean)=>{const found=issues.filter(match);return found.length?<span className="batch-field-error">{found.join(' ')}</span>:null;};
  const reviewRows=async(parsed:BatchPackage[])=>{
   const response=await fetch('/api/package-batch-review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({storeId,rows:parsed})});
   const checked=await response.json();
   if(!response.ok||!Array.isArray(checked.rows))throw Error(checked.error||'Unable to verify these packages.');
-  const next=checked.rows as BatchPackage[];
-  setRows(next);setSelected(next.map(p=>p.id));setDates(null);setExpanded(null);setDirty(true);setStep(2);
+  const rows=checked.rows as BatchPackage[];
+  if(rows.length!==parsed.length||rows.some((row,index)=>row.id!==parsed[index].id))throw Error('The package list changed during verification. Try again.');
+  return rows;
  };
- const reviewGrid=async(parsed:BatchPackage[])=>{
-  if(busy)return;
-  if(rows.length&&!gridChanged){setError('');setStep(2);return;}
-  if(rows.length&&!window.confirm('Replace the current review, including its edits and dates, with these table entries?'))return;
-  setBusy(true);setError('');
-  try{const linked=calculatorBatch?await linkCalculatorRows(calculatorBatch,parsed):parsed;await reviewRows(linked);setGridChanged(false);}
-  catch(err){setError(err instanceof Error?err.message:'Unable to review table entries.');}
-  finally{setBusy(false);}
- };
+ const setSchedule=(update:React.SetStateAction<Schedule>)=>{setShared(update);setDirty(true);setError('');};
+ const scheduleFields=(value:Schedule,onChange:(value:Schedule)=>void)=> <fieldset className="batch-schedule" disabled={busy}>
+  <div className="batch-fields"><label>Package pricing
+   <select value={value.mode} onChange={event=>onChange({...value,mode:event.currentTarget.value as Schedule['mode']})}>
+    {PACKAGE_PRICING_MODES.map(mode=><option key={mode} value={mode}>{pricingModeLabels[mode]}</option>)}
+   </select></label>
+   {value.mode==='uniform'&&<label>Whole-month price from
+    <select value={value.source} onChange={event=>onChange({...value,source:event.currentTarget.value as Schedule['source']})}>
+     <option value="">Select a price</option>{PRICE_SOURCE_PERIODS.map(period=><option key={period} value={period}>{pricingPeriodLabels[period]}</option>)}
+    </select>
+   </label>}
+  </div>
+  <BatchDatesEditor value={value.dates} onChange={dates=>onChange({...value,dates})} showCampaign={value.mode!=='uniform'}/>
+ </fieldset>;
  return <section className="batch-workspace"><header><div><p className="kicker">{staging?"STAGING · ":""}{storeName}</p><h2>{calculatorBatch?'Create Packages from Calculator':'Create Packages'}</h2></div><button className="batch-secondary" type="button" disabled={busy} onClick={exit}>Back to Packages</button></header>
- <ol className="batch-steps">{['Enter Packages','Review & Set Dates','Final Preview'].map((text,i)=><li key={text} aria-current={step===i+1?'step':undefined}>{i+1}. {text}</li>)}</ol>
- {error&&step!==3&&<p role="alert" className="batch-error">{error}</p>}
- {!journal&&<div hidden={step!==1}><PackageEntryGrid defaultMarket={defaultMarket} calculatorBatch={calculatorBatch} storeId={storeId} busy={busy} onEdit={()=>{setDirty(true);setGridChanged(true);setError('');}} onReview={reviewGrid}/></div>}
- {step===1&&rows.length>0&&<button type="button" className="batch-secondary" disabled={busy} onClick={()=>{setError('');setStep(2);}}>Return to Current Review</button>}
- {step===2&&<>
- {!dates&&<><div className="batch-toolbar"><p>{packageCount}</p><button className="batch-secondary" type="button" disabled={!!journal} onClick={()=>{setError('');setStep(1);}}>Back to Entry</button>{!readyForPreview&&<label><input type="checkbox" disabled={!!journal} checked={!!rows.length&&selected.length===rows.length} onChange={e=>setSelected(e.target.checked?rows.map(p=>p.id):[])}/>Select All</label>}</div>
- <div className="batch-table-scroll"><table><thead><tr>{!readyForPreview&&<th>Select</th>}<th>Package / Platform SKU</th><th>Prices</th><th>Inventory</th><th>Period</th><th>Edit</th></tr></thead><tbody>{rows.map(p=>{const issues=rowIssues(p,false);return <tr key={p.id}>{!readyForPreview&&<td><input type="checkbox" disabled={!!journal} aria-label={`Select ${p.name}`} checked={selected.includes(p.id)} onChange={e=>setSelected(current=>e.target.checked?[...current,p.id]:current.filter(id=>id!==p.id))}/></td>}<td><b>{p.name||'Unnamed Package'}</b>{Object.entries(p.skus).filter(([,v])=>v).map(([k,v])=><div key={k}>{k}: {listingValues(v).join(' · ')}</div>)}{issues.length>0&&<p className="batch-error">{issues[0]}</p>}</td><td>{Object.entries(p.prices).map(([m,v])=><div key={m}>{m} · Normal {v.normal||'—'} / Campaign {v.campaign||v.normal||'—'}{p.pricingMode==='split_normal'?` / Normal 16th–End ${v.normalLate||'—'}`:''}</div>)}</td><td>{p.items.filter(i=>i.sku||i.quantity).length} Items</td><td><DatesSummary row={p}/>{p.dates&&!journal&&<button type="button" className="batch-text-button" onClick={()=>openDates([p])}>Edit Dates</button>}</td><td><button type="button" disabled={!!journal&&journal.results[p.id]?.kind!=='rejected'} aria-expanded={expanded===p.id} onClick={()=>expanded===p.id?setExpanded(null):openEditor(p.id)}>Edit Details</button></td></tr>;})}</tbody></table></div>
- {rows.filter(p=>p.id===expanded&&(!journal||journal.results[p.id]?.kind==='rejected')).map(p=>{const issues=rowIssues(p,false);return <div className="batch-panel batch-editor" key={p.id} ref={editorRef}><button type="button" className="batch-close" aria-label="Close Package Editor" onClick={()=>{setExpanded(null);setError('');if(returnToPreview)setStep(3);}}>×</button><h3>Edit {p.name||'Package'}</h3><p className="batch-muted">Changes are kept in this batch as you edit.</p>{journal?.results[p.id]?.kind==='rejected'&&<p role="alert" className="batch-error">{journal.results[p.id].message} This package was not created.</p>}<label>Package Name<input aria-label="Package Name" aria-invalid={issues.some(i=>i.startsWith('Package Name'))} value={p.name} onChange={e=>patch(p.id,{name:e.target.value})}/>{showIssue(issues,i=>i.startsWith('Package Name'))}</label>
+ {!journal&&<>
+  <section className="batch-create-section" aria-labelledby="batch-details-title">
+   <h3 id="batch-details-title">Package details</h3>
+   <PackageEntryGrid defaultMarket={defaultMarket} calculatorBatch={calculatorBatch} storeId={storeId} busy={busy}
+    onEdit={()=>{setDirty(true);setError('');}} onPreview={setGrid} showErrors={showGridErrors} submitRef={submitRef}/>
+  </section>
+  <section className="batch-create-section" aria-labelledby="batch-dates-title">
+   <h3 id="batch-dates-title">Selling dates</h3><p className="batch-muted">Applies to all packages unless you set different dates below.</p>
+   {scheduleFields(shared,setSchedule)}
+  </section>
+ </>}
+ {rows.filter(p=>p.id===expanded&&journal?.results[p.id]?.kind==='rejected').map(p=>{const issues=rowIssues(p,false);return <div className="batch-panel batch-editor" key={p.id} ref={editorRef}><button type="button" className="batch-close" aria-label="Close Package Editor" onClick={()=>{setExpanded(null);setError('');}}>×</button><h3>Edit {p.name||'Package'}</h3><p className="batch-muted">Changes are kept in this batch as you edit.</p>{journal?.results[p.id]?.kind==='rejected'&&<p role="alert" className="batch-error">{journal.results[p.id].message} This package was not created.</p>}<label>Package Name<input aria-label="Package Name" aria-invalid={issues.some(i=>i.startsWith('Package Name'))} value={p.name} onChange={e=>patch(p.id,{name:e.target.value})}/>{showIssue(issues,i=>i.startsWith('Package Name'))}</label>
  <div className="batch-fields"><label>Package Pricing<select aria-label="Package Pricing" value={p.pricingMode==='uniform'?'uniform':'split_normal'} onChange={e=>{if(e.target.value==='split_normal')patch(p.id,applyBatchPricing(p,'split_normal'));else patch(p.id,{pricingMode:'uniform',threePeriodPrices:structuredClone(p.threePeriodPrices??p.prices),priceApplication:undefined});}}>{PACKAGE_PRICING_MODES.map(mode=><option key={mode} value={mode}>{pricingModeLabels[mode]}</option>)}</select></label>{p.pricingMode==='uniform'&&<label>Whole-month Price From<select aria-label="Whole-month Price From" value={p.priceApplication?.sourcePeriod??''} onChange={e=>{try{patch(p.id,applyBatchPricing(p,'uniform',e.target.value as PriceSourcePeriod));setError('');}catch(err){setError((err as Error).message);}}}><option value="">Select a price</option>{PRICE_SOURCE_PERIODS.map(period=><option key={period} value={period}>{pricingPeriodLabels[period]}</option>)}</select></label>}</div>
  <div className="batch-fields">{Object.entries(p.prices).map(([m,v])=><fieldset key={m}><legend>{m} Prices</legend>{(['original','normal',...(p.pricingMode==='uniform'?[]:['campaign' as const]),...(p.pricingMode==='split_normal'?['normalLate' as const]:[])] as const).map(k=><label key={k}>{k==='campaign'?'Campaign Price (Blank = Normal)':k==='normal'?(p.pricingMode==='split_normal'?'Disc Price · 1st–15th':p.pricingMode==='uniform'?'Disc Price · All Month':'Normal Price'):k==='normalLate'?'Normal 16th–End Price':'Original Price'}<input aria-label={`${m} ${k} Price`} aria-invalid={issues.some(i=>i.startsWith(m))} type="number" min="0.01" step="0.01" value={v[k]} onChange={e=>patch(p.id,{prices:{...p.prices,[m]:{...v,[k]:e.target.value,...(p.pricingMode==='uniform'&&k==='normal'?{campaign:e.target.value,normalLate:e.target.value}:{})}}})}/></label>)}{showIssue(issues,i=>i.startsWith(m))}</fieldset>)}</div>
  <div className="batch-fields">{listingPlatforms.map(k=><div key={k} className="review-listing-field"><span>{k} SKU</span>
@@ -238,18 +272,32 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
  {p.exportSnapshot&&<div className="batch-panel"><b>Calculator Settings Linked</b><p>Original MY prices: Normal {p.exportSnapshot.normal.toFixed(2)} · Campaign {p.exportSnapshot.campaign.toFixed(2)}</p>{!calculatorBatch&&adjustedPrices(p.prices,p.exportSnapshot,p.priceApplication)&&<label>Price Change Reason<input aria-label="Price Change Reason" value={p.priceAdjustmentReason??''} onChange={e=>patch(p.id,{priceAdjustmentReason:e.target.value})} placeholder="Why are you changing the Calculator price?"/>{showIssue(issues,i=>i.startsWith('Price Adjustment'))}</label>}</div>}
 
  {p.dates&&<><DatesSummary row={p}/><button type="button" className="batch-secondary" onClick={()=>setIndividualDates(v=>!v)}>Edit Dates</button>{individualDates&&<><BatchDatesEditor value={p.dates} onChange={dates=>patch(p.id,{dates})} showCampaign={!sameBatchPrice(p)}/>{dateIssues(p.dates,sameBatchPrice(p)).map(issue=><p key={issue} className="batch-error">{issue}</p>)}</>}</>}
- <div className="batch-action-row"><button className="batch-primary" type="button" onClick={()=>finishEdit(p)}>Next</button></div></div>;})}
- {!expanded&&!journal&&<div className="batch-action-row batch-next-actions">{contentInvalid.length>0&&<p className="batch-error">Correct the highlighted package details before continuing.</p>}{readyForPreview?<button className="batch-primary" type="button" onClick={()=>{setError('');setStep(3);}}>Continue to Final Preview</button>:<button className="batch-primary" type="button" disabled={!chosen.length||!!contentInvalid.length} onClick={()=>openDates(chosen)}>Set Dates ({chosen.length})</button>}</div>}</>}
- {dates&&<div className="batch-panel"><h3>Set Dates for {selected.length} Selected {selected.length===1?'Package':'Packages'}</h3><p>These dates apply to the selected packages only.</p><div className="batch-fields"><label>Package Pricing<select aria-label="Selected Package Pricing" value={applyMode} onChange={e=>setApplyMode(e.target.value as typeof applyMode)}>{PACKAGE_PRICING_MODES.map(mode=><option key={mode} value={mode}>{pricingModeLabels[mode]}</option>)}</select></label>{applyMode==='uniform'&&<label>Whole-month Price From<select aria-label="Selected Whole-month Price From" value={uniformSource} onChange={e=>setUniformSource(e.target.value as PriceSourcePeriod)}><option value="">Select a price</option>{PRICE_SOURCE_PERIODS.map(period=><option key={period} value={period}>{pricingPeriodLabels[period]}</option>)}</select></label>}</div><BatchDatesEditor value={dates} onChange={setDates} showCampaign={applyMode!=='uniform'}/><div className="batch-action-row"><button className="batch-primary" type="button" disabled={!!journal||!chosen.length} onClick={applySelectedDates}>{finalDateSelection?'Continue to Final Preview':`Apply Dates to ${chosen.length} Package${chosen.length===1?'':'s'}`}</button><button className="batch-cancel" type="button" onClick={()=>{setDates(null);setError('');}}>Cancel</button></div></div>}
- </>}
- {step===3&&<div><h3>{packageCount} · Final Preview</h3><p>Check your prices, dates and inventory items before creating these packages for {storeName}.</p><div className="batch-preview-grid">
- {!!imageRows.length&&<p className="batch-muted">A package image is required for each new package. Main images are optional.</p>}
+ <div className="batch-action-row"><button className="batch-primary" type="button" disabled={busy} onClick={()=>void correct(p)}>Save corrections</button></div></div>;})}
+ {(journal||!!rows.length)&&<section className="batch-create-section" aria-labelledby="batch-images-title">
+ <h3 id="batch-images-title">{journal?'Saved packages and pending uploads':'Package images'}</h3>
+  {!!imageRows.length&&!journal&&<p className="batch-muted">Package images are required. Main images are optional.</p>}
  {!journal&&imageRows.length>0&&<PackageBulkImages targets={bulkTargets} disabled={busy} allowLegacyName
   onPendingChange={setBulkPending} onConfirm={applyBulkImages}/>}
+ <div className="batch-preview-grid">
 
- {rows.map(p=>{const result=journal?.results[p.id];return <article className={`batch-panel batch-preview-card${result?.kind==='rejected'?' batch-rejected':''}`} key={p.id}><div className="batch-card-heading"><h3>{p.name}</h3>{(!journal||result?.kind==='rejected')&&<button type="button" className={result?.kind==='rejected'?'batch-primary':'batch-secondary'} disabled={busy} onClick={()=>openEditor(p.id,true)}>{result?.kind==='rejected'?'Fix Package Errors':'Edit Package'}</button>}</div>{result&&<p role="status" className={['failed','rejected'].includes(result.kind)?'batch-error':''}><b>{result.kind==='created'?'Created':result.kind==='draft'?'Saved as Draft':result.kind==='rejected'?'Not Created':result.kind==='ready'?'Ready to Create':'Not Confirmed'}</b> · {result.message}</p>}{Object.entries(p.skus).filter(([,v])=>v).map(([k,v])=><p key={k}>{k} SKU: <b>{listingValues(v).join(' · ')}</b></p>)}{Object.entries(p.prices).map(([m,v])=><div className="batch-price-card" key={m}><b>{m} · {MARKET_CONFIG[m as MarketCode].symbol}</b><span>Original Price <s>{MARKET_CONFIG[m as MarketCode].symbol} {Number(v.original).toFixed(2)}</s></span><div><span>{p.pricingMode!=='split_normal'&&Number(v.normal)===Number(v.campaign||v.normal)?'Campaign Day & Normal Day Same Price':p.pricingMode==='split_normal'?'Normal Day · 1st–15th':'Normal Day Price'}</span><strong>{MARKET_CONFIG[m as MarketCode].symbol} {Number(v.normal).toFixed(2)}</strong></div>{(p.pricingMode==='split_normal'||Number(v.normal)!==Number(v.campaign||v.normal))&&<div><span>Campaign Day Price</span><strong>{MARKET_CONFIG[m as MarketCode].symbol} {Number(v.campaign||v.normal).toFixed(2)}</strong></div>}{p.pricingMode==='split_normal'&&<div><span>Normal Day · 16th–End</span><strong>{MARKET_CONFIG[m as MarketCode].symbol} {Number(v.normalLate).toFixed(2)}</strong></div>}</div>)}<DatesSummary row={p}/>{p.exportSnapshot&&<details className="batch-pricing-evidence"><summary>Calculator Settings · {adjustedPrices(p.prices,p.exportSnapshot,p.priceApplication)?'Price Adjusted':'Original Calculated Prices'}</summary>{p.exportSnapshot.scenarios.map(snapshot=><p key={snapshotPeriod(snapshot)}><b>{pricingPeriodLabels[snapshotPeriod(snapshot)]}</b> · {snapshot.pricingGoal==='facebookPayout'?'Match Meta Order Income':snapshot.pricingGoal==='sameCustomerPrice'?'Match Meta Buyer Payment':'Lower Than Meta'} · Meta RM {snapshot.facebookPrice.toFixed(2)} · Shopee RM {snapshot.suggestedShopeePrice.toFixed(2)}</p>)}{!calculatorBatch&&p.priceAdjustmentReason&&<p>Price Change Reason: {p.priceAdjustmentReason}</p>}</details>}<h4>Inventory Items</h4><ul>{p.items.filter(i=>i.sku||i.quantity).map((i,j)=><li key={j}>{i.sku}{i.name&&i.name!==i.sku?' · '+i.name:''} × {i.quantity}</li>)}</ul>
- {imageRows.includes(p)&&
-  (needsImage(p)||!journal||!!journal.imageUploads?.[p.id]?.kinds.length)&&<>
+ {rows.map(p=>{
+  const result=journal?.results[p.id];
+  const override=overrides[p.id];
+  const hasImageFields=imageRows.includes(p)&&(needsImage(p)||!journal||!!journal.imageUploads?.[p.id]?.kinds.length);
+  return <article className={`batch-panel batch-preview-card${result?.kind==='rejected'?' batch-rejected':''}`} key={p.id}>
+  <div className="batch-card-heading"><h3>{p.name||'Unnamed package'}</h3>
+   {result?.kind==='rejected'&&<button type="button" className="batch-secondary" disabled={busy} onClick={()=>openEditor(p.id)}>Fix package</button>}
+  </div>
+  {result&&<p role="status" className={['failed','rejected'].includes(result.kind)?'batch-error':''}>{result.message}</p>}
+  {Object.entries(p.skus).flatMap(([platform,value])=>listingValues(value).map(sku=><small key={platform+sku}>{platform} · {sku}</small>))}
+  {!journal&&<details className="batch-row-date">
+   <summary>{override?'Custom dates':'Different dates for this package'}</summary>
+   {override?<>{scheduleFields(override,value=>{setOverrides(current=>({...current,[p.id]:value}));setDirty(true);setError('');})}
+    <button type="button" className="batch-text-button" disabled={busy} onClick={()=>{setOverrides(current=>Object.fromEntries(Object.entries(current).filter(([id])=>id!==p.id)));setDirty(true);setError('');}}>Use shared dates</button>
+   </>:<button type="button" className="batch-text-button" disabled={busy} onClick={()=>{setOverrides(current=>({...current,[p.id]:structuredClone(shared)}));setDirty(true);}}>Set different dates</button>}
+  </details>}
+  {hasImageFields&&<details className="batch-row-images" open={!!journal||mizino||undefined}>
+  <summary>{media[p.id]?.images.package?'Package image ready':needsImage(p)?'Add package image':'Images'}</summary>
   {journal?.imageUploads?.[p.id]?.kinds.length ? <p role="status">Pending images: {journal.imageUploads[p.id].kinds.join(', ')}. Reselect the same files if needed.</p> : null}
   <PackageImageFields images={media[p.id]?.images??{}} project={journal?.imageUploads?.[p.id]?.project??media[p.id]?.project??''}
    markets={packageImageMarkets(Object.keys(p.prices))} pending={journal?.imageUploads?.[p.id]?.kinds}
@@ -257,8 +305,8 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
    onValidationChange={(slot,state)=>setImageChecks(current=>({...current,[p.id]:{...current[p.id],[slot]:state}}))}
    onProjectChange={project=>updateMedia(p.id,{project})}
    onChange={(slot,file)=>updateImage(p.id,slot,file)}/>
-  </>}
- </article>;})}</div>
+  </details>}
+ </article>;})}</div></section>}
  {imageDestinationMissing&&<p role="alert" className="package-image-error">
   Ask your Dashboard administrator to set up a Dashboard Upload folder for {storeName}.
  </p>}
@@ -266,8 +314,11 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   Package image needed for {missingImages.length} {missingImages.length===1?'package':'packages'}.
  </p>}
  {error&&<p role="alert" className="package-image-error">{error}</p>}
- <div className="batch-save-actions batch-action-row">{!journal&&<button type="button" className="batch-secondary" disabled={busy} onClick={()=>{setExpanded(null);setStep(2);}}>Back to Edit</button>}<button className="batch-primary" type="button" disabled={busy||bulkPending||imageBlocked||imageDestinationMissing||!!missingImages.length||!!invalid.length||!rows.length||!pendingImages&&!!journal&&journal.rows.every(r=>journal.results[r.id]&&!['failed','ready'].includes(journal.results[r.id].kind))} onClick={create}>{busy?'Saving Packages…':onlyImageRetry?'Retry Image Upload':journal?(Object.values(journal.results).some(r=>r.kind==='ready')?'Create Corrected Packages':'Retry Unconfirmed Packages'):`Create ${packageCount}`}</button>
- {journal&&<p role="status">{Object.values(journal.results).filter(r=>r.kind==='created').length} Created · {Object.values(journal.results).filter(r=>r.kind==='draft').length} Saved as Draft · {Object.values(journal.results).filter(r=>r.kind==='failed').length} Unconfirmed · {Object.values(journal.results).filter(r=>r.kind==='rejected').length} Need Correction</p>}</div></div>}
+ <div className="batch-save-actions batch-action-row">
+ <button ref={submitRef} className="batch-primary" type="button"
+  disabled={busy||bulkPending||imageBlocked||imageDestinationMissing||!!missingImages.length||!rows.length||!pendingImages&&!!journal&&journal.rows.every(r=>journal.results[r.id]&&!['failed','ready'].includes(journal.results[r.id].kind))}
+  onClick={create}>{busy?'Saving packages…':onlyImageRetry?'Retry image upload':journal?'Retry pending packages':`Create ${packageCount}`}</button>
+ {journal&&<p role="status">{Object.values(journal.results).filter(r=>r.kind==='created').length} Created · {Object.values(journal.results).filter(r=>r.kind==='draft').length} Saved as Draft · {Object.values(journal.results).filter(r=>r.kind==='failed').length} Unconfirmed · {Object.values(journal.results).filter(r=>r.kind==='rejected').length} Need Correction</p>}</div>
  {failure&&<FailureDialog journal={failure} onClose={()=>setFailure(null)} onFix={id=>openEditor(id,true)}/>}
  </section>;
 }

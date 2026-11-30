@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./package-bulk-images.css";
 import { packageImageIssue } from "./package-image-validation";
 import {
@@ -37,24 +37,59 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
   const [busy, setBusy] = useState(false);
   const [issues, setIssues] = useState<string[]>([]);
   const [done, setDone] = useState(0);
+  const saving = useRef(false);
+  useEffect(() => () => onPendingChange?.(false), [onPendingChange]);
+  const currentConfirm = useRef(onConfirm);
+  currentConfirm.current = onConfirm;
   const byId = new Map(targets.map(target => [target.id, target]));
-  const assignments = selections.flatMap(selection => {
-    const target = byId.get(selection.targetId);
-    const slot = target && targetSlot(selection.slot, target);
-    if (!target || !slot || selection.issue) return [];
-    const listingSku = target.skus.find(sku => imageListingKey(sku) === imageListingKey(selection.identifier));
-    return [{key: selection.key, targetId: target.id, file: selection.file, slot, listingSku}];
-  });
-  const duplicateKeys = new Set<string>();
-  const seen = new Set<string>();
-  for (const row of assignments) {
-    const id = row.targetId + ":" + row.slot;
-    if (seen.has(id)) duplicateKeys.add(id);
-    seen.add(id);
+  function resolve(rows: Selection[]) {
+    const entries = rows.flatMap(selection => {
+      const target = byId.get(selection.targetId);
+      const slot = target && targetSlot(selection.slot, target);
+      if (!target || !slot || selection.issue) return [];
+      const listingSku = target.skus.find(sku => imageListingKey(sku) === imageListingKey(selection.identifier));
+      return [{key: selection.key, targetId: target.id, file: selection.file, slot, listingSku}];
+    });
+    const duplicates = new Set<string>();
+    const seen = new Set<string>();
+    for (const entry of entries) {
+      const slotKey = entry.targetId + ":" + entry.slot;
+      if (seen.has(slotKey)) duplicates.add(slotKey);
+      seen.add(slotKey);
+    }
+    return { entries, duplicates };
+  }
+  const { entries: assignments, duplicates: duplicateKeys } = resolve(selections);
+
+  async function attach(rows: Selection[], entries: BulkImageAssignment[]) {
+    if (!entries.length) {
+      setSelections(rows);
+      onPendingChange?.(rows.length > 0);
+      return;
+    }
+    try {
+      const result = await currentConfirm.current(entries);
+      const completed = new Set(result.completed);
+      const pending = rows.filter(row => !completed.has(row.key));
+      setSelections(pending);
+      setDone(count => count + completed.size);
+      setIssues(result.issues ?? []);
+      onPendingChange?.(pending.length > 0);
+    } catch {
+      setSelections(rows);
+      setIssues(["The images could not be added. Select or skip the pending files to continue."]);
+      onPendingChange?.(rows.length > 0);
+    }
+  }
+
+  function attachMatched(rows: Selection[]) {
+    const { entries, duplicates } = resolve(rows);
+    return attach(rows, entries.filter(entry => !duplicates.has(entry.targetId + ":" + entry.slot)));
   }
 
   async function addFiles(files: File[]) {
-    if (!files.length || busy) return;
+    if (!files.length || saving.current) return;
+    saving.current = true;
     setBusy(true);
     setIssues([]);
     onPendingChange?.(true);
@@ -76,27 +111,24 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
             : !matches.length ? "No package SKU matches this filename." : undefined,
         });
       }
-      setSelections(current => [...current, ...incoming]);
+      const next = [...selections, ...incoming];
+      if (uploadImmediately) setSelections(next);
+      else await attachMatched(next);
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
 
   async function confirm() {
-    if (!assignments.length || assignments.length !== selections.length || duplicateKeys.size || busy) return;
+    if (!assignments.length || assignments.length !== selections.length || duplicateKeys.size || saving.current) return;
+    saving.current = true;
     setBusy(true);
     setIssues([]);
     try {
-      const result = await onConfirm(assignments);
-      const completed = new Set(result.completed);
-      const pending = selections.filter(selection => !completed.has(selection.key));
-      setSelections(pending);
-      setDone(completed.size);
-      setIssues(result.issues ?? []);
-      onPendingChange?.(pending.length > 0);
-    } catch {
-      setIssues(["The batch could not complete. Retry the pending images."]);
+      await attach(selections, assignments);
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -106,14 +138,30 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
   const canConfirm = selections.length > 0 && needsReview === 0 && duplicateKeys.size === 0;
   const countLabel = selections.length === 1 ? "1 image" : selections.length + " images";
 
+  async function updateSelections(rows: Selection[]) {
+    if (saving.current) return;
+    if (uploadImmediately) {
+      setSelections(rows);
+      onPendingChange?.(rows.length > 0);
+      return;
+    }
+    saving.current = true;
+    setBusy(true);
+    onPendingChange?.(true);
+    try {
+      await attachMatched(rows);
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+
   function setPackage(key: string, targetId: string) {
-    setSelections(current => current.map(row => row.key === key ? {...row, targetId} : row));
+    void updateSelections(selections.map(row => row.key === key ? {...row, targetId} : row));
   }
 
   function skipImage(key: string) {
-    const remaining = selections.filter(row => row.key !== key);
-    setSelections(remaining);
-    onPendingChange?.(remaining.length > 0);
+    void updateSelections(selections.filter(row => row.key !== key));
   }
 
   return <fieldset className="bulk-images" disabled={disabled || busy}>
@@ -152,13 +200,13 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
     </details>
     {busy && <p role="status">Processing images…</p>}
     {done > 0 && <p role="status" className="bulk-images-done">
-      {done} {done === 1 ? "image" : "images"} {uploadImmediately ? "uploaded." : "added. Select Create Packages to upload to Drive."}
+      {done} {done === 1 ? "image" : "images"} {uploadImmediately ? "uploaded." : "matched. Uploads when you create the packages."}
     </p>}
     {!!issues.length && <div role="alert" className="package-image-error">
       <ul>{issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>
     </div>}
     {!!selections.length && <div className="bulk-images-review">
-      <p role="status"><b>{countLabel} selected</b> · {needsReview ? needsReview + " need review" : "All matched"}</p>
+      <p role="status"><b>{countLabel} selected</b> · {needsReview || duplicateKeys.size || issues.length ? "Needs attention" : "All matched"}</p>
       <ul className="bulk-images-list">
         {selections.map(selection => {
           const target = byId.get(selection.targetId);
@@ -193,8 +241,8 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
           </li>;
         })}
       </ul>
-      <button className="bulk-images-confirm" type="button" disabled={!canConfirm}
-        onClick={() => void confirm()}>{uploadImmediately ? "Upload " + countLabel : "Use " + countLabel}</button>
+      {uploadImmediately && <button className="bulk-images-confirm" type="button" disabled={!canConfirm}
+        onClick={() => void confirm()}>Upload {countLabel}</button>}
     </div>}
   </fieldset>;
 }
