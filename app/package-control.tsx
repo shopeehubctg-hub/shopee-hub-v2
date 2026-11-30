@@ -1,4 +1,6 @@
 "use client";
+
+import { ActiveListingsExport } from "./package-active-listings-export";
 import { PackageImageFields, type PackageImageSelection, type PackageImageValidation } from "./package-image-fields";
 import { packageImageDestination } from "./package-image-destination";
 import { PACKAGE_IMAGE_SLOTS, packageImageMarkets, packageImageSlotTarget, type PackageImageSlot } from "./package-image-markets";
@@ -82,7 +84,7 @@ const durationLabel=(item:PackageItem)=>({"long-term":"Long Term","monthly":"Mon
 
 type KitExportPreview = { packageCount:number; rowCount:number; signature:string };
 type KitExportResponse = KitExportPreview & { rows:Array<{kitSku:string;inventorySku:string;quantity:number;price:1}> };
-type Props = { draftOwner?:string; calculatorBatch?:CalculatorBatch|null; onCalculatorExit?:()=>void; highlightedIds?:string[]; storeId:string; storeName:string; storePlatform?:string; canCreate?:boolean; allowSamplePreview?:boolean; staging?:boolean; prefills?:PackagePrefill[]; standaloneCreate?:boolean; draftStorageKey?:string; onPrefillsAccepted?:()=>void };
+type Props = { canExportActiveListings?: boolean; draftOwner?:string; calculatorBatch?:CalculatorBatch|null; onCalculatorExit?:()=>void; highlightedIds?:string[]; storeId:string; storeName:string; storePlatform?:string; canCreate?:boolean; allowSamplePreview?:boolean; staging?:boolean; prefills?:PackagePrefill[]; standaloneCreate?:boolean; draftStorageKey?:string; onPrefillsAccepted?:()=>void };
 type StoredBatch = { prefills:PackagePrefill[]; storeId?:string; requestIds?:Record<string,string> };
 
 const PLATFORM_NAMES:PlatformName[] = ["Shopee","Lazada","TikTok Shop"];
@@ -209,7 +211,7 @@ function PackagePriceSummary({item,country="all"}:{item:PackageItem;country?:"al
   })}</div>;
 }
 
-export function PackageControl({ draftOwner,calculatorBatch,onCalculatorExit,highlightedIds=[],storeId, storeName, storePlatform, canCreate=true, allowSamplePreview=false, staging=false, prefills=[], standaloneCreate:initialStandaloneCreate=false, draftStorageKey, onPrefillsAccepted }:Props) {
+export function PackageControl({ canExportActiveListings = false, draftOwner,calculatorBatch,onCalculatorExit,highlightedIds=[],storeId, storeName, storePlatform, canCreate=true, allowSamplePreview=false, staging=false, prefills=[], standaloneCreate:initialStandaloneCreate=false, draftStorageKey, onPrefillsAccepted }:Props) {
   const [batchStore,setBatchStore] = useState<string|null>(null);
   const [resumeDraft,setResumeDraft] = useState<CreateDraft|null>(null);
   const [localDrafts,setLocalDrafts] = useState<CreateDraft[]>([]);
@@ -1177,6 +1179,7 @@ export function PackageControl({ draftOwner,calculatorBatch,onCalculatorExit,hig
     <div className="package-hero">
       <div><p className="kicker">OXM PACKAGE CONTROL</p><h2>Packages & Pricing</h2><p>Create packages, choose platforms and set promotion dates. Every change is saved in history.</p></div>
       <div className="package-hero-actions">
+        {canExportActiveListings && !sampleMode && <ActiveListingsExport />}
         {!sampleMode&&hasSelectedStore&&loadedStoreId===storeId&&uploadFolderShortcuts.map(({project,href})=>
           <a key={project} href={href} target="_blank" rel="noopener noreferrer">
             {uploadFolderShortcuts.length===1?"Dashboard Upload":project+" · Dashboard Upload"}
