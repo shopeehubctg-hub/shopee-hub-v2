@@ -1,6 +1,6 @@
 "use client";
 import "./pricing-periods.css";
-import {PACKAGE_PRICING_MODES,PRICE_SOURCE_PERIODS,pricingModeLabels,type PriceSourcePeriod} from './pricing-periods';
+import {PACKAGE_PRICING_MODES,PRICE_SOURCE_PERIODS,pricingModeLabels,pricingPeriodLabels,type PriceSourcePeriod} from './pricing-periods';
 import {PlatformListingInputs} from './platform-listing-inputs';
 import {indexListings, listingConflict, listingPlatforms, listingValues} from './listing-skus';
 import {useEffect,useMemo,useRef,useState} from 'react';
