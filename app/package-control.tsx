@@ -82,7 +82,7 @@ const durationLabel=(item:PackageItem)=>({"long-term":"Long Term","monthly":"Mon
 
 type KitExportPreview = { packageCount:number; rowCount:number; signature:string };
 type KitExportResponse = KitExportPreview & { rows:Array<{kitSku:string;inventorySku:string;quantity:number;price:1}> };
-type Props = { draftOwner?:string; calculatorBatch?:CalculatorBatch|null; onCalculatorExit?:()=>void; highlightedIds?:string[]; storeId:string; storeName:string; storePlatform?:string; canCreate?:boolean; allowSamplePreview?:boolean; staging?:boolean; prefills?:PackagePrefill[]; standaloneCreate?:boolean; draftStorageKey?:string; onPrefillsAccepted?:()=>void };
+type Props = { initialHistoryId?: string; draftOwner?:string; calculatorBatch?:CalculatorBatch|null; onCalculatorExit?:()=>void; highlightedIds?:string[]; storeId:string; storeName:string; storePlatform?:string; canCreate?:boolean; allowSamplePreview?:boolean; staging?:boolean; prefills?:PackagePrefill[]; standaloneCreate?:boolean; draftStorageKey?:string; onPrefillsAccepted?:()=>void };
 type StoredBatch = { prefills:PackagePrefill[]; storeId?:string; requestIds?:Record<string,string> };
 
 const PLATFORM_NAMES:PlatformName[] = ["Shopee","Lazada","TikTok Shop"];
@@ -209,7 +209,7 @@ function PackagePriceSummary({item,country="all"}:{item:PackageItem;country?:"al
   })}</div>;
 }
 
-export function PackageControl({ draftOwner,calculatorBatch,onCalculatorExit,highlightedIds=[],storeId, storeName, storePlatform, canCreate=true, allowSamplePreview=false, staging=false, prefills=[], standaloneCreate:initialStandaloneCreate=false, draftStorageKey, onPrefillsAccepted }:Props) {
+export function PackageControl({ initialHistoryId, draftOwner,calculatorBatch,onCalculatorExit,highlightedIds=[],storeId, storeName, storePlatform, canCreate=true, allowSamplePreview=false, staging=false, prefills=[], standaloneCreate:initialStandaloneCreate=false, draftStorageKey, onPrefillsAccepted }:Props) {
   const [batchStore,setBatchStore] = useState<string|null>(null);
   const [resumeDraft,setResumeDraft] = useState<CreateDraft|null>(null);
   const [localDrafts,setLocalDrafts] = useState<CreateDraft[]>([]);
@@ -265,6 +265,7 @@ export function PackageControl({ draftOwner,calculatorBatch,onCalculatorExit,hig
   const normalStart=lockedStart("non_campaign"),campaignStart=lockedStart("campaign");
   const [openHistory,setOpenHistory] = useState<string|null>(null);
   const historyOpenId=useRef<string|null>(null);
+  const pendingInitialHistory = useRef(initialHistoryId);
   const [packageEnvironment,setPackageEnvironment]=useState(staging?"staging":"production");
   const [historyResults,setHistoryResults]=useState<Record<string,{status:"loading"|"ready"|"error";history?:HistoryLine[]}>>({});
   const historyGeneration=useRef(0);
@@ -391,7 +392,8 @@ export function PackageControl({ draftOwner,calculatorBatch,onCalculatorExit,hig
       setItems(data.packages ?? []);
       const environment=data.environment??(staging?"staging":"production");
       setPackageEnvironment(environment);
-      const selectedHistory=historyId??historyOpenId.current;
+      const selectedHistory=historyId??historyOpenId.current??pendingInitialHistory.current;
+      pendingInitialHistory.current = undefined;
       if(selectedHistory){const item=(data.packages??[]).find((item:PackageItem)=>item.id===selectedHistory);if(item){setHistoryOpen(selectedHistory);void requestPackageHistory(item,data.source??"",environment);}else setHistoryOpen(null);}
       setLoadedStoreId(storeId);
       setListState({storeId,status:"ready"});
@@ -539,7 +541,10 @@ export function PackageControl({ draftOwner,calculatorBatch,onCalculatorExit,hig
     (countryFilter==="all"||sellingMarkets(item).includes(countryFilter)) &&
     `${item.packageSku} ${item.name} ${item.platforms?.map(platform=>platform.packageSku).join(" ")}`.toLowerCase().includes(search.toLowerCase())
   ),[scopedItems,filter,search,durationFilter,countryFilter]);
-  const displayed = visible.slice(0,displayCount);
+  const focusedPackage = initialHistoryId && visible.find(item => item.id === initialHistoryId);
+  const displayed = focusedPackage
+    ? [focusedPackage, ...visible.filter(item => item.id !== focusedPackage.id)].slice(0, displayCount)
+    : visible.slice(0, displayCount);
   const listMarkets=MARKET_CODES.filter(market=>(countryFilter==="all"||countryFilter===market)&&visible.some(item=>sellingMarkets(item).includes(market)));
   const active = scopedItems.filter(item=>item.status==="active").length;
   const scheduled = scopedItems.filter(item=>item.status==="scheduled").length;
