@@ -10,7 +10,7 @@ import { accountAccessGranted } from "../../../account-security-server";
 
 export const dynamic="force-dynamic";
 type Role="customer"|"manager"|"superadmin";
-type Member=PermissionMember & { permissions_version: number };
+type Member=PermissionMember & { permissions_version: number; can_open_dashboard_upload?: boolean };
 const headers={"Cache-Control":"private, no-store"};
 
 // PostgREST caps each response. Advance by the primary key until the source is exhausted.
@@ -114,6 +114,7 @@ async function portalUsers(auth: PermissionContext){
     return [{id:user.id,email:user.email,displayName:user.display_name??"",role:user.role,active:user.active,
       moduleAccessMode:user.module_access_mode,storeAccessMode:user.store_access_mode,createdAt:user.created_at,
       enabledModules,storeIds,canManagePermissions:user.role==="superadmin"||delegated,editable,
+      canOpenDashboardUpload:user.role==="manager"&&user.can_open_dashboard_upload===true,
       permissionsVersion:user.permissions_version}];
   });
   return{stores:allowedStores,accountRegisteredNamesAvailable:accountReadable&&registeredNamesAvailable===true,accountSettingsAvailable:accountReadable&&accountStatus.available&&storeSetupAvailable===true,
@@ -152,6 +153,21 @@ export async function PATCH(request:Request){
     const raw=await request.text();if(raw.length>40000)return Response.json({error:"Permission update is too large"},{status:400});
     let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{return Response.json({error:"Invalid permission update"},{status:400});}
     if(!body||typeof body!=="object"||Array.isArray(body)||!Number.isSafeInteger(body.id)||Number(body.id)<1)return Response.json({error:"User ID is required"},{status:400});
+    if ("canOpenDashboardUpload" in body) {
+      if (!auth.isSuperAdmin) return Response.json({error:"Super Admin access required"},{status:403});
+      if (Object.keys(body).some(key=>!["id","canOpenDashboardUpload","expectedVersion","requestId"].includes(key)) ||
+          typeof body.canOpenDashboardUpload!=="boolean" ||
+          (typeof body.expectedVersion!=="number"&&typeof body.expectedVersion!=="string") ||
+          !/^[0-9]{1,18}$/.test(String(body.expectedVersion)) ||
+          typeof body.requestId!=="string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.requestId)) {
+        return Response.json({error:"Check the Dashboard Upload permission request"},{status:400});
+      }
+      await supabaseRest("rpc/set_manager_dashboard_upload_access",{method:"POST",body:JSON.stringify({
+        p_tenant:auth.member.tenant_id,p_actor:auth.actor,p_target_id:body.id,p_enabled:body.canOpenDashboardUpload,
+        p_expected_version:body.expectedVersion,p_request_id:body.requestId,
+      })});
+      return Response.json(await portalUsers(auth),{headers});
+    }
     const allowed=["displayName","role","active","moduleAccessMode","enabledModules","storeAccessMode","storeIds","canManagePermissions","expectedVersion","requestId"];
     const payload=Object.fromEntries(allowed.filter(key=>key in body).map(key=>[key,body[key]]));
     if(!auth.isSuperAdmin){payload.role??="customer";payload.canManagePermissions??=false;}

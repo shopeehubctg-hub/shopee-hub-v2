@@ -14,6 +14,7 @@ import type {CalculatorBatch} from "./calculator-batch-entry";
 import {PackageBatchPreview} from "./package-batch-preview";
 import {PackageBulkImages, type BulkImageAssignment} from "./package-bulk-images";
 import {checkPackageImageFolders} from "./package-image-readiness";
+import type {DashboardUploadShortcut} from "./package-folder-shortcut";
 
 import { MARKET_CODES, MARKET_CONFIG, isMarket, marketMoney, marketFromPlatform, marketDate, type MarketCode } from "./markets";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -219,6 +220,7 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
   const [source,setSource] = useState("");
   const [canDelete,setCanDelete] = useState(false);
   const [canExportKits,setCanExportKits] = useState(false);
+  const [uploadFolderShortcuts,setUploadFolderShortcuts] = useState<DashboardUploadShortcut[]>([]);
   const [selectedKitIds,setSelectedKitIds] = useState<string[]>([]);
   const [bulkImageStore,setBulkImageStore] = useState<string|null>(null);
   const [bulkImageProject,setBulkImageProject] = useState("");
@@ -379,6 +381,7 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
       setSource(data.source ?? "");
       setCanDelete(data.canDelete === true);
       setCanExportKits(data.canExportKits === true);
+      setUploadFolderShortcuts(Array.isArray(data.uploadFolderShortcuts)?data.uploadFolderShortcuts:[]);
       setSelectedKitIds([]);
       setKitPreview(null);
       setKitError("");
@@ -1156,6 +1159,10 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
     <div className="package-hero">
       <div><p className="kicker">OXM PACKAGE CONTROL</p><h2>Packages & Pricing</h2><p>Create packages, choose platforms and set promotion dates. Every change is saved in history.</p></div>
       <div className="package-hero-actions">
+        {!sampleMode&&hasSelectedStore&&loadedStoreId===storeId&&uploadFolderShortcuts.map(({project,href})=>
+          <a key={project} href={href} target="_blank" rel="noopener noreferrer">
+            {uploadFolderShortcuts.length===1?"Dashboard Upload":project+" · Dashboard Upload"}
+          </a>)}
         {!staging&&<a href={HISTORY_SHEET_URL} target="_blank" rel="noopener noreferrer">Google Sheet History</a>}
         <span>{sampleMode?"Sample data":!hasPackageScope?"Select a Store":allStoresSelected?"Accessible Stores":source==="sheet-migration-preview"?"Sheet Migration Preview":"Live Database"}</span>
         {!sampleMode&&canExportKits&&hasSelectedStore&&loadedStoreId===storeId&&source==="database"&&<button type="button" className="kit-export-button" onClick={previewKitExport} disabled={!selectedKitIds.length||kitBusy}>Generate Fulfillment Sheet{selectedKitIds.length?` (${selectedKitIds.length})`:""}</button>}

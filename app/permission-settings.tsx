@@ -70,6 +70,7 @@ type PortalUser = {
   storeIds: string[];
   createdAt: string;
   canManagePermissions: boolean;
+  canOpenDashboardUpload?: boolean;
   editable: boolean;
   permissionsVersion: number;
 };
@@ -130,6 +131,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
   const [editEntityMonth, setEditEntityMonth] = useState(malaysiaMonth);
   const storeRequest = useRef<{ payload: string; id: string } | null>(null);
   const userRequest = useRef<{ payload: string; id: string } | null>(null);
+  const folderAccessRequest = useRef<{ payload: string; id: string } | null>(null);
   const storeModalRef = useRef<HTMLDivElement>(null);
   const storeNameInputRef = useRef<HTMLInputElement>(null);
   const storeReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -369,6 +371,27 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
     } finally {
       setSaving(false);
     }
+  }
+  async function setDashboardUploadAccess() {
+    if (!isSuperAdmin || !editing || !editing.editable || editing.role!=="manager" || saving) return;
+    const payload = {id:editing.id,canOpenDashboardUpload:!editing.canOpenDashboardUpload,expectedVersion:editing.permissionsVersion};
+    const payloadText=JSON.stringify(payload);
+    if (folderAccessRequest.current?.payload!==payloadText) folderAccessRequest.current={payload:payloadText,id:crypto.randomUUID()};
+    setUserError("");
+    setSaving(true);
+    try {
+      const response=await fetch("/api/admin/users",{method:"PATCH",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({...payload,requestId:folderAccessRequest.current.id})});
+      const result=await response.json();
+      if (!response.ok) {setUserError(result.error||"Unable to update Dashboard Upload access");return;}
+      const updated=(result as UserData).users.find(user=>user.id===payload.id);
+      if (!updated) {setUserError("Refresh Permission Settings to verify the shortcut.");return;}
+      setData(result);
+      setEditing(current=>current?.id===updated.id?{...current,permissionsVersion:updated.permissionsVersion,canOpenDashboardUpload:updated.canOpenDashboardUpload}:current);
+      folderAccessRequest.current=null;
+    } catch {
+      setUserError("Unable to verify Dashboard Upload access. Try again.");
+    } finally {setSaving(false);}
   }
   async function saveUser() {
     if (!editing || !editing.editable) return;
@@ -913,6 +936,15 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                     <input type="checkbox" checked={editing.canManagePermissions} onChange={event => updateEditing({ canManagePermissions: event.target.checked })} />
                     <span><b>Permission Settings</b><small>Allow this user to manage access for assigned users.</small></span>
                   </label>}
+                  {isSuperAdmin && editing.role==="manager" && data?.users.some(user=>user.id===editing.id&&user.role==="manager") &&
+                    <fieldset>
+                      <legend>Dashboard Upload shortcut</legend>
+                      <p>Opens the selected store’s folder in Google Drive. Drive sharing permissions still apply.</p>
+                      <button type="button" className="edit-access" disabled={saving||!editing.editable||(!editing.active&&!editing.canOpenDashboardUpload)} onClick={()=>void setDashboardUploadAccess()}>
+                        {editing.canOpenDashboardUpload?"Disable shortcut":"Enable shortcut"}
+                      </button>
+                      <span role="status"> {editing.canOpenDashboardUpload?"Enabled":"Disabled"}</span>
+                    </fieldset>}
                   <fieldset>
                     <legend>Store access</legend>
                     {editing.role==="customer"&&isSuperAdmin&&<p>Live Calendar requires explicitly selected stores for this customer. All stores does not grant calendar access.</p>}
