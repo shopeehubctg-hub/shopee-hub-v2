@@ -33,6 +33,7 @@ export const customerUsers = pgTable("customer_users", {
   moduleAccessMode:text("module_access_mode", { enum:["role_default","custom"] }).notNull().default("role_default"),
   storeAccessMode:text("store_access_mode", { enum:["all","selected"] }).notNull().default("all"),
   canManagePermissions:boolean("can_manage_permissions").notNull().default(false),
+  canOpenDashboardUpload:boolean("can_open_dashboard_upload").notNull().default(false),
   permissionsVersion:bigint("permissions_version", { mode:"number" }).notNull().default(0),
   createdAt:createdAt(),
 }, table=>[uniqueIndex("customer_user_email_idx").on(sql`lower(${table.email})`),index("customer_users_tenant_id_idx").on(table.tenantId)]);

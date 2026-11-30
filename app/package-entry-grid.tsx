@@ -2,7 +2,7 @@
 
 import {indexListings, listingConflict, listingPlatforms} from './listing-skus';
 import {PlatformListingInputs} from './platform-listing-inputs';
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {createPortal} from 'react-dom';
 import {NewItemProductDialog} from './new-item-product-dialog';
 import {useInventoryMenuStyle} from './use-inventory-menu-style';
@@ -13,19 +13,22 @@ import { DEFAULT_GRID_ITEM_SLOTS, editGridCells, indexGridProducts, gridMarketPr
 
 import {calculatorCells,readBatchSession,writeBatchSession,type CalculatorBatch} from './calculator-batch-entry';
 import {isMarket} from './markets';
+import type {CreateDraftGrid} from './package-create-draft';
 
 type Lookup = {input:HTMLInputElement;row:number;slot:string;query:string};
-type GridDraft = {rows:GridRow[];choice:MarketChoice;mode:GridMode;slots:number};
+
 const pageSize = 12;
 export type PackageGridPreview = ReturnType<typeof gridReview> | null;
-export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, showErrors, submitRef, calculatorBatch, defaultMarket}: {
+export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, showErrors, submitRef, calculatorBatch, defaultMarket, initialDraft, draftRef}: {
   defaultMarket:MarketChoice; calculatorBatch?:CalculatorBatch; storeId: string; busy: boolean; onEdit: () => void; onReview?: (rows: BatchPackage[]) => void;
   onPreview?: (preview: PackageGridPreview) => void;
   showErrors?: boolean;
   submitRef?: React.RefObject<HTMLButtonElement | null>;
+  initialDraft?: CreateDraftGrid;
+  draftRef?: React.Ref<CreateDraftGrid>;
 }) {
   const draftKey=calculatorBatch && 'calculator-grid:'+calculatorBatch.id;
-  const [draft]=useState(()=>readBatchSession<GridDraft>(draftKey));
+  const [draft]=useState(()=>initialDraft ?? readBatchSession<CreateDraftGrid>(draftKey));
   const [rows, setRows] = useState<GridRow[]>(()=>draft?.rows ?? calculatorBatch?.entries.map(calculatorCells) ?? [{},{},{}]);
   const [choice, setChoice] = useState<MarketChoice>(draft?.choice ?? calculatorBatch?.market ?? defaultMarket);
   const [mode, setMode] = useState<GridMode>(draft?.mode ?? 'product');
@@ -38,6 +41,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
   const [highlight,setHighlight]=useState(-1);
   const listId=useId();
   const menuStyle=useInventoryMenuStyle(lookup?.input??null);
+  useImperativeHandle(draftRef, () => ({rows,choice,mode,slots}), [rows,choice,mode,slots]);
   useEffect(()=>writeBatchSession(draftKey,{rows,choice,mode,slots}),[draftKey,rows,choice,mode,slots]);
   const [page, setPage] = useState(0);
   const [validate, setValidate] = useState(false);
@@ -129,7 +133,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
     if (removed.some(code => rows.some(row => Object.entries(row).some(([key,v]) => key.startsWith(code + '.') && v.trim())))) {
       if (!window.confirm('Only prices for the selected markets will go to review. Switch markets?')) return;
     }
-    setChoice(next); setMessage(''); if (rows.some(row => Object.values(row).some(Boolean))) onEdit();
+    setChoice(next); setMessage(''); onEdit();
   }
   function review() {
     if (!products) return;
@@ -147,7 +151,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
   return <div className="batch-grid-panel">
     <div className="batch-grid-tools">
       <label className="batch-country-picker">Markets<select value={choice} disabled={busy} onChange={e=>changeMarket(e.target.value as MarketChoice)}>{(calculatorBatch?marketChoices:gridMarketChoices).map(m=><option key={m} value={m}>{marketChoiceLabel(m)}</option>)}</select></label>
-      <label className="batch-country-picker">Inventory entry<select value={mode} disabled={busy} onChange={e=>setMode(e.target.value as GridMode)}><option value="product">By Product</option><option value="sku">By SKU</option></select></label>
+      <label className="batch-country-picker">Inventory entry<select value={mode} disabled={busy} onChange={e=>{setMode(e.target.value as GridMode);onEdit();}}><option value="product">By Product</option><option value="sku">By SKU</option></select></label>
       <button type="button" className="batch-secondary" disabled={busy} onClick={()=>{
         const cell=table.current?.querySelector<HTMLInputElement>('tbody input[role="combobox"]');
         cell?.scrollIntoView({block:'nearest',inline:'center'});cell?.focus();
@@ -161,6 +165,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
             if(busy||!Number.isInteger(count)||count<1||count>MAX_INVENTORY_ITEMS-slots)return;
             focusTarget.current=[page*pageSize,columns.length];
             setSlots(slots+count);
+            onEdit();
             setAddCount('1');
             setMessage('');
             if(addColumnsMenu.current)addColumnsMenu.current.open=false;

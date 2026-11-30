@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import "./package-bulk-images.css";
-import { packageImageIssue } from "./package-image-validation";
+import { packageImageAccept, packageImageIssue } from "./package-image-validation";
 import {
   bulkImageIdentity, imageListingKey, packageImageSlotTarget, type PackageImageKind, type PackageImageSlot,
 } from "./package-image-markets";
@@ -169,7 +169,7 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
     <div className="bulk-images-start">
       <label className="bulk-images-pick">
         {selections.length ? "Choose more images" : "Choose images"}
-        <input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={event => {
+        <input type="file" multiple accept={packageImageAccept} onChange={event => {
           const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = "";
           void addFiles(files);
@@ -177,7 +177,7 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
       </label>
       <div className="bulk-images-help">
         <p>Select several photos at once. Use the package SKU as the filename, e.g. <b>SS01.jpg</b>.</p>
-        <small>Square (1:1) · Under 2 MB each</small>
+        <small>JPG or PNG · Square (1:1) · Under 2 MB each</small>
       </div>
     </div>
     <details className="bulk-images-options">

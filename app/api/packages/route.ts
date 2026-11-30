@@ -1,4 +1,7 @@
 import {dbStoreAccessIds} from "../../store-access";
+import {canOpenDashboardUpload} from "../../package-folder-shortcut";
+import {packageImageDestinations} from "../../package-image-destination";
+import {packageDriveTenant,packageDriveUploadsEnabled} from "./image-drive";
 import {normalPricingSummary,pricingMode,validateNormalMonthlyRule,resolvedNormalPrice,effectivePackagePrice,type NormalMonthlyRule} from "../../pricing-periods";
 import {deploymentTarget} from "../../deployment-isolation";
 import {MARKET_CONFIG,isMarket,priceMarket,marketFromPlatform,type MarketCode} from '../../markets';
@@ -134,7 +137,7 @@ const seedPackages = [
 
 async function membershipFor(email: string) {
   const db = await getDb();
-  const [membership] = await db.select({ id:customerUsers.id, tenantId:customerUsers.tenantId, role:customerUsers.role, active:customerUsers.active, moduleAccessMode:customerUsers.moduleAccessMode, storeAccessMode:customerUsers.storeAccessMode })
+  const [membership] = await db.select({ id:customerUsers.id, tenantId:customerUsers.tenantId, role:customerUsers.role, active:customerUsers.active, moduleAccessMode:customerUsers.moduleAccessMode, storeAccessMode:customerUsers.storeAccessMode, canOpenDashboardUpload:customerUsers.canOpenDashboardUpload })
     .from(customerUsers).where(eq(customerUsers.email, email.toLowerCase())).limit(1);
   return membership;
 }
@@ -206,6 +209,12 @@ export async function GET(request: Request) {
     if(packageId)return Response.json({error:"Package not found"},{status:404});
     return Response.json({ packages:[], source:"database", canCreate:false, canDelete:false }, { headers:{ "Cache-Control":"private, no-store" } });
   }
+  const uploadFolderShortcuts = storeId !== "all" && !packageId && membership.tenantId === packageDriveTenant &&
+    canOpenDashboardUpload(membership) && packageDriveUploadsEnabled()
+    ? packageImageDestinations(scopedStores[0].name).map(({project}) => ({
+      project, href: "/api/packages/images?" + new URLSearchParams({openFolder:storeId,project}),
+    }))
+    : [];
   const scopedStoreIds = scopedStores.map(store => store.id);
   const storeNames = new Map(scopedStores.map(store => [store.id, store.displayName ?? store.name]));
   const storeMarkets=new Map(scopedStores.map(store=>[store.id,marketFromPlatform(store.platform)]));
@@ -216,12 +225,12 @@ export async function GET(request: Request) {
   const rows=allRows.filter(row=>row.deletedAt===null);
   if (!rows.length) {
     if(packageId)return Response.json({error:"Package not found"},{status:404,headers:{"Cache-Control":"private, no-store"}});
-    if(deploymentTarget()==="staging")return Response.json({packages:[],source:"database",environment:"staging",canCreate:storeId!=="all",canDelete:membership.role==="superadmin",canExportKits:membership.role!=="customer"&&storeId!=="all"},{headers:{"Cache-Control":"private, no-store"}});
-    if(allRows.length)return Response.json({packages:[],source:"database",canCreate:storeId!=="all",canDelete:membership.role==="superadmin",canExportKits:membership.role!=="customer"&&storeId!=="all"},{headers:{"Cache-Control":"private, no-store"}});
+    if(deploymentTarget()==="staging")return Response.json({packages:[],source:"database",environment:"staging",uploadFolderShortcuts,canCreate:storeId!=="all",canDelete:membership.role==="superadmin",canExportKits:membership.role!=="customer"&&storeId!=="all"},{headers:{"Cache-Control":"private, no-store"}});
+    if(allRows.length)return Response.json({packages:[],source:"database",uploadFolderShortcuts,canCreate:storeId!=="all",canDelete:membership.role==="superadmin",canExportKits:membership.role!=="customer"&&storeId!=="all"},{headers:{"Cache-Control":"private, no-store"}});
     const sample = seedPackages
       .filter(item => scopedStoreIds.includes(item.storeId))
       .map(item => ({ ...item, storeName:storeNames.get(item.storeId) ?? "Accessible Store" }));
-    return Response.json({ packages:sample, source:"sheet-migration-preview", canCreate:storeId !== "all", canDelete:false }, { headers:{ "Cache-Control":"private, no-store" } });
+    return Response.json({ packages:sample, source:"sheet-migration-preview", uploadFolderShortcuts, canCreate:storeId !== "all", canDelete:false }, { headers:{ "Cache-Control":"private, no-store" } });
   }
   const ids = rows.map(row => row.id);
   const [versions,prices,platformRows] = compact ? await readCompactPackageRows(db, ids) : await Promise.all([
@@ -337,6 +346,7 @@ export async function GET(request: Request) {
   if(historyOnly)return Response.json({environment:deploymentTarget(),packageId:rows[0].id,storeId:rows[0].storeId,history:result[0].history??[]},{headers:{"Cache-Control":"private, no-store"}});
   return Response.json({
     packages:result,
+    uploadFolderShortcuts,
     environment:deploymentTarget(),
     source:"database",
     canCreate:storeId !== "all",
