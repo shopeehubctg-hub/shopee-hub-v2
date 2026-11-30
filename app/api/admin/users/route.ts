@@ -10,7 +10,7 @@ import { accountAccessGranted } from "../../../account-security-server";
 
 export const dynamic="force-dynamic";
 type Role="customer"|"manager"|"superadmin";
-type Member=PermissionMember & { permissions_version: number };
+type Member=PermissionMember & { permissions_version: number; can_open_dashboard_upload?: boolean };
 const headers={"Cache-Control":"private, no-store"};
 
 // PostgREST caps each response. Advance by the primary key until the source is exhausted.
@@ -114,6 +114,7 @@ async function portalUsers(auth: PermissionContext){
     return [{id:user.id,email:user.email,displayName:user.display_name??"",role:user.role,active:user.active,
       moduleAccessMode:user.module_access_mode,storeAccessMode:user.store_access_mode,createdAt:user.created_at,
       enabledModules,storeIds,canManagePermissions:user.role==="superadmin"||delegated,editable,
+      canOpenDashboardUpload:user.role==="manager"&&user.can_open_dashboard_upload===true,
       permissionsVersion:user.permissions_version}];
   });
   return{stores:allowedStores,accountRegisteredNamesAvailable:accountReadable&&registeredNamesAvailable===true,accountSettingsAvailable:accountReadable&&accountStatus.available&&storeSetupAvailable===true,
@@ -152,12 +153,20 @@ export async function PATCH(request:Request){
     const raw=await request.text();if(raw.length>40000)return Response.json({error:"Permission update is too large"},{status:400});
     let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{return Response.json({error:"Invalid permission update"},{status:400});}
     if(!body||typeof body!=="object"||Array.isArray(body)||!Number.isSafeInteger(body.id)||Number(body.id)<1)return Response.json({error:"User ID is required"},{status:400});
+    const changesShortcut="canOpenDashboardUpload" in body;
+    if (changesShortcut&&!auth.isSuperAdmin) return Response.json({error:"Super Admin access required"},{status:403});
+    if (changesShortcut&&(typeof body.canOpenDashboardUpload!=="boolean"||body.role!=="manager"))
+      return Response.json({error:"Dashboard Upload access can only be assigned to a Manager"},{status:400});
     const allowed=["displayName","role","active","moduleAccessMode","enabledModules","storeAccessMode","storeIds","canManagePermissions","expectedVersion","requestId"];
     const payload=Object.fromEntries(allowed.filter(key=>key in body).map(key=>[key,body[key]]));
     if(!auth.isSuperAdmin){payload.role??="customer";payload.canManagePermissions??=false;}
     if(payload.role==="customer"&&payload.moduleAccessMode==="custom"&&Array.isArray(payload.enabledModules)&&payload.enabledModules.includes("live_calendar")&&(payload.storeAccessMode!=="selected"||!Array.isArray(payload.storeIds)||payload.storeIds.length===0))
       return Response.json({error:"Select the customer's authorized stores before enabling Live Calendar"},{status:400});
-    await supabaseRest("rpc/save_user_access",{method:"POST",body:JSON.stringify({p_tenant:auth.member.tenant_id,p_actor:auth.actor,p_target_id:body.id,p_payload:payload})});
+    const rpc=changesShortcut?"rpc/save_user_access_with_dashboard_upload":"rpc/save_user_access";
+    await supabaseRest(rpc,{method:"POST",body:JSON.stringify({
+      p_tenant:auth.member.tenant_id,p_actor:auth.actor,p_target_id:body.id,p_payload:payload,
+      ...(changesShortcut?{p_enabled:body.canOpenDashboardUpload}:{}),
+    })});
     return Response.json(await portalUsers(auth),{headers});
   }catch(error){return permissionSaveError(error);}
 }
