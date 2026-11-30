@@ -20,7 +20,7 @@ export function batchCreatePayload(row:BatchPackage,storeId:string,storeName:str
 }
 export type BatchSaveResult={kind:'created'|'draft'|'failed'|'rejected'|'ready';message:string;packageId?:string;version?:number};
 export type BatchSaveJournal={storeId:string;storeName:string;rows:BatchPackage[];requests:Record<string,string>;results:Record<string,BatchSaveResult>;active:boolean;imageUploads?:Record<string,{project:string;kinds:PackageImageSlot[]}>};
-export async function submitBatch(journal:BatchSaveJournal,persist:(journal:BatchSaveJournal)=>void,send:typeof fetch=fetch,fromCalculator=false){
+export async function submitBatch(journal:BatchSaveJournal,persist:(journal:BatchSaveJournal)=>void|Promise<void>,send:typeof fetch=fetch,fromCalculator=false){
  let next=structuredClone(journal);
  for(const row of next.rows){
   if(next.results[row.id]&&!['failed','ready'].includes(next.results[row.id].kind))continue;
@@ -29,7 +29,7 @@ export async function submitBatch(journal:BatchSaveJournal,persist:(journal:Batc
    const data=await response.json();
    next.results[row.id]=data.packageId&&(data.ok||data.savedAsDraft)?{kind:data.savedAsDraft?'draft':'created',packageId:data.packageId,version:Number.isSafeInteger(data.version)?data.version:undefined,message:data.savedAsDraft?(data.error||'Saved as draft. Retry publishing from the package card.'):'Created successfully'}:response.status===409&&data.code==='BATCH_SKU_CONFLICT'&&!data.packageId?{kind:'rejected',message:data.error||'SKU already exists. Edit this package before submitting again.'}:{kind:'failed',message:data.error||`Could not confirm creation (${response.status}). Retry with the same request.`};
   }catch(error){next.results[row.id]={kind:'failed',message:error instanceof Error?error.message:'Could not confirm creation. Retry safely.'};}
-  persist(structuredClone(next));
+  await persist(structuredClone(next));
  }
  return next;
 }

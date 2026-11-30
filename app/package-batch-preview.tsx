@@ -14,6 +14,7 @@ import {packageImageDestination} from './package-image-destination';
 import {checkPackageImageFolders, packageImageError} from './package-image-readiness';
 import {linkCalculatorRows,readBatchSession,writeBatchSession,type CalculatorBatch} from './calculator-batch-entry';
 import {PackageEntryGrid,type PackageGridPreview} from './package-entry-grid';
+import {createDraftKey,writeCreateDraft,type CreateDraft,type CreateDraftGrid,type CreateDraftMedia,type CreateDraftSchedule} from './package-create-draft';
 import {InventorySkuPicker} from './inventory-sku-picker';
 import {duplicateInventory,MAX_INVENTORY_ITEMS} from './inventory-items';
 import {adjustedPrices} from './pricing-evidence';
@@ -41,18 +42,22 @@ function FailureDialog({journal,onClose,onFix}:{journal:BatchSaveJournal;onClose
  useEffect(()=>{const previous=document.activeElement as HTMLElement|null;ref.current?.focus();return()=>previous?.focus();},[]);
  return <div className="batch-dialog-backdrop"><div className="batch-dialog" role="alertdialog" aria-modal="true" aria-labelledby="batch-failure-title" ref={ref} tabIndex={-1} onKeyDown={e=>{if(e.key==='Escape')onClose();if(e.key==='Tab'){const buttons=Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')??[]);if(!buttons.length)return;const first=buttons[0],last=buttons[buttons.length-1];if(e.shiftKey&&(document.activeElement===first||document.activeElement===ref.current)){e.preventDefault();last.focus();}else if(!e.shiftKey&&(document.activeElement===last||document.activeElement===ref.current)){e.preventDefault();first.focus();}}}}><button className="batch-close" type="button" aria-label="Close Error Summary" onClick={onClose}>×</button><h3 id="batch-failure-title">Some Packages Were Not Created</h3><p>{Object.values(journal.results).filter(r=>r.kind==='created').length} Created · {Object.values(journal.results).filter(r=>r.kind==='draft').length} Saved as Draft · {failed.length} Need Attention</p>{failed.map(row=><div key={row.id} className="batch-failure"><b>{row.name}</b><p className="batch-error">{journal.results[row.id].message}</p>{journal.results[row.id].kind==='rejected'?<button type="button" className="batch-primary" onClick={()=>onFix(row.id)}>Fix Package Errors</button>:<p>Creation could not be confirmed. Close this message and use Retry to check safely.</p>}</div>)}<div className="batch-action-row"><button type="button" className="batch-secondary" onClick={onClose}>Close</button></div></div></div>;
 }
-export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,staging=false,defaultMarket="MY"}:{calculatorBatch?:CalculatorBatch;storeId:string;storeName:string;staging?:boolean;onExit:(message?:string)=>void;defaultMarket?:MarketCode}){
+export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,staging=false,defaultMarket="MY",draftOwner,initialDraft}:{calculatorBatch?:CalculatorBatch;storeId:string;storeName:string;staging?:boolean;onExit:(message?:string)=>void;defaultMarket?:MarketCode;draftOwner?:string;initialDraft?:CreateDraft}){
+ const gridDraft=useRef<CreateDraftGrid>(null);
+ const savedDraft=useRef(initialDraft);
+ const draftKey=draftOwner?createDraftKey(draftOwner,storeId,calculatorBatch?'calculator':'packages'):undefined;
  const reviewKey=calculatorBatch && 'calculator-review:'+calculatorBatch.id;
- type Schedule = { dates:BatchDates; mode:'uniform'|'split_normal'; source:PriceSourcePeriod|'' };
+ type Schedule = CreateDraftSchedule;
  const [restored]=useState(()=>readBatchSession<{shared?:Schedule;overrides?:Record<string,Schedule>;rows?:BatchPackage[]}>(reviewKey));
- const [shared,setShared]=useState<Schedule>(restored?.shared??{dates:blankDates(),mode:'split_normal',source:''});
- const [overrides,setOverrides]=useState<Record<string,Schedule>>(()=>restored?.overrides??Object.fromEntries(
+ const [shared,setShared]=useState<Schedule>(initialDraft?.shared??restored?.shared??{dates:blankDates(),mode:'split_normal',source:''});
+ const [overrides,setOverrides]=useState<Record<string,Schedule>>(()=>initialDraft?.overrides??restored?.overrides??Object.fromEntries(
   (restored?.rows??[]).flatMap<[string,Schedule]>(row=>row.dates?[[row.id,{dates:row.dates,mode:row.pricingMode==='uniform'?'uniform':'split_normal',source:row.priceApplication?.sourcePeriod??''}]]:[])
  ));
  const [grid,setGrid]=useState<PackageGridPreview>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[showGridErrors,setShowGridErrors]=useState(false);
- const [journalRows,setRows]=useState<BatchPackage[]>([]),[dirty,setDirty]=useState(!!calculatorBatch),[expanded,setExpanded]=useState<string|null>(null);
- const [journal,setJournal]=useState<BatchSaveJournal|null>(null),[failure,setFailure]=useState<BatchSaveJournal|null>(null),[individualDates,setIndividualDates]=useState(false);
+ const [savingDraft,setSavingDraft]=useState(false);
+ const [journalRows,setRows]=useState<BatchPackage[]>(initialDraft?.journal?.rows??[]),[dirty,setDirty]=useState(!!calculatorBatch&&!initialDraft),[expanded,setExpanded]=useState<string|null>(null);
+ const [journal,setJournal]=useState<BatchSaveJournal|null>(initialDraft?.journal??null),[failure,setFailure]=useState<BatchSaveJournal|null>(null),[individualDates,setIndividualDates]=useState(false);
  const applySchedule=(row:BatchPackage):BatchPackage=>{
   const {dates,mode,source}=overrides[row.id]??shared;
   if(mode==='uniform'&&source) {
@@ -62,7 +67,7 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   return {...row,pricingMode:mode,dates};
  };
  const rows=journal?journalRows:(grid?.rows??[]).map(applySchedule);
- const [media,setMedia]=useState<Record<string,{project:string;images:PackageImageSelection;skus?:Partial<Record<PackageImageSlot,string>>}>>({});
+ const [media,setMedia]=useState<CreateDraftMedia>(initialDraft?.media??{});
  const mizino=storeName==='Mizino Premium';
  const imageUploadsEnabled = staging || process.env.NEXT_PUBLIC_PACKAGE_DRIVE_PRODUCTION_UPLOADS_ENABLED === "1";
  const imageRows=imageUploadsEnabled&&(mizino||packageImageDestination(storeName,'MY'))
@@ -71,6 +76,7 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
  const [imageChecks,setImageChecks]=useState<Record<string,Partial<Record<PackageImageSlot,PackageImageValidation>>>>({});
  const imageBlocked=imageRows.some(row=>PACKAGE_IMAGE_SLOTS.some(slot=>packageImageSlotTarget(slot,Object.keys(row.prices))&&imageChecks[row.id]?.[slot]));
  const updateImage=(id:string,slot:PackageImageSlot,file?:File)=>{
+  setDirty(true);
   setMedia(current=>{
    const row=current[id]??{project:'',images:{}};
    return {...current,[id]:{...row,images:{...row.images,[slot]:file},skus:{...row.skus,[slot]:undefined}}};
@@ -108,13 +114,32 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   return {completed,issues};
  };
  const updateMedia=(id:string,patch:Partial<{project:string;images:PackageImageSelection}>)=>{
+  setDirty(true);
   setMedia(current=>({...current,[id]:{...(current[id]??{project:'',images:{}}),...patch}}));
  };
  const saving=useRef(false),editorRef=useRef<HTMLDivElement>(null),submitRef=useRef<HTMLButtonElement>(null),journalKey=calculatorBatch ? `shopeehub:calculator-save:${calculatorBatch.owner}:${storeId}` : `shopeehub:batch-save:${storeId}`;
  useEffect(()=>{if(!journal)writeBatchSession(reviewKey,{shared,overrides});},[reviewKey,shared,overrides,journal]);
- const persist=(value:BatchSaveJournal)=>{sessionStorage.setItem(journalKey,JSON.stringify(value));setJournal(value);};
- useEffect(()=>{try{const raw=sessionStorage.getItem(journalKey);if(raw){const saved=JSON.parse(raw) as BatchSaveJournal;if(saved.active&&saved.storeId===storeId&&Array.isArray(saved.rows)&&saved.requests&&saved.results){if(calculatorBatch && saved.rows.some(row=>!calculatorBatch.entries.some(entry=>entry.requestId===row.id)))setError('A previous Calculator batch has unfinished saves for this store. Resolve those results before starting a new batch.');
-      setJournal(saved);setRows(saved.rows);setDirty(true);}}}catch{setError('Unable to restore the previous batch. Check existing packages before trying again.');}},[journalKey,storeId,calculatorBatch]);
+ const persist=async(value:BatchSaveJournal)=>{
+  if(savedDraft.current && draftKey){
+   const {grid}=savedDraft.current;
+   savedDraft.current=await writeCreateDraft(draftKey,{grid,shared,overrides,media,calculator:calculatorBatch,journal:value},savedDraft.current.revision,!value.active);
+  }else sessionStorage.setItem(journalKey,JSON.stringify(value));
+  setJournal(value);
+ };
+ const saveDraft=async()=>{
+  if(!draftKey||!gridDraft.current||journal||bulkPending||imageBlocked||saving.current)return;
+  saving.current=true;setBusy(true);setSavingDraft(true);setError('');
+  try {
+   savedDraft.current=await writeCreateDraft(draftKey,{
+    grid:gridDraft.current,shared,overrides,media,calculator:calculatorBatch,
+   },savedDraft.current?.revision);
+   setDirty(false);onExit('Draft saved on this device.');
+  } catch(err){
+   setError(err instanceof Error?err.message:'Could not save on this device. Keep this page open and try again.');
+  } finally{saving.current=false;setSavingDraft(false);setBusy(false);}
+ };
+ useEffect(()=>{if(initialDraft)return;try{const raw=sessionStorage.getItem(journalKey);if(raw){const saved=JSON.parse(raw) as BatchSaveJournal;if(saved.active&&saved.storeId===storeId&&Array.isArray(saved.rows)&&saved.requests&&saved.results){if(calculatorBatch && saved.rows.some(row=>!calculatorBatch.entries.some(entry=>entry.requestId===row.id)))setError('A previous Calculator batch has unfinished saves for this store. Resolve those results before starting a new batch.');
+      setJournal(saved);setRows(saved.rows);setDirty(true);}}}catch{setError('Unable to restore the previous batch. Check existing packages before trying again.');}},[journalKey,storeId,calculatorBatch,initialDraft]);
  useEffect(()=>{const leave=(e:Event)=>{if(saving.current){e.preventDefault();setError('Please wait until the batch finishes saving.');return;}if(dirty&&!window.confirm('Leave this batch? Submitted results are retained for safe retry. Unsaved edits will be discarded.'))e.preventDefault();};const unload=(e:BeforeUnloadEvent)=>{if(dirty||saving.current){e.preventDefault();e.returnValue='';}};window.addEventListener('package-batch-leave',leave);window.addEventListener('beforeunload',unload);return()=>{window.removeEventListener('package-batch-leave',leave);window.removeEventListener('beforeunload',unload);};},[dirty]);
  useEffect(()=>{if(expanded)editorRef.current?.scrollIntoView?.({behavior:'smooth',block:'start'});},[expanded]);
  const listingIndex=useMemo(()=>indexListings(rows),[rows]);
@@ -165,7 +190,7 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
    initial={storeId,storeName,rows:reviewed,requests:Object.fromEntries(reviewed.map(row=>[row.id,crypto.randomUUID()])),results:{},active:true,imageUploads:pending};
    setRows(reviewed);
   }
-  initial.rows.forEach(row=>batchCreatePayload(row,storeId,storeName,initial.requests[row.id],!!calculatorBatch));persist(initial);
+  initial.rows.forEach(row=>batchCreatePayload(row,storeId,storeName,initial.requests[row.id],!!calculatorBatch));await persist(initial);
   const result=await submitBatch(initial,persist,fetch,!!calculatorBatch);
   for(const row of withImages){
    const receipt=result.results[row.id];
@@ -199,15 +224,15 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
     }
     pending[row.id]={...pending[row.id],kinds:pending[row.id].kinds.filter(item=>item!==kind)};
     result.imageUploads={...pending};
-    persist(structuredClone(result));
+    await persist(structuredClone(result));
    }
    updateMedia(row.id,{images:{}});
   }
-  if(result.rows.every(row=>['created','draft'].includes(result.results[row.id]?.kind))){persist({...result,active:false});setDirty(false);onExit(`${Object.values(result.results).filter(r=>r.kind==='created').length} Packages Created · ${Object.values(result.results).filter(r=>r.kind==='draft').length} Saved as Draft`);}
+  if(result.rows.every(row=>['created','draft'].includes(result.results[row.id]?.kind))){await persist({...result,active:false});setDirty(false);onExit(`${Object.values(result.results).filter(r=>r.kind==='created').length} Packages Created · ${Object.values(result.results).filter(r=>r.kind==='draft').length} Saved as Draft`);}
   else setFailure(result);
  }catch(err){setError(err instanceof Error?err.message:'Unable to save batch.');}finally{saving.current=false;setBusy(false);}};
  const patch=(id:string,update:Partial<BatchPackage>)=>{if(journal&&journal.results[id]?.kind!=='rejected')return;setDirty(true);setRows(current=>current.map(p=>p.id===id?{...p,...update}:p));};
- const exit=()=>{if(saving.current)return;if(journal){const unresolved=journal.rows.some(r=>journal.imageUploads?.[r.id]?.kinds.length||!journal.results[r.id]||!['created','draft'].includes(journal.results[r.id].kind));if(unresolved&&!window.confirm('Some packages or images are still pending. The batch will be retained, but images must be reselected.'))return;if(!unresolved)persist({...journal,active:false});onExit();return;}if(!dirty||window.confirm('This batch is not saved. Return and discard the preview?'))onExit();};
+ const exit=()=>{if(saving.current)return;if(journal){const unresolved=journal.rows.some(r=>journal.imageUploads?.[r.id]?.kinds.length||!journal.results[r.id]||!['created','draft'].includes(journal.results[r.id].kind));if(unresolved&&!window.confirm('Some packages or images are still pending. You can return to this batch to retry.'))return;onExit();return;}if(!dirty||window.confirm('Leave without saving your latest changes?'))onExit();};
  const correct=async(row:BatchPackage)=>{
   if(saving.current||!journal||journal.results[row.id]?.kind!=='rejected')return;
   const issue=rowIssues(row)[0];
@@ -219,7 +244,7 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
    const nextRows=rows.map(current=>current.id===row.id?corrected:current);
    const next={...journal,rows:nextRows,requests:{...journal.requests,[row.id]:crypto.randomUUID()},
     results:{...journal.results,[row.id]:{kind:'ready' as const,message:'Corrected · Ready to create'}}};
-   persist(next);setRows(nextRows);setError('');setExpanded(null);
+   await persist(next);setRows(nextRows);setError('');setExpanded(null);
   }catch(err){setError(err instanceof Error?err.message:'Unable to verify corrections.');}
   finally{saving.current=false;setBusy(false);}
  };
@@ -254,7 +279,7 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   <section className="batch-create-section" aria-labelledby="batch-details-title">
    <h3 id="batch-details-title">Package details</h3>
    <PackageEntryGrid defaultMarket={defaultMarket} calculatorBatch={calculatorBatch} storeId={storeId} busy={busy}
-    onEdit={()=>{setDirty(true);setError('');}} onPreview={setGrid} showErrors={showGridErrors} submitRef={submitRef}/>
+    onEdit={()=>{setDirty(true);setError('');}} onPreview={setGrid} showErrors={showGridErrors} submitRef={submitRef} initialDraft={initialDraft?.grid} draftRef={gridDraft}/>
   </section>
   <section className="batch-create-section" aria-labelledby="batch-dates-title">
    <h3 id="batch-dates-title">Selling dates</h3><p className="batch-muted">Applies to all packages unless you set different dates below.</p>
@@ -315,9 +340,11 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
  </p>}
  {error&&<p role="alert" className="package-image-error">{error}</p>}
  <div className="batch-save-actions batch-action-row">
+ {!journal&&draftKey&&<button type="button" className="batch-secondary"
+  disabled={busy||bulkPending||imageBlocked||!dirty} onClick={()=>void saveDraft()}>{savingDraft?'Saving draft…':'Save as Draft'}</button>}
  <button ref={submitRef} className="batch-primary" type="button"
-  disabled={busy||bulkPending||imageBlocked||imageDestinationMissing||!!missingImages.length||!rows.length||!pendingImages&&!!journal&&journal.rows.every(r=>journal.results[r.id]&&!['failed','ready'].includes(journal.results[r.id].kind))}
-  onClick={create}>{busy?'Saving packages…':onlyImageRetry?'Retry image upload':journal?'Retry pending packages':`Create ${packageCount}`}</button>
+  disabled={busy||bulkPending||imageBlocked||imageDestinationMissing||!!missingImages.length||!rows.length||!pendingImages&&!!journal&&journal.rows.some(r=>journal.results[r.id]?.kind==='rejected')&&journal.rows.every(r=>journal.results[r.id]&&!['failed','ready'].includes(journal.results[r.id].kind))}
+  onClick={create}>{busy&&!savingDraft?'Saving packages…':onlyImageRetry?(pendingImages?'Retry image upload':'Finish saving'):journal?'Retry pending packages':`Create ${packageCount}`}</button>
  {journal&&<p role="status">{Object.values(journal.results).filter(r=>r.kind==='created').length} Created · {Object.values(journal.results).filter(r=>r.kind==='draft').length} Saved as Draft · {Object.values(journal.results).filter(r=>r.kind==='failed').length} Unconfirmed · {Object.values(journal.results).filter(r=>r.kind==='rejected').length} Need Correction</p>}</div>
  {failure&&<FailureDialog journal={failure} onClose={()=>setFailure(null)} onFix={openEditor}/>}
  </section>;
