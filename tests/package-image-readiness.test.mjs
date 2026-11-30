@@ -19,6 +19,16 @@ test("preflight deduplicates destinations and surfaces the project's Drive error
   assert.equal(await packageImageError(new Response("invalid"), "retry"), "retry");
 });
 
+test("bare MAIN is recognized without changing the selected image type", () => {
+  for (const name of ["MAIN.jpg", "main.png", "MAIN"]) {
+    const image = bulkImageIdentity(name, "package", false);
+    assert.equal(image.slot, "main");
+    assert.equal(image.identifier, "");
+  }
+  assert.equal(bulkImageIdentity("MAIN.webp", "package", true).slot, "sg-main");
+  assert.equal(bulkImageIdentity("MAIN-001.jpg", "package", false).identifier, "MAIN-001");
+});
+
 test("bulk naming keeps shared SKUs simple and preserves explicit SG overrides", () => {
   assert.equal(bulkImageIdentity("BP001.jpg", "package", false).identifier, "BP001");
   assert.equal(bulkImageIdentity("2026-11-30 MAIN.jpg", "package", false).slot, "main");
