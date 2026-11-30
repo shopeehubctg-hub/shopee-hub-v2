@@ -12,6 +12,7 @@ import type {PricingEvidence} from "./pricing-evidence";
 import {InventorySkuPicker} from "./inventory-sku-picker";
 import type {CalculatorBatch} from "./calculator-batch-entry";
 import {PackageBatchPreview} from "./package-batch-preview";
+import {createDraftKey,readCreateDraft,type CreateDraft} from "./package-create-draft";
 import {PackageBulkImages, type BulkImageAssignment} from "./package-bulk-images";
 import {checkPackageImageFolders} from "./package-image-readiness";
 
@@ -80,7 +81,7 @@ const durationLabel=(item:PackageItem)=>({"long-term":"Long Term","monthly":"Mon
 
 type KitExportPreview = { packageCount:number; rowCount:number; signature:string };
 type KitExportResponse = KitExportPreview & { rows:Array<{kitSku:string;inventorySku:string;quantity:number;price:1}> };
-type Props = { calculatorBatch?:CalculatorBatch|null; onCalculatorExit?:()=>void; highlightedIds?:string[]; storeId:string; storeName:string; storePlatform?:string; canCreate?:boolean; allowSamplePreview?:boolean; staging?:boolean; prefills?:PackagePrefill[]; standaloneCreate?:boolean; draftStorageKey?:string; onPrefillsAccepted?:()=>void };
+type Props = { draftOwner?:string; calculatorBatch?:CalculatorBatch|null; onCalculatorExit?:()=>void; highlightedIds?:string[]; storeId:string; storeName:string; storePlatform?:string; canCreate?:boolean; allowSamplePreview?:boolean; staging?:boolean; prefills?:PackagePrefill[]; standaloneCreate?:boolean; draftStorageKey?:string; onPrefillsAccepted?:()=>void };
 type StoredBatch = { prefills:PackagePrefill[]; storeId?:string; requestIds?:Record<string,string> };
 
 const PLATFORM_NAMES:PlatformName[] = ["Shopee","Lazada","TikTok Shop"];
@@ -207,8 +208,11 @@ function PackagePriceSummary({item,country="all"}:{item:PackageItem;country?:"al
   })}</div>;
 }
 
-export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds=[],storeId, storeName, storePlatform, canCreate=true, allowSamplePreview=false, staging=false, prefills=[], standaloneCreate:initialStandaloneCreate=false, draftStorageKey, onPrefillsAccepted }:Props) {
+export function PackageControl({ draftOwner,calculatorBatch,onCalculatorExit,highlightedIds=[],storeId, storeName, storePlatform, canCreate=true, allowSamplePreview=false, staging=false, prefills=[], standaloneCreate:initialStandaloneCreate=false, draftStorageKey, onPrefillsAccepted }:Props) {
   const [batchStore,setBatchStore] = useState<string|null>(null);
+  const [resumeDraft,setResumeDraft] = useState<CreateDraft|null>(null);
+  const [localDrafts,setLocalDrafts] = useState<CreateDraft[]>([]);
+  const [draftReadIssue,setDraftReadIssue] = useState(false);
   const [batchListView,setBatchListView] = useState(false);
   const standaloneCreate=initialStandaloneCreate&&!batchListView;
   const [items,setItems] = useState<PackageItem[]>([]);
@@ -297,6 +301,20 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
   const hasPackageScope=Boolean(storeId);
   const hasSelectedStore=Boolean(storeId&&storeId!=="all");
   const allStoresSelected=storeId==="all";
+  const draftAvailable=!!draftOwner&&canCreate&&hasSelectedStore&&!sampleMode;
+  const packageDraftKey=draftAvailable?createDraftKey(draftOwner!,storeId,'packages'):undefined;
+  const calculatorDraftKey=draftAvailable?createDraftKey(draftOwner!,storeId,'calculator'):undefined;
+  const selectedDraft=resumeDraft&&(resumeDraft.key===packageDraftKey||resumeDraft.key===calculatorDraftKey)?resumeDraft:null;
+  const activeCalculator=calculatorBatch??selectedDraft?.calculator;
+  useEffect(()=>{
+    if(!packageDraftKey||!calculatorDraftKey||batchStore===storeId||calculatorBatch||selectedDraft)return;
+    let current=true;
+    setDraftReadIssue(false);
+    Promise.all([readCreateDraft(packageDraftKey),readCreateDraft(calculatorDraftKey)])
+      .then(drafts=>{if(current)setLocalDrafts(drafts.filter((draft):draft is CreateDraft=>draft!==null));})
+      .catch(()=>{if(current)setDraftReadIssue(true);});
+    return()=>{current=false;};
+  },[packageDraftKey,calculatorDraftKey,batchStore,storeId,calculatorBatch,selectedDraft]);
   const bulkImageTargets = useMemo(()=>items.filter(item => item.storeId===storeId && item.version>0 &&
     !item.pendingVersion && packageImageMarkets(sellingMarkets(item)).length &&
     (item.storeName === "Mizino Premium" || storeName === "Mizino Premium" ||
@@ -1151,7 +1169,7 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
       {item.recurringCampaign&&<div><b>Monthly campaign</b><span>{displayDate(item.recurringCampaign.startDate)} → {item.recurringCampaign.endDate?displayDate(item.recurringCampaign.endDate):"Ongoing"}</span></div>}</>;
   }
 
-  if(canCreate&&hasSelectedStore&&!sampleMode&&(batchStore===storeId||calculatorBatch?.storeId===storeId))return <PackageBatchPreview calculatorBatch={calculatorBatch??undefined} staging={staging} key={calculatorBatch?.id??storeId} storeId={storeId} storeName={storeName} defaultMarket={marketFromPlatform(storePlatform)} onExit={(notice)=>{if(calculatorBatch)onCalculatorExit?.();setBatchStore(null);if(notice){setBatchListView(true);setShowCreate(false);setMessage(notice);setMessageType("success");setFilter("all");setSearch("");}void load();}}/>;
+  if(canCreate&&hasSelectedStore&&!sampleMode&&(batchStore===storeId||activeCalculator?.storeId===storeId||selectedDraft))return <PackageBatchPreview calculatorBatch={activeCalculator??undefined} draftOwner={draftOwner} initialDraft={selectedDraft??undefined} staging={staging} key={JSON.stringify([draftOwner,storeId,activeCalculator?.id,selectedDraft?.revision])} storeId={storeId} storeName={storeName} defaultMarket={marketFromPlatform(storePlatform)} onExit={(notice)=>{if(calculatorBatch)onCalculatorExit?.();setBatchStore(null);setResumeDraft(null);if(notice){setBatchListView(true);setShowCreate(false);setMessage(notice);setMessageType("success");setFilter("all");setSearch("");}void load();}}/>;
   return <div className={`package-control${standaloneCreate?" standalone-create":""}`}>
     <div className="package-hero">
       <div><p className="kicker">OXM PACKAGE CONTROL</p><h2>Packages & Pricing</h2><p>Create packages, choose platforms and set promotion dates. Every change is saved in history.</p></div>
@@ -1165,10 +1183,15 @@ export function PackageControl({ calculatorBatch,onCalculatorExit,highlightedIds
             setBulkImageProject("");
             setBulkImagePending(false);
           }}>Bulk Upload Images</button>}
+        {localDrafts.filter(draft=>draft.key===packageDraftKey||draft.key===calculatorDraftKey).map(draft=>
+          <button key={draft.key} className="secondary" type="button" onClick={()=>setResumeDraft(draft)}>
+            {draft.calculator?"Resume Calculator Draft":"Resume Draft"}
+          </button>)}
         {!sampleMode&&canCreate&&hasSelectedStore&&<button type="button" onClick={()=>setBatchStore(storeId)}>Create Packages</button>}
       </div>
     </div>
 
+    {draftAvailable&&draftReadIssue&&<p role="status">Drafts saved on this device could not be loaded.</p>}
     {bulkImageStore===storeId&&imageUploadsEnabled&&!sampleMode&&canCreate&&hasSelectedStore&&loadedStoreId===storeId&&source==="database"&&bulkImageTargets.length>0&&
       <section id="existing-package-bulk-images" aria-label="Upload images for existing packages" style={{marginBlock:16}}>
         {storeName==="Mizino Premium"&&<label>Media Resources project
