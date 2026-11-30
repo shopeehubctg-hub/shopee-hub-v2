@@ -319,6 +319,6 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   disabled={busy||bulkPending||imageBlocked||imageDestinationMissing||!!missingImages.length||!rows.length||!pendingImages&&!!journal&&journal.rows.every(r=>journal.results[r.id]&&!['failed','ready'].includes(journal.results[r.id].kind))}
   onClick={create}>{busy?'Saving packages…':onlyImageRetry?'Retry image upload':journal?'Retry pending packages':`Create ${packageCount}`}</button>
  {journal&&<p role="status">{Object.values(journal.results).filter(r=>r.kind==='created').length} Created · {Object.values(journal.results).filter(r=>r.kind==='draft').length} Saved as Draft · {Object.values(journal.results).filter(r=>r.kind==='failed').length} Unconfirmed · {Object.values(journal.results).filter(r=>r.kind==='rejected').length} Need Correction</p>}</div>
- {failure&&<FailureDialog journal={failure} onClose={()=>setFailure(null)} onFix={id=>openEditor(id,true)}/>}
+ {failure&&<FailureDialog journal={failure} onClose={()=>setFailure(null)} onFix={openEditor}/>}
  </section>;
 }
