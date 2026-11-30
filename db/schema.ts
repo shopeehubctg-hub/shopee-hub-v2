@@ -12,6 +12,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -190,6 +191,16 @@ export const packageVersions = pgTable("package_versions", {
   changeNote:text("change_note").notNull().default("Initial version"), effectiveFrom:date("effective_from", { mode:"string" }).notNull(), effectiveTo:date("effective_to", { mode:"string" }),
   createdBy:text("created_by").notNull(), createdAt:createdAt(),
 }, table=>[uniqueIndex("package_version_idx").on(table.packageId,table.version)]);
+
+export const packageUpdateReads = pgTable("package_update_reads", {
+  tenantId: text("tenant_id").notNull(),
+  userId: bigint("user_id", { mode: "number" }).notNull(),
+  packageVersionId: text("package_version_id").notNull().references(() => packageVersions.id),
+  readAt: timestamp("read_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, table => [
+  primaryKey({ columns: [table.tenantId, table.userId, table.packageVersionId] }),
+  foreignKey({ columns: [table.tenantId, table.userId], foreignColumns: [customerUsers.tenantId, customerUsers.id] }),
+]);
 
 export const packagePlatformSkus = pgTable("package_platform_skus", {
   id:text("id").primaryKey(), packageId:text("package_id").notNull().references(()=>packages.id), versionId:text("version_id").notNull().references(()=>packageVersions.id),
