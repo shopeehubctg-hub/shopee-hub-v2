@@ -11,7 +11,8 @@ import { buildAdvertisingFunds, buildTopUpAction, formatRinggit } from "./advert
 import { aggregateSelectedAdRows, selectAdRows, selectedAdDateFor } from "./ad-performance.js";
 import { hasCurrentTopUpInputs, malaysiaDate } from "./ad-balance-validation.js";
 import type { ProjectProductProfile } from "./product-catalog";
-import { LiveSalesMonitor, salesMonitorUrl } from "./live-sales-monitor";
+import { LiveSalesMonitor } from "./live-sales-monitor";
+import { useSalesCastAccess } from "./sales-cast-access";
 import { PORTAL_MODULES, type PortalModuleId } from "./module-permissions";
 import { DashboardLoading } from "./dashboard-loading";
 import { projectDriveFolders } from "./project-drive-folders";
@@ -142,19 +143,12 @@ export default function Home() {
   const moduleSequence=useRef(0);
   const [loadError, setLoadError] = useState("");
   const loadSequence = useRef(0);
-  const [canWatchCast, setCanWatchCast] = useState<boolean | null>(null);
   const castEnvironment = shellData?.environment === "staging" || shellData?.environment === "production";
-  useEffect(() => {
-    if (!castEnvironment) return;
-    const controller = new AbortController();
-    const check = () => fetch(salesMonitorUrl, { cache: "no-store", signal: controller.signal })
-      .then(response => response.ok ? response.json() : null)
-      .then(result => { if (!controller.signal.aborted) setCanWatchCast(result?.allowed === true); })
-      .catch(() => { if (!controller.signal.aborted) setCanWatchCast(false); });
-    void check();
-    const timer = window.setInterval(check, 8000);
-    return () => { controller.abort(); clearInterval(timer); };
-  }, [castEnvironment]);
+  const canWatchCast = useSalesCastAccess(
+    castEnvironment ? shellData?.user.email : undefined,
+    shellData?.access?.role === "superadmin",
+    requestedSection === "live_sales_monitor",
+  );
   const allowedSections = shellData?.access?.enabledModules ?? [];
   const section = (requestedSection === "live_sales_monitor" ? castEnvironment : requestedSection === "account" ? shellData?.access?.role === "superadmin" : requestedSection === "permissions" ? shellData?.access?.canManagePermissions : allowedSections.includes(requestedSection as PortalModuleId))
     ? requestedSection : allowedSections[0] ?? (shellData?.access?.canManagePermissions ? "permissions" : "");
