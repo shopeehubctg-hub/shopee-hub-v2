@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export const salesMonitorUrl = "/api/live-sales-monitor";
+import { salesMonitorUrl } from "./sales-cast-access";
 const castConnectionConfig: RTCConfiguration = {
   iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }],
 };
 type Crop = { x: number; y: number; width: number; height: number };
 type Peer = { id: string; token: string; offer: string; answered: boolean };
 type Viewer = { email: string; name: string | null };
-type Signal = { iceServers?: RTCIceServer[]; room?: string; token?: string; answer?: string; peers?: Peer[] };
+type Signal = { notificationDelayed?: boolean; iceServers?: RTCIceServer[]; room?: string; token?: string; answer?: string; peers?: Peer[] };
 
 async function signal(body: object): Promise<Signal> {
   const response = await fetch(salesMonitorUrl, {
@@ -267,11 +267,13 @@ export function LiveSalesMonitor({ canCast, staging }: { canCast: boolean; stagi
     setSavingAccess(true);
     setAccessMessage("");
     try {
-      await signal({ action: "viewers", room: roomId, emails: nextEmails });
+      const { notificationDelayed } = await signal({ action: "viewers", room: roomId, emails: nextEmails });
       if (roomRef.current !== roomId) return;
       setEmails(nextEmails);
       setGrantedEmails(nextEmails);
-      setAccessMessage(nextEmails.length ? "Viewer access updated." : "All viewer access revoked.");
+      setAccessMessage(notificationDelayed && nextEmails.length
+        ? "Viewer access saved. Viewers may need to reopen the dashboard to see the stream."
+        : nextEmails.length ? "Viewer access updated." : "All viewer access revoked.");
     } catch {
       if (roomRef.current === roomId) setAccessMessage("Could not update viewer access. Try again.");
     } finally {
