@@ -33,3 +33,77 @@
 
 .package-control .package-country-filter{max-width:100%}
 .package-control .package-country-filter button{white-space:nowrap}
+
+/* The package list header stays compact independently of the create and edit forms. */
+.package-control .package-workspace-header {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px 20px;
+  padding-block:4px 0;
+}
+.package-control .package-workspace-title {min-width:0}
+.package-control .package-workspace-title h2 {
+  margin:0; font-size:clamp(21px,2.2vw,28px); line-height:1.22; letter-spacing:-.025em; color:var(--ink);
+}
+.package-control .package-workspace-title .package-summary-scope {
+  margin:4px 0 0; font-size:12px; color:var(--ink2,#506473); overflow-wrap:anywhere;
+}
+.package-control .package-workspace-actions {display:flex; flex-wrap:wrap; align-items:center; gap:8px}
+.package-workspace-actions button, .package-workspace-actions summary, .package-workspace-popover > a,
+.package-workspace-filters input, .package-workspace-filters select, .package-workspace-view button,
+.package-workspace-fulfillment button {
+  box-sizing:border-box; min-height:36px; border:1px solid var(--line); border-radius:8px;
+  padding:7px 11px; background:var(--card); color:var(--ink); font:inherit; font-size:12px; font-weight:650;
+}
+.package-workspace-actions button, .package-workspace-actions summary, .package-workspace-filters select,
+.package-workspace-view button, .package-workspace-fulfillment button {cursor:pointer}
+.package-workspace-actions button:disabled, .package-workspace-fulfillment button:disabled {cursor:wait}
+.package-workspace-actions .package-workspace-create {
+  background:#0b4c65; border-color:#0b4c65; color:#fff; font-weight:750;
+}
+.package-workspace-disclosure {position:relative}
+.package-workspace-disclosure summary {display:flex; align-items:center; gap:8px; list-style:none; white-space:nowrap}
+.package-workspace-disclosure summary::-webkit-details-marker {display:none}
+.package-workspace-disclosure summary::after {
+  content:""; width:5px; height:5px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg);
+}
+.package-workspace-disclosure[open] summary::after {transform:translateY(1px) rotate(225deg)}
+.package-workspace-popover {
+  position:absolute; z-index:12; inset-block-start:calc(100% + 6px); inset-inline-end:0; display:grid; gap:2px;
+  width:242px; max-width:calc(100vw - 40px); padding:5px;
+  background:var(--card); border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 24px #17212b1f;
+}
+.package-workspace-disclosure:not([open]) .package-workspace-popover {display:none}
+.package-control .package-workspace-popover button, .package-control .package-workspace-popover > a {
+  display:flex; align-items:center; width:100%; text-align:start; text-decoration:none; border-color:transparent; overflow-wrap:anywhere;
+}
+.package-control .package-workspace-popover button:hover:not(:disabled), .package-control .package-workspace-popover > a:hover {background:var(--paper)}
+.package-workspace-popover .package-active-listings-action > [role] {display:block; padding:4px 10px 7px; font-size:11px}
+.package-workspace-popover .package-active-listings-action a {color:#0b4c65; font-weight:750}
+.package-workspace-metrics {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin:0;
+  border:1px solid var(--line); border-radius:10px; background:var(--card);
+}
+.package-workspace-metrics > div {padding:9px 13px; min-width:0}
+.package-workspace-metrics > div + div {border-inline-start:1px solid var(--line)}
+.package-workspace-metrics dt {font-size:11px; color:var(--ink2,#506473); font-weight:600}
+.package-workspace-metrics dd {margin:1px 0 0; color:var(--ink); font-size:18px; font-weight:750; font-variant-numeric:tabular-nums}
+.package-workspace-filters {display:flex; flex-wrap:wrap; align-items:center; gap:7px}
+.package-workspace-filters input {flex:0 1 232px; min-width:145px; font-weight:500}
+.package-workspace-filters select {max-width:100%; padding-inline-end:19px}
+.package-workspace-view {display:flex; gap:2px; margin-inline-start:auto; padding:2px; border:1px solid var(--line); border-radius:9px; background:var(--card)}
+.package-workspace-view button {min-height:30px; padding-block:4px; border:0}
+.package-workspace-view button[aria-pressed="true"] {background:#e7eff3; color:#123e52}
+.package-workspace-fulfillment {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px; color:var(--ink2,#506473); font-size:12px;
+}
+.package-workspace-fulfillment button {color:#0b4c65; font-weight:750}
+.package-workspace-actions :is(button,a,summary):focus-visible,
+.package-workspace-filters :is(input,select,button):focus-visible,
+.package-workspace-fulfillment button:focus-visible {outline:2px solid #0b7495; outline-offset:2px}
+@media (max-width:700px) {
+  .package-control .package-workspace-header {display:grid; justify-content:stretch}
+  .package-workspace-actions {position:relative}
+  .package-workspace-disclosure {position:static}
+  .package-workspace-disclosure .package-workspace-popover {inset-inline-start:0; inset-inline-end:auto; max-width:100%}
+  .package-workspace-filters input {flex:1 0 100%; width:100%}
+  .package-workspace-metrics > div {padding:7px 9px}
+}

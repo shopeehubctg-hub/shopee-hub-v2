@@ -20,7 +20,7 @@ import {checkPackageImageFolders} from "./package-image-readiness";
 import type {DashboardUploadShortcut} from "./package-folder-shortcut";
 
 import { MARKET_CODES, MARKET_CONFIG, isMarket, marketMoney, marketFromPlatform, marketDate, type MarketCode } from "./markets";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import "./package-list-view.css";
 import { packageSamples } from "./package-samples";
 import type { CalculatorSnapshot, PackagePrefill } from "./calculator-types";
@@ -1179,35 +1179,67 @@ export function PackageControl({ canExportActiveListings = false, initialHistory
       {item.recurringCampaign&&<div><b>Monthly campaign</b><span>{displayDate(item.recurringCampaign.startDate)} → {item.recurringCampaign.endDate?displayDate(item.recurringCampaign.endDate):"Ongoing"}</span></div>}</>;
   }
 
+
+  const canBulkUpload = imageUploadsEnabled && !sampleMode && canCreate && hasSelectedStore
+    && loadedStoreId === storeId && source === "database" && bulkImageTargets.length > 0;
+  const canGenerateFulfillment = !sampleMode && canExportKits && hasSelectedStore
+    && loadedStoreId === storeId && source === "database";
+  const folderShortcuts = !sampleMode && hasSelectedStore && loadedStoreId === storeId ? uploadFolderShortcuts : [];
+  const availableDrafts = localDrafts.filter(draft => draft.key === packageDraftKey || draft.key === calculatorDraftKey);
+  const showTools = (canExportActiveListings && !sampleMode) || folderShortcuts.length > 0 || !staging || canBulkUpload;
+
+  function dismissWorkspaceDisclosure(event: KeyboardEvent<HTMLDetailsElement>) {
+    if (event.key !== "Escape" || !event.currentTarget.open) return;
+    event.preventDefault();
+    event.currentTarget.open = false;
+    event.currentTarget.querySelector("summary")?.focus();
+  }
+
   if(canCreate&&hasSelectedStore&&!sampleMode&&(batchStore===storeId||activeCalculator?.storeId===storeId||selectedDraft))return <PackageBatchPreview calculatorBatch={activeCalculator??undefined} draftOwner={draftOwner} initialDraft={selectedDraft??undefined} staging={staging} key={JSON.stringify([draftOwner,storeId,activeCalculator?.id,selectedDraft?.revision])} storeId={storeId} storeName={storeName} defaultMarket={marketFromPlatform(storePlatform)} onExit={(notice)=>{if(calculatorBatch)onCalculatorExit?.();setBatchStore(null);setResumeDraft(null);if(notice){setBatchListView(true);setShowCreate(false);setMessage(notice);setMessageType("success");setFilter("all");setSearch("");}void load();}}/>;
   return <div className={`package-control${standaloneCreate?" standalone-create":""}`}>
-    <div className="package-hero">
-      <div><p className="kicker">OXM PACKAGE CONTROL</p><h2>Packages & Pricing</h2><p>Create packages, choose platforms and set promotion dates. Every change is saved in history.</p></div>
-      <div className="package-hero-actions">
-        {canExportActiveListings && !sampleMode && <ActiveListingsExport />}
-        {!sampleMode&&hasSelectedStore&&loadedStoreId===storeId&&uploadFolderShortcuts.map(({project,href})=>
-          <a key={project} href={href} target="_blank" rel="noopener noreferrer">
-            {uploadFolderShortcuts.length===1?"Dashboard Upload":project+" · Dashboard Upload"}
-          </a>)}
-        {!staging&&<a href={HISTORY_SHEET_URL} target="_blank" rel="noopener noreferrer">Google Sheet History</a>}
-        <span>{sampleMode?"Sample data":!hasPackageScope?"Select a Store":allStoresSelected?"Accessible Stores":source==="sheet-migration-preview"?"Sheet Migration Preview":"Live Database"}</span>
-        {!sampleMode&&canExportKits&&hasSelectedStore&&loadedStoreId===storeId&&source==="database"&&<button type="button" className="kit-export-button" onClick={previewKitExport} disabled={!selectedKitIds.length||kitBusy}>Generate Fulfillment Sheet{selectedKitIds.length?` (${selectedKitIds.length})`:""}</button>}
-        {imageUploadsEnabled&&!sampleMode&&canCreate&&hasSelectedStore&&loadedStoreId===storeId&&source==="database"&&bulkImageTargets.length>0&&
-          <button type="button" className="secondary" aria-expanded={bulkImageStore===storeId} aria-controls="existing-package-bulk-images" onClick={()=>{
-            setBulkImageStore(current=>current===storeId?null:storeId);
-            setBulkImageProject("");
-            setBulkImagePending(false);
-          }}>Bulk Upload Images</button>}
-        {localDrafts.filter(draft=>draft.key===packageDraftKey||draft.key===calculatorDraftKey).map(draft=>
-          <button key={draft.key} className="secondary" type="button" onClick={()=>setResumeDraft(draft)}>
-            {draft.calculator?"Resume Calculator Draft":"Resume Draft"}
-          </button>)}
-        {!sampleMode&&canCreate&&hasSelectedStore&&<button type="button" onClick={()=>setBatchStore(storeId)}>Create Packages</button>}
+    <header className="package-workspace-header">
+      <div className="package-workspace-title">
+        <h2>Packages &amp; Pricing</h2>
+        <p className="package-summary-scope">
+          {sampleMode ? "Sample data · Read only" : !hasPackageScope ? "Select a store" : `${allStoresSelected ? "Accessible stores" : storeName} · All selling countries`}
+          {!sampleMode && source === "sheet-migration-preview" && " · Preview data"}
+        </p>
       </div>
-    </div>
+      <div className="package-workspace-actions">
+        {availableDrafts.length > 0 && <details className="package-workspace-disclosure" name="package-workspace-actions" onKeyDown={dismissWorkspaceDisclosure}>
+          <summary>Drafts ({availableDrafts.length})</summary>
+          <div className="package-workspace-popover">
+            {availableDrafts.map(draft => <button key={draft.key} type="button" onClick={() => setResumeDraft(draft)}>
+              {draft.calculator ? "Resume Calculator Draft" : "Resume Package Draft"}
+            </button>)}
+          </div>
+        </details>}
+        {showTools && <details className="package-workspace-disclosure" name="package-workspace-actions" onKeyDown={dismissWorkspaceDisclosure}>
+          <summary>Tools</summary>
+          <div className="package-workspace-popover">
+            {canExportActiveListings && !sampleMode && <ActiveListingsExport />}
+            {canBulkUpload && <button type="button" aria-expanded={bulkImageStore === storeId} aria-controls="existing-package-bulk-images" onClick={event => {
+              setBulkImageStore(current => current === storeId ? null : storeId);
+              setBulkImageProject("");
+              setBulkImagePending(false);
+              const disclosure = event.currentTarget.closest("details");
+              if (disclosure) {
+                disclosure.open = false;
+                disclosure.querySelector("summary")?.focus();
+              }
+            }}>Bulk Upload Images</button>}
+            {folderShortcuts.map(({ project, href }) => <a key={project} href={href} target="_blank" rel="noopener noreferrer">
+              {folderShortcuts.length === 1 ? "Dashboard Upload" : project + " · Dashboard Upload"}
+            </a>)}
+            {!staging && <a href={HISTORY_SHEET_URL} target="_blank" rel="noopener noreferrer">Google Sheet History</a>}
+          </div>
+        </details>}
+        {!sampleMode && canCreate && hasSelectedStore && <button className="package-workspace-create" type="button" onClick={() => setBatchStore(storeId)}>Create Packages</button>}
+      </div>
+    </header>
 
     {draftAvailable&&draftReadIssue&&<p role="status">Drafts saved on this device could not be loaded.</p>}
-    {bulkImageStore===storeId&&imageUploadsEnabled&&!sampleMode&&canCreate&&hasSelectedStore&&loadedStoreId===storeId&&source==="database"&&bulkImageTargets.length>0&&
+    {bulkImageStore === storeId && canBulkUpload &&
       <section id="existing-package-bulk-images" aria-label="Upload images for existing packages" style={{marginBlock:16}}>
         {storeName==="Mizino Premium"&&<label>Media Resources project
           <select disabled={bulkImagePending} value={bulkImageProject} onChange={event=>setBulkImageProject(event.currentTarget.value)}>
@@ -1219,24 +1251,42 @@ export function PackageControl({ canExportActiveListings = false, initialHistory
       </section>}
     {sampleMode&&canShowSamples&&!standaloneCreate&&<div className="package-sample-toolbar"><span role="status">{sampleMode?"Sample data · Read only":""}</span><button type="button" disabled={saving||showCreate} aria-pressed={sampleMode} onClick={()=>{resetListScope();setFilter("all");setDurationFilter("all");setCountryFilter("all");setSearch("");setSampleMode(value=>!value);}}>{sampleMode?"Back to real data":"View sample data"}</button></div>}
 
-    <p className="package-summary-scope">Summary · {sampleMode?"All sample packages":storeName} · All selling countries</p>
-    <section className="metric-grid package-metrics">
-      <article className="metric"><span>Total Packages</span><strong>{listReady?scopedItems.length:"—"}</strong><em>{sampleMode?"Sample packages":storeName}</em></article>
-      <article className="metric"><span>Active Now</span><strong>{listReady?active:"—"}</strong><em>Currently Selling</em></article>
-      <article className="metric"><span>Scheduled</span><strong>{listReady?scheduled:"—"}</strong><em>Future promotions</em></article>
-      <article className="metric warn"><span>Needs Review</span><strong>{listReady?drafts:"—"}</strong><em>Draft + Review</em></article>
-    </section>
+    <dl className="package-workspace-metrics" aria-label="Packages across all selling countries">
+      <div><dt>Total packages</dt><dd>{listReady ? scopedItems.length : "—"}</dd></div>
+      <div><dt>Active now</dt><dd>{listReady ? active : "—"}</dd></div>
+      <div><dt>Scheduled</dt><dd>{listReady ? scheduled : "—"}</dd></div>
+      <div><dt>Needs review</dt><dd>{listReady ? drafts : "—"}</dd></div>
+    </dl>
 
-    <div className="package-controls">
-      <div className="package-filter-row">
-        <div role="group" aria-label="Package status">{["All","Active","Scheduled","Draft","Review","Expired"].map(label=>{const value=label.toLowerCase();return <button key={value} className={filter===value?"active":""} aria-pressed={filter===value} onClick={()=>{resetListScope();setFilter(value);}}>{label}</button>})}</div>
-        <span className="package-filter-divider" aria-hidden="true"/>
-        <div role="group" aria-label="Package duration">{[["all","All types"],["long-term","Long Term"],["monthly","Monthly"]].map(([value,label])=><button key={value} className={durationFilter===value?"active":""} aria-pressed={durationFilter===value} onClick={()=>{resetListScope();setDurationFilter(value);}}>{label}</button>)}</div>
-        <span className="package-filter-divider" aria-hidden="true"/>
-        <div className="package-country-filter" role="group" aria-label="Package country"><button type="button" className={countryFilter==="all"?"active":""} aria-pressed={countryFilter==="all"} onClick={()=>{resetListScope();setCountryFilter("all");}}>All Countries</button>{MARKET_CODES.map(market=><button type="button" key={market} className={countryFilter===market?"active":""} aria-pressed={countryFilter===market} onClick={()=>{resetListScope();setCountryFilter(market);}}>{MARKET_CONFIG[market].name}</button>)}</div>
+    <div className="package-workspace-filters">
+      <input type="search" aria-label="Search package or platform SKU" value={search}
+        onChange={event => { resetListScope(); setSearch(event.target.value); }} placeholder="Search name or SKU" />
+      <select aria-label="Package status" value={filter} onChange={event => { resetListScope(); setFilter(event.currentTarget.value); }}>
+        {["All", "Active", "Scheduled", "Draft", "Review", "Expired"].map(label =>
+          <option key={label} value={label.toLowerCase()}>{label === "All" ? "All statuses" : label}</option>)}
+      </select>
+      <select aria-label="Package duration" value={durationFilter} onChange={event => { resetListScope(); setDurationFilter(event.currentTarget.value); }}>
+        <option value="all">All types</option><option value="long-term">Long Term</option><option value="monthly">Monthly</option>
+      </select>
+      <select aria-label="Package country" value={countryFilter} onChange={event => {
+        const value = event.currentTarget.value;
+        resetListScope();
+        setCountryFilter(isMarket(value) ? value : "all");
+      }}>
+        <option value="all">All Countries</option>
+        {MARKET_CODES.map(market => <option key={market} value={market}>{MARKET_CONFIG[market].name}</option>)}
+      </select>
+      <div className="package-workspace-view" role="group" aria-label="Package view">
+        {(["grid", "list"] as const).map(value => <button type="button" key={value}
+          aria-label={value === "grid" ? "Grid View" : "List View"}
+          aria-pressed={view === value} onClick={() => setView(value)}>{value === "grid" ? "Grid" : "List"}</button>)}
       </div>
-      <div className="package-view-controls"><div role="group" aria-label="Package view">{(["grid","list"] as const).map(value=><button type="button" key={value} aria-pressed={view===value} className={view===value?"active":""} onClick={()=>setView(value)}>{value==="grid"?"Grid View":"List View"}</button>)}</div><input aria-label="Search package or platform SKU" value={search} onChange={event=>{resetListScope();setSearch(event.target.value);}} placeholder="Search package or platform SKU" /></div>
     </div>
+    {canGenerateFulfillment && listReady && visible.length > 0 &&
+      <div className="package-workspace-fulfillment">
+        <span role="status">{selectedKitIds.length ? `${selectedKitIds.length} selected` : "Select packages for a fulfillment sheet."}</span>
+        {selectedKitIds.length > 0 && <button type="button" onClick={previewKitExport} disabled={kitBusy}>Generate Fulfillment Sheet</button>}
+      </div>}
     {listReady&&<p className="package-result-count" role="status">{visible.length} matching package{visible.length===1?"":"s"} · {countryFilter==="all"?"All countries":MARKET_CONFIG[countryFilter].name}{countryFilter!=="all"?" · Package actions apply to all selling markets":""}</p>}
     {!sampleMode&&message&&<div className={`package-message ${messageType}`} role={messageType==="error"?"alert":"status"} aria-live={messageType==="error"?"assertive":"polite"}>{message}{messageType==="warning"&&!staging&&<a href={HISTORY_SHEET_URL} target="_blank" rel="noopener noreferrer">Open History Sheet</a>}</div>}
     {kitError&&!kitPreview&&<div className="package-message error" role="alert">{kitError}</div>}
