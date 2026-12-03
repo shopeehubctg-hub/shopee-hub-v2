@@ -165,6 +165,7 @@ export default function Home() {
   const [adRangeEnd, setAdRangeEnd] = useState("");
   const [highlightedPackageIds,setHighlightedPackageIds]=useState<string[]>([]);
   const [packageActivityId, setPackageActivityId] = useState<string>();
+  const returnToOverviewStore = useRef<string | null>(null);
   useEffect(()=>{setHighlightedPackageIds([]);},[storeId]);
   function finishPriceUpdate(ids:string[]){setHighlightedPackageIds(ids);setStandalonePackageCreate(false);setPackagePrefills([]);setSection("packages");window.scrollTo({top:0});}
   const [packagePrefills, setPackagePrefills] = useState<PackagePrefill[]>([]);
@@ -296,24 +297,35 @@ export default function Home() {
       if(!permitBatchLeave())return;
       if(calculatorBatch && requestedSection==="packages")closeCalculatorBatch(id);
     }
-    if (id !== "packages") setPackageActivityId(undefined);
+    if (id !== "packages") {
+      const previousStore = returnToOverviewStore.current;
+      returnToOverviewStore.current = null;
+      setPackageActivityId(undefined);
+      if (id === "overview" && previousStore && previousStore !== storeId) applyStoreSelection(previousStore);
+    }
     setRequestedSection(id);
   }
-  function selectStore(id:string){
-    if(id!==storeId){
-      if(!permitBatchLeave())return;
-      if(calculatorBatch)closeCalculatorBatch();
-    }
+  function applyStoreSelection(id:string) {
     bootstrapController.current?.abort();++loadSequence.current;setLoading(false);
     setPackageActivityId(undefined);
     setStoreSelectionMade(true);setStoreId(id);
   }
+  function selectStore(id:string){
+    if(id!==storeId){
+      if(!permitBatchLeave())return false;
+      if(calculatorBatch)closeCalculatorBatch();
+      returnToOverviewStore.current = null;
+    }
+    applyStoreSelection(id);
+    return true;
+  }
 
   function openPackageUpdate(entry: PackageUpdate) {
-    if (!allowedSections.includes("packages")) return;
-    selectStore(entry.storeId);
+    if (!allowedSections.includes("packages") || !permitBatchLeave()) return;
+    returnToOverviewStore.current = storeId;
+    applyStoreSelection(entry.storeId);
     setPackageActivityId(entry.packageId);
-    setSection("packages");
+    setRequestedSection("packages");
     window.scrollTo({ top: 0 });
   }
 

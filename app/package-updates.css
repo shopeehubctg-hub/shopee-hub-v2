@@ -48,36 +48,6 @@
 .package-updates-store small,
 .package-updates-entries li > div > small { display: block; margin-top: 2px; }
 .package-updates-counts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-.package-updates-hint {
-  margin: 0;
-  color: #475d69;
-  font-size: .82rem;
-}
-.package-updates-announcement {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.card.package-updates button.package-change-badge {
-  flex: 0 0 auto;
-  min-height: 32px;
-  padding: 3px 10px;
-  border: 1px solid #b8d3e2;
-  border-radius: 99px;
-  background: #e8f1f7;
-  color: #084e70;
-  font-weight: 700;
-}
-.card.package-updates button.package-change-badge[data-kind="new"] {
-  border-color: #b2d5c3;
-  background: #e5f2eb;
-  color: #176444;
-}
-.card.package-updates button.package-change-badge:hover { text-decoration: underline; }
-.card.package-updates button.package-change-badge[aria-disabled="true"] { cursor: wait; opacity: .72; }
 .card.package-updates .package-updates-store[aria-expanded="true"] { background: #f4f8fa; }
 .package-updates-store strong { font-weight: 680; }
 .package-updates-entries .package-change-name { gap: 3px 6px; }

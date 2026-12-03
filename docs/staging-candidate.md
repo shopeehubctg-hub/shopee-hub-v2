@@ -1,3 +1,7 @@
+## 3 December 2026 — Package handling location and Overview return
+
+`codex/package-handling-navigation` (`7c0dbf5a42019b1e6e809bbdd3102fda3766a39d`) moves the exact-version action to Packages & Pricing Grid/List and leaves Overview as a read-only queue. Returning from a Package Updates link restores the previous Overview project; manual project changes keep their normal behavior. Leaderboard permission and All Stores scope are unchanged. Fixed Staging only.
+
 ## 3 December 2026 — Package update actions and shipment freshness follow-up
 
 Combines `codex/package-update-handling` (`996fb3a66f8491c927898dffac8b9658a5e59e9b`) and `codex/late-shipment-freshness-banner` (`d01526d95772e4b05435189222c356b26af888b8`) on fixed Staging. The package detail list uses its existing exact-version account receipts as completion. Grid shows current New or Updated badges in the top-right; Overview retains only pending updates. Late Shipment shows today's list with an amber indicator and a dated previous batch only when today's list has not been imported. Existing APIs and database schema are reused.
