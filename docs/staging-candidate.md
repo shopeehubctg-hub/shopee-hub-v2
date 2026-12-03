@@ -1,3 +1,7 @@
+## 3 December 2026 — Packages & Pricing branding
+
+`codex/package-brand-blue` (`91007780ddc14becf3febb0b9c677f130d14b72c`) applies the same module-hero blue gradient as Price Calculator to the compact Packages & Pricing header. Main action and dropdown contrast adjusted for the blue surface. Fixed Staging candidate.
+
 ## 3 December 2026 — Package handling location and Overview return
 
 `codex/package-handling-navigation` (`7c0dbf5a42019b1e6e809bbdd3102fda3766a39d`) moves the exact-version action to Packages & Pricing Grid/List and leaves Overview as a read-only queue. Returning from a Package Updates link restores the previous Overview project; manual project changes keep their normal behavior. Leaderboard permission and All Stores scope are unchanged. Fixed Staging only.
