@@ -17,17 +17,13 @@ async function readUpdates<T>(params: URLSearchParams, signal: AbortSignal): Pro
   return response.json();
 }
 
-function PackageUpdateDetails({ storeId, onHandled, onOpen }: {
-  storeId: string; onHandled: (entry: PackageUpdate) => void; onOpen: OpenPackage;
+function PackageUpdateDetails({ storeId, onOpen }: {
+  storeId: string; onOpen: OpenPackage;
 }) {
   const [page, setPage] = useState<PackageUpdatePage>();
   const [loadError, setLoadError] = useState(false);
-  const [saving, setSaving] = useState("");
-  const [saveError, setSaveError] = useState(false);
   const [loading, setLoading] = useState(false);
   const activeLoad = useRef<AbortController | undefined>(undefined);
-  const activeSave = useRef(false);
-  const entriesList = useRef<HTMLUListElement>(null);
 
   async function load(next: PackageUpdatePage["next"] = null) {
     activeLoad.current?.abort();
@@ -52,48 +48,17 @@ function PackageUpdateDetails({ storeId, onHandled, onOpen }: {
     return () => activeLoad.current?.abort();
   }, [storeId]);
 
-  async function markHandled(entry: PackageUpdate) {
-    if (activeSave.current || loading) return;
-    activeSave.current = true;
-    setSaving(entry.versionId);
-    setSaveError(false);
-    const previousFocus = document.activeElement;
-    try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ versionId: entry.versionId }),
-      });
-      if (!response.ok || (await response.json()).ok !== true) throw Error("Could not mark update as done.");
-      const rows = Array.from(entriesList.current?.querySelectorAll("li") ?? []);
-      const focusedRow = rows.findIndex(row => row.contains(previousFocus));
-      if (focusedRow >= 0 && document.activeElement === previousFocus) {
-        const nextRow = rows[focusedRow + 1] ?? rows[focusedRow - 1];
-        (nextRow?.querySelector<HTMLButtonElement>("button") ?? document.getElementById("package-updates-title"))?.focus();
-      }
-      setPage(current => current && { ...current, entries: current.entries.filter(item => item.versionId !== entry.versionId) });
-      onHandled(entry);
-      void load();
-    } catch {
-      setSaveError(true);
-    } finally {
-      activeSave.current = false;
-      setSaving("");
-    }
-  }
-
   return <div className="package-updates-details">
     {loadError && <p role="alert">Could not load updates for this store. <button type="button" onClick={() => void load()}>Retry</button></p>}
-    {saveError && <p role="alert">Could not mark this update as done. Click its status to try again.</p>}
     {loading && <p role="status">Loading updates…</p>}
     {page && !page.entries.length && !loading && !loadError && <p role="status">No updates to process for this store.</p>}
-    {!!page?.entries.length && <ul ref={entriesList} className="package-updates-entries">
+    {!!page?.entries.length && <ul className="package-updates-entries">
       {page.entries.map(entry => <li key={entry.versionId}>
         <div>
           <button type="button" className="package-updates-link" onClick={() => onOpen(entry)}>{entry.packageName}</button>
           <small>{entry.sku && <>{entry.sku} · </>}v{entry.version} · <time dateTime={entry.savedAt}>{dateTime.format(new Date(entry.savedAt))}</time></small>
         </div>
-        <PackageChangeBadge update={entry} pending={saving === entry.versionId} disabled={Boolean(saving) || loading} onHandle={() => void markHandled(entry)} />
+        <PackageChangeBadge update={entry} />
       </li>)}
     </ul>}
     {page?.next && !loadError && <button type="button" className="package-updates-link package-updates-more" disabled={loading}
@@ -103,7 +68,6 @@ function PackageUpdateDetails({ storeId, onHandled, onOpen }: {
 
 export function PackageUpdates({ refreshKey, onOpen }: { refreshKey: number; onOpen: OpenPackage }) {
   const [stores, setStores] = useState<PackageUpdateStore[]>();
-  const [handledMessage, setHandledMessage] = useState("");
   const [loadError, setLoadError] = useState(false);
   const [sequence, setSequence] = useState(0);
   const [openStore, setOpenStore] = useState<string>();
@@ -131,9 +95,7 @@ export function PackageUpdates({ refreshKey, onOpen }: { refreshKey: number; onO
             : "No package updates to process."}
         </span> : <span role="status">Loading package updates…</span>)}
       </div>
-      {!loadError && !!visible?.length && <p className="package-updates-hint">Click New or Updated when you’re done.</p>}
     </header>
-    <span className="package-updates-announcement" role="status">{handledMessage}</span>
     {loadError && <p role="alert" className="package-updates-error">Could not load package updates. <button type="button" onClick={() => setSequence(value => value + 1)}>Retry</button></p>}
     {!loadError && !!visible?.length && <ul className="package-updates-stores">
       {visible.map(store => {
@@ -147,11 +109,7 @@ export function PackageUpdates({ refreshKey, onOpen }: { refreshKey: number; onO
             </span>
             <span className="package-updates-chevron" aria-hidden="true">{expanded ? "▾" : "›"}</span>
           </button>
-          {expanded && <PackageUpdateDetails key={store.storeId} storeId={store.storeId}
-            onHandled={entry => {
-              setHandledMessage(entry.packageName + " marked as done.");
-              setSequence(value => value + 1);
-            }} onOpen={onOpen} />}
+          {expanded && <PackageUpdateDetails key={store.storeId} storeId={store.storeId} onOpen={onOpen} />}
         </li>;
       })}
     </ul>}

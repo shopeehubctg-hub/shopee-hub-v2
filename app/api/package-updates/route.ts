@@ -137,20 +137,25 @@ export async function POST(request: Request) {
     return reply({ error: "Choose a package update to mark as read." }, 400);
   }
   const raw = await request.text();
-  if (raw.length > 350) return reply({ error: "Invalid package update." }, 400);
+  if (raw.length > 500) return reply({ error: "Invalid package update." }, 400);
   const selection = (() => {
-    try { return JSON.parse(raw) as { versionId?: unknown } | null; }
+    try { return JSON.parse(raw) as { versionId?: unknown; surface?: unknown; storeId?: unknown } | null; }
     catch { return null; }
   })();
   if (!identifier(selection?.versionId)) return reply({ error: "Invalid package update." }, 400);
+  const fromPackages = selection.surface === "packages";
+  if ((selection.surface !== undefined && !fromPackages) || (fromPackages && !identifier(selection.storeId))) {
+    return reply({ error: "Invalid package update surface." }, 400);
+  }
+  const selectedStore = fromPackages ? sql`and p.store_id = ${selection.storeId}` : sql``;
 
   try {
     const db = await getDb();
     const [result] = await db.execute<{ allowed: boolean }>(sql`
-      with ${scope(user.email)}, selected as (
+      with ${scope(user.email, fromPackages)}, selected as (
         select p.tenant_id, p.user_id, v.id
         from allowed_packages p join public.package_versions v on v.package_id = p.id
-        where v.id = ${selection.versionId} and v.sheet_sync_status = 'synced'
+        where v.id = ${selection.versionId} ${selectedStore} and v.sheet_sync_status = 'synced'
           and v.created_at >= now() - interval '30 days'
       ), marked as (
         insert into public.package_update_reads (tenant_id, user_id, package_version_id)
