@@ -63,7 +63,7 @@ function recentUpdateQuery(email: string, storeId: string | null, recent: boolea
     ${storeFilter} ${packageFilter}
   ), activity as (
     select *, jsonb_build_object('versionId', id, 'packageId', package_id, 'storeId', store_id,
-      'packageName', package_name, 'sku', sku, 'kind', kind, 'version', version,
+      'packageName', package_name, 'storeName', store_name, 'sku', sku, 'kind', kind, 'version', version,
       'savedAt', to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), 'read', is_read) as entry
     from latest
     where created_at >= now() - interval '30 days' and (${recent} or not is_read)
@@ -75,6 +75,7 @@ export async function GET(request: Request) {
   if (!user) return reply({ error: "Sign in to view package updates." }, 401);
   const params = new URL(request.url).searchParams;
   const badges = params.get("view") === "badges";
+  const queue = params.get("view") === "queue";
   const recent = params.get("view") === "recent" || badges;
   const packageIds = badges ? [...new Set(params.getAll("packageId"))] : undefined;
   const storeId = params.get("storeId");
@@ -84,29 +85,32 @@ export async function GET(request: Request) {
     return reply({ error: "Invalid package badge filter." }, 400);
   }
   if ((storeId !== null && !identifier(storeId)) || Boolean(before) !== Boolean(beforeId) ||
-    (before && (!storeId || !identifier(beforeId) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(before) ||
+    (before && ((!storeId && !queue) || !identifier(beforeId) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(before) ||
       !Number.isFinite(Date.parse(before))))) {
     return reply({ error: "Invalid package updates filter." }, 400);
   }
   try {
     const db = await getDb();
     const query = recentUpdateQuery(user.email, storeId, recent, packageIds);
-    if (storeId) {
+    if (storeId || queue) {
+      const limit = queue && !before ? 5 : pageSize;
+      const access = storeId
+        ? sql`where ${storeId} = any(public.permission_effective_stores(u.tenant_id, u.id))`
+        : sql``;
       const cursor = before ? sql`where (created_at, id) < (${before}::timestamptz, ${beforeId})` : sql``;
       const [result] = await db.execute<{ allowed: boolean; entries: PackageUpdate[] }>(sql`
         ${query}
-        select exists (select 1 from viewer u
-          where ${storeId} = any(public.permission_effective_stores(u.tenant_id, u.id))) as allowed,
+        select exists (select 1 from viewer u ${access}) as allowed,
           coalesce((select jsonb_agg(entry order by created_at desc, id desc) from (
             select entry, created_at, id from activity ${cursor}
-            order by created_at desc, id desc limit ${packageIds?.length ?? pageSize + 1}
+            order by created_at desc, id desc limit ${packageIds?.length ?? limit + 1}
           ) page), '[]'::jsonb) as entries
       `);
-      if (!result.allowed) return reply({ error: "Store access denied." }, 403);
+      if (!result.allowed) return reply({ error: storeId ? "Store access denied." : "Package updates access denied." }, 403);
       if (badges) return reply({ entries: result.entries });
-      const entries = result.entries.slice(0, pageSize);
+      const entries = result.entries.slice(0, limit);
       const last = entries.at(-1);
-      const next = result.entries.length > pageSize && last ? { before: last.savedAt, beforeId: last.versionId } : null;
+      const next = result.entries.length > limit && last ? { before: last.savedAt, beforeId: last.versionId } : null;
       return reply({ entries, next });
     }
 
