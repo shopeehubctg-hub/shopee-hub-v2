@@ -70,6 +70,7 @@
 .late-shipment-results table thead th { color: var(--shipment-muted); font-size: .72rem; letter-spacing: .035em; }
 .late-shipment-results table thead th:last-child { width: 40%; }
 .late-shipment-results tbody :is(th, td) { font-size: .87rem; font-variant-numeric: tabular-nums; }
+.late-shipment-results tbody th[scope="row"] { color: var(--ink); }
 .late-shipment-results .late-shipment-store th { background: #f2f6f8; color: var(--shipment-brand); }
 .late-shipment-store small { margin-inline-start: 9px; font-weight: 500; color: var(--shipment-muted); }
 .late-shipment-results tbody:last-child tr:last-child :is(th, td) { border-bottom: 0; }
