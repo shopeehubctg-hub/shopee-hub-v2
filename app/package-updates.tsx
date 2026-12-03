@@ -2,13 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { PackageUpdate, PackageUpdatePage, PackageUpdateStore } from "./package-updates-model";
+import { PackageChangeBadge } from "./package-update-badge";
 import "./package-updates.css";
 
 const endpoint = "/api/package-updates";
 const dateTime = new Intl.DateTimeFormat("en-MY", {
   timeZone: "Asia/Kuala_Lumpur", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
 });
-const updateLabel = { new: "New package", updated: "Updated", ended: "Ended" };
 type OpenPackage = (entry: PackageUpdate) => void;
 
 async function readUpdates<T>(params: URLSearchParams, signal: AbortSignal): Promise<T> {
@@ -79,8 +79,11 @@ function PackageUpdateDetails({ storeId, recent, onRead, onOpen }: {
     {!!page?.entries.length && <ul className="package-updates-entries">
       {page.entries.map(entry => <li key={entry.versionId}>
         <div>
-          <button type="button" className="package-updates-link" onClick={() => onOpen(entry)}>{entry.packageName}</button>
-          <small>{entry.sku && <>{entry.sku} · </>}{updateLabel[entry.kind]} · v{entry.version} · <time dateTime={entry.savedAt}>{dateTime.format(new Date(entry.savedAt))}</time></small>
+          <div className="package-change-name">
+            <button type="button" className="package-updates-link" onClick={() => onOpen(entry)}>{entry.packageName}</button>
+            <PackageChangeBadge update={entry} />
+          </div>
+          <small>{entry.sku && <>{entry.sku} · </>}v{entry.version} · <time dateTime={entry.savedAt}>{dateTime.format(new Date(entry.savedAt))}</time></small>
         </div>
         {entry.read ? <small>Read</small> : <button type="button" className="package-updates-read"
           aria-label={"Mark " + entry.packageName + " as read"} disabled={Boolean(saving) || loading} onClick={() => void markRead(entry)}>
@@ -114,6 +117,13 @@ export function PackageUpdates({ refreshKey, onOpen }: { refreshKey: number; onO
   const stores = snapshot?.recent === recent ? snapshot.stores : undefined;
   const visible = showAll ? stores : stores?.slice(0, 4);
   const storeCount = stores?.length ?? 0;
+  function selectView(nextRecent: boolean) {
+    if (nextRecent === recent) return;
+    setRecent(nextRecent);
+    setOpenStore(undefined);
+    setShowAll(false);
+  }
+
   return <section className="card package-updates" aria-labelledby="package-updates-title">
     <header className="package-updates-header">
       <div>
@@ -123,19 +133,22 @@ export function PackageUpdates({ refreshKey, onOpen }: { refreshKey: number; onO
             : recent ? "No package updates in the last 30 days." : "No unread package updates."}
         </span> : <span role="status">Loading package updates…</span>)}
       </div>
-      <button className="package-updates-link" type="button" onClick={() => { setRecent(!recent); setOpenStore(undefined); setShowAll(false); }}>
-        {recent ? "Show unread" : "View recent"}
-      </button>
+      <div className="package-updates-tabs" role="group" aria-label="Package update view">
+        <button type="button" aria-pressed={!recent} onClick={() => selectView(false)}>Unread</button>
+        <button type="button" aria-pressed={recent} onClick={() => selectView(true)}>Recent</button>
+      </div>
     </header>
     {loadError && <p role="alert" className="package-updates-error">Could not load package updates. <button type="button" onClick={() => setSequence(value => value + 1)}>Retry</button></p>}
     {!loadError && !!visible?.length && <ul className="package-updates-stores">
       {visible.map(store => {
         const expanded = openStore === store.storeId;
-        const counts = [store.newCount ? store.newCount + " new" : "", store.updatedCount ? store.updatedCount + " updated" : ""].filter(Boolean).join(" · ");
         return <li key={store.storeId}>
           <button type="button" className="package-updates-store" aria-expanded={expanded} onClick={() => setOpenStore(expanded ? undefined : store.storeId)}>
             <span><strong>{store.storeName}</strong><small>{store.latest.packageName} · <time dateTime={store.latest.savedAt}>{dateTime.format(new Date(store.latest.savedAt))}</time></small></span>
-            <span className="package-updates-count">{counts}</span>
+            <span className="package-updates-counts">
+              {store.newCount > 0 && <span className="package-change-badge" data-kind="new">{store.newCount} new</span>}
+              {store.updatedCount > 0 && <span className="package-change-badge" data-kind="updated">{store.updatedCount} updated</span>}
+            </span>
             <span className="package-updates-chevron" aria-hidden="true">{expanded ? "▾" : "›"}</span>
           </button>
           {expanded && <PackageUpdateDetails key={store.storeId + recent} storeId={store.storeId} recent={recent}

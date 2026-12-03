@@ -1,3 +1,9 @@
+## 3 December 2026 — Package workspace review and Late Shipment presentation
+
+Fixed Staging combines `codex/package-review-followups` (`513a3bb9110ab6d65e277bfca47b390707428a13`) and `codex/late-shipment-presentation` (`780bcf7e7927ffb5617d07ff15d5e346e2ddc8aa`) with the previous Staging candidate. Packages restores the four summary cards and button filters, keeps the streamlined header, exports explicit store scope and separate market-local start/end cells, and shows recent package change labels in the store's Grid and List. Overview uses the existing package read receipts. Late Shipment keeps the Today and Latest import behavior, permission scope, and the Staging-only example controls.
+
+This candidate requires actual fixed-Staging UI/UX review followed by final functional QC. This commit does not record either gate as passed. The Staging Supabase is `ubjfuveoqbvouryldqfu`; the existing Package Updates read-receipt schema is reused. No Production release is included.
+
 # Fixed Staging candidate — 2 November 2026
 
 ## 6 November — manual whole-month price source correction

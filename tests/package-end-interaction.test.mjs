@@ -39,7 +39,7 @@ test('only Active cards show End Package; cancelling does nothing and confirming
     allow=true;
     await act(async()=>buttons().find(b=>b.textContent==='End Package').click());
     assert.deepEqual(requests,[{packageId:'Active Package',action:'end',expectedVersion:1}]);
-    assert.equal(dom.window.document.querySelector('select[aria-label="Package status"]').value,'expired');
+    assert.equal(dom.window.document.querySelector('[aria-label="Package status"] button[aria-pressed="true"]').textContent,'Expired');
     assert.equal(buttons().filter(b=>b.textContent==='End Package').length,0);
     assert.match(dom.window.document.querySelector('.package-message').textContent,/Moved to Expired/);
   }finally{

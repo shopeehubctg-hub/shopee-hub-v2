@@ -8,13 +8,19 @@ import { marketToday } from "../../../package-lifecycle";
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
 
-export async function GET() {
+export async function GET(request: Request) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Sign in to export active listings." }, { status: 401, headers });
 
+  const storeId = new URL(request.url).searchParams.get("storeId");
+  if (!storeId || !/^[a-zA-Z0-9_:-]{1,160}$/.test(storeId)) {
+    return Response.json({ error: "Select a store or All Stores to export." }, { status: 400, headers });
+  }
+  const allStores = storeId === "all";
+
   try {
     const db = await getDb();
-    const [result] = await db.execute<{ allowed: boolean; packages: ActiveListingPackage[] }>(sql`
+    const [result] = await db.execute<{ allowed: boolean; storeAllowed: boolean; packages: ActiveListingPackage[] }>(sql`
       with viewer as (
         select m.id, m.tenant_id, public.permission_effective_stores(m.tenant_id, m.id) as store_ids
         from public.customer_users m
@@ -36,8 +42,10 @@ export async function GET() {
         ) v
         where p.deleted_at is null and p.status in ('active','scheduled','expired')
           and latest.calculator_settings->'_packageEnded' is distinct from 'true'::jsonb
+          and (${allStores} or p.store_id = ${storeId})
       )
       select exists(select 1 from viewer) as allowed,
+        exists(select 1 from viewer u where ${allStores} or ${storeId} = any(u.store_ids)) as "storeAllowed",
         coalesce((select jsonb_agg(jsonb_build_object(
           'store', p.store, 'name', p.name, 'version', p.version, 'settings', p.calculator_settings,
           'prices', coalesce((select jsonb_agg(jsonb_build_object(
@@ -53,6 +61,7 @@ export async function GET() {
     `);
 
     if (!result.allowed) return Response.json({ error: "Only Super Admin can export active listings." }, { status: 403, headers });
+    if (!result.storeAllowed) return Response.json({ error: "Store access denied." }, { status: 403, headers });
     const now = new Date();
     const rows = activeListingRows(result.packages, now);
     const file = await activeListingsWorkbook(rows);

@@ -34,7 +34,7 @@
 .package-control .package-country-filter{max-width:100%}
 .package-control .package-country-filter button{white-space:nowrap}
 
-/* The overview and filters share a single surface above the package collection. */
+/* Compact header above the package summary and filters. */
 .package-control.package-workspace {
   --pkg-supporting-text:#53606c;
   --pkg-blue-tint:color-mix(in srgb, var(--navy) 9%, var(--card));
@@ -74,40 +74,6 @@
   color:var(--pkg-supporting-text);
   overflow-wrap:anywhere;
 }
-.package-workspace-metrics {
-  display:flex;
-  flex-wrap:wrap;
-  align-items:center;
-  column-gap:15px;
-  row-gap:6px;
-  margin:17px 0 0;
-  color:var(--pkg-supporting-text);
-  font-size:12px;
-  line-height:1.4;
-}
-.package-workspace-metrics > div {
-  display:flex;
-  flex-direction:row-reverse;
-  justify-content:flex-end;
-  align-items:baseline;
-  gap:5px;
-}
-.package-workspace-metrics > div:not(:first-child)::after {
-  content:"";
-  width:4px;
-  height:4px;
-  align-self:center;
-  margin-inline-end:3px;
-  border-radius:50%;
-  background:var(--muted);
-}
-.package-workspace-metrics dd {
-  margin:0;
-  color:var(--ink);
-  font-weight:750;
-  font-variant-numeric:tabular-nums;
-}
-.package-workspace-metrics .package-metric-active::after {background:var(--green)}
 .package-workspace-actions {
   display:flex;
   flex-wrap:wrap;
@@ -116,7 +82,7 @@
   gap:6px;
 }
 .package-workspace-actions :is(button,summary), .package-workspace-popover > a,
-.package-workspace-filters :is(input,select,button), .package-workspace-fulfillment button {
+.package-workspace-fulfillment button {
   min-height:38px;
   border:1px solid transparent;
   border-radius:8px;
@@ -127,7 +93,7 @@
   font-size:12px;
   font-weight:650;
 }
-.package-workspace-actions :is(button,summary), .package-workspace-filters :is(select,button),
+.package-workspace-actions :is(button,summary),
 .package-workspace-fulfillment button {cursor:pointer}
 .package-workspace-actions button:disabled, .package-workspace-fulfillment button:disabled {cursor:wait}
 .package-workspace-actions .package-workspace-create {
@@ -178,54 +144,6 @@
 .package-workspace .package-workspace-popover button:hover:not(:disabled), .package-workspace .package-workspace-popover > a:hover {background:var(--pkg-blue-tint)}
 .package-workspace-popover .package-active-listings-action > [role] {display:block; padding:4px 10px 7px; font-size:11px}
 .package-workspace-popover .package-active-listings-action a {color:var(--navy); font-weight:750}
-.package-workspace-filters {
-  display:flex;
-  flex-wrap:wrap;
-  align-items:center;
-  gap:8px 12px;
-  border-top:1px solid var(--line);
-  padding:10px 24px;
-}
-.package-workspace-search {
-  position:relative;
-  display:block;
-  flex:0 1 270px;
-  min-width:165px;
-}
-.package-workspace-search::before,.package-workspace-search::after {
-  content:""; position:absolute; pointer-events:none; z-index:1;
-}
-.package-workspace-search::before {
-  width:9px; height:9px; border:1.5px solid var(--pkg-supporting-text); border-radius:50%; inset-inline-start:12px; top:13px;
-}
-.package-workspace-search::after {
-  width:6px; height:1.5px; background:var(--pkg-supporting-text); inset-inline-start:20px; top:22px; transform:rotate(45deg);
-}
-.package-workspace-search input {
-  width:100%;
-  padding-inline-start:32px;
-  background:var(--paper);
-  border-color:var(--line);
-  font-weight:500;
-}
-.package-workspace-search input::placeholder {color:var(--pkg-supporting-text)}
-.package-workspace-refinements {display:flex; flex-wrap:wrap; align-items:center; gap:4px}
-.package-workspace-refinements select {
-  max-width:100%;
-  padding-inline:7px 12px;
-  color:var(--ink);
-}
-.package-workspace-refinements select:hover {background:var(--paper)}
-.package-workspace-view {
-  display:flex;
-  gap:2px;
-  margin-inline-start:auto;
-  padding:2px;
-  border:1px solid var(--line);
-  border-radius:9px;
-}
-.package-workspace-view button {min-height:32px; padding:5px 10px; border:0; color:var(--pkg-supporting-text)}
-.package-workspace-view button[aria-pressed="true"] {background:var(--pkg-blue-tint); color:var(--navy)}
 .package-workspace-list-state {
   display:flex;
   flex-wrap:wrap;
@@ -245,7 +163,6 @@
 }
 .package-workspace-fulfillment button {color:var(--navy); background:var(--pkg-blue-tint)}
 .package-workspace-actions :is(button,a,summary):focus-visible,
-.package-workspace-filters :is(input,select,button):focus-visible,
 .package-workspace-fulfillment button:focus-visible {outline:2px solid var(--navy); outline-offset:2px}
 .package-workspace .package-card {
   border:1px solid var(--line);
@@ -269,19 +186,21 @@
 .package-workspace .package-sheet td,.package-workspace .package-sheet th {border-color:var(--line)}
 @media (max-width:760px) {
   .package-workspace .package-workspace-header {display:grid; gap:15px; padding:17px 15px 13px}
-  .package-workspace-metrics {margin-top:12px; column-gap:11px}
   .package-workspace-actions {position:relative; justify-content:flex-start}
   .package-workspace-disclosure {position:static}
   .package-workspace-disclosure .package-workspace-popover {inset-inline-start:0; inset-inline-end:auto; max-width:100%}
-  .package-workspace-filters {
-    display:grid;
-    grid-template-columns:minmax(0,1fr) auto;
-    padding-inline:15px;
-    gap:5px 8px;
-  }
-  .package-workspace-search {grid-area:1 / 1; min-width:0}
-  .package-workspace-view {grid-area:1 / 2}
-  .package-workspace-refinements {grid-area:2 / 1 / 3 / -1}
-  .package-workspace-refinements select {padding-inline:3px 4px}
   .package-workspace .package-card {padding:15px}
+}
+
+.package-workspace .package-controls {gap:10px 16px; min-width:0}
+.package-workspace .package-controls button {min-height:35px; font-size:11px}
+.package-workspace .package-controls input {min-width:0; max-width:100%; font-size:12px}
+.package-workspace :is(.package-filter-row,.package-view-controls) {min-width:0}
+.package-workspace .package-filter-row>div {min-width:0}
+@media (max-width:680px) {
+  .package-workspace .package-controls {display:flex}
+  .package-workspace .package-filter-row {display:grid; gap:7px}
+  .package-workspace .package-filter-divider {display:none}
+  .package-workspace .package-view-controls {gap:8px}
+  .package-workspace .package-view-controls input {flex:1 1 150px}
 }

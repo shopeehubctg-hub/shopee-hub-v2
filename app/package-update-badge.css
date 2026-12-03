@@ -1,0 +1,22 @@
+.package-change-name {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.package-change-badge {
+  display: inline-block;
+  width: fit-content;
+  border-radius: 99px;
+  padding: 2px 8px;
+  background: #e8f1f7;
+  color: #084e70;
+  font-size: .75rem;
+  line-height: 1.5;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.package-change-badge[data-kind="new"] { background: #e5f2eb; color: #176444; }
+.package-change-badge[data-kind="ended"] { background: #f6ede6; color: #83461d; }
+.package-change-badge[data-read="true"] { background: #f0f3f5; color: #516271; }
