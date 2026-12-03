@@ -1,72 +1,51 @@
 .card.package-updates {
-  margin: 0 0 20px;
+  margin: 0 0 16px;
   padding: 0;
-  background: #fff;
-  border: 1px solid #dce5e9;
-  border-radius: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
   box-shadow: 0 4px 18px rgb(8 78 112 / 5%);
 }
-.package-updates-header,
-.package-updates-store,
-.package-updates-entries > li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.package-updates h2 {
+  margin: 0;
+  padding: 14px 16px 10px;
+  color: var(--ink);
+  font-size: 1.05rem;
 }
-.package-updates-header { padding: 15px 18px; }
-.package-updates-header > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; }
-.package-updates-header h2 { margin: 0; font-size: 1.12rem; line-height: 1.35; }
-.package-updates-header span,
-.package-updates small { color: #475d69; font-size: .82rem; }
-.package-updates-stores,
-.package-updates-entries { list-style: none; margin: 0; padding: 0; }
+.package-updates-list { list-style: none; margin: 0; padding: 0; }
+.package-updates-list li { border-top: 1px solid var(--line); }
 .card.package-updates button {
-  min-height: 36px;
-  padding: 4px 8px;
   border: 0;
-  border-radius: 6px;
   background: transparent;
-  color: #0b536c;
   box-shadow: none;
   font: inherit;
-  font-size: .85rem;
+  color: var(--navy);
 }
-.card.package-updates button:hover { background: #edf5f7; }
-.card.package-updates button:focus-visible { outline: 2px solid #0b536c; outline-offset: -2px; }
-.card.package-updates .package-updates-store {
+.card.package-updates .package-updates-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   width: 100%;
-  min-height: 54px;
-  padding: 7px 18px;
-  border-top: 1px solid #e6ecef;
+  gap: 8px;
+  align-items: center;
+  min-height: 50px;
+  padding: 7px 16px;
+  color: var(--ink);
+  text-align: start;
   border-radius: 0;
-  color: #182a35;
-  text-align: left;
 }
-.package-updates-store > span:first-child,
-.package-updates-entries li > div { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.package-updates-store small,
-.package-updates-entries li > div > small { display: block; margin-top: 2px; }
-.package-updates-counts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-.card.package-updates .package-updates-store[aria-expanded="true"] { background: #f4f8fa; }
-.package-updates-store strong { font-weight: 680; }
-.package-updates-entries .package-change-name { gap: 3px 6px; }
-.package-updates-chevron { width: 12px; color: #475d69; text-align: center; }
-.package-updates-details { padding: 4px 18px 10px; background: #f8fafb; }
-.package-updates-details > p,
-.package-updates-error { margin: 6px 0; font-size: .85rem; }
-.package-updates-error { padding: 0 18px 8px; }
-.package-updates-entries > li { padding: 6px 0; border-bottom: 1px solid #e6ecef; }
-.card.package-updates .package-updates-link { font-weight: 650; text-align: left; }
-.card.package-updates .package-updates-entries .package-updates-link { max-width: 100%; margin-left: -8px; }
-.card.package-updates > .package-updates-more { margin: 5px 10px; }
+.card.package-updates .package-updates-entry:hover { background: #f2f7fa; }
+.package-updates-main { min-width: 0; overflow-wrap: anywhere; }
+.package-updates-main strong { display: block; font-size: .87rem; }
+.package-updates-entry:hover strong { text-decoration: underline; }
+.package-updates-main small { color: #526574; font-size: .76rem; }
+.package-updates-main time { white-space: nowrap; }
+.card.package-updates button:focus-visible { outline: 2px solid var(--navy); outline-offset: -2px; }
+.card.package-updates .package-updates-more,
+.card.package-updates .package-updates-state button { font-weight: 650; }
+.card.package-updates .package-updates-more { min-height: 36px; padding: 6px 16px; text-align: left; }
+.package-updates-state { margin: 0; padding: 5px 16px 13px; color: #526574; font-size: .85rem; }
 @media (max-width: 600px) {
-  .package-updates-header { align-items: flex-start; padding: 11px 12px; }
-  .card.package-updates .package-updates-store { gap: 7px; padding-inline: 12px; }
-  .package-updates-details { padding-inline: 12px; }
-}
-@media (max-width: 400px) {
-  .package-updates-header { flex-wrap: wrap; }
-  .package-updates-counts { max-width: 88px; }
-  .package-updates-entries > li { gap: 5px; }
+  .package-updates h2,
+  .card.package-updates .package-updates-entry,
+  .package-updates-state { padding-inline: 12px; }
 }

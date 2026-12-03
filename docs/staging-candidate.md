@@ -1,3 +1,7 @@
+## 3 December 2026 — Direct Package Updates list
+
+`codex/overview-package-updates-direct-list` (`c3c73eae1380a4bd50d8f8f3dd63c856b46cfaf2`) shows pending package updates in one list on Overview. The newest five rows open their own package history directly. Existing per-account read receipts and Package actions are reused. This is a Staging review candidate.
+
 ## 3 December 2026 — Packages & Pricing branding
 
 `codex/package-brand-blue` (`91007780ddc14becf3febb0b9c677f130d14b72c`) applies the same module-hero blue gradient as Price Calculator to the compact Packages & Pricing header. Main action and dropdown contrast adjusted for the blue surface. Fixed Staging candidate.
