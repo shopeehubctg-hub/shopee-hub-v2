@@ -33,3 +33,174 @@
 
 .package-control .package-country-filter{max-width:100%}
 .package-control .package-country-filter button{white-space:nowrap}
+
+/* Compact header above the package summary and filters. */
+.package-control.package-workspace {
+  --pkg-supporting-text:#53606c;
+  --pkg-blue-tint:color-mix(in srgb, var(--navy) 9%, var(--card));
+  width:100%;
+  max-width:1460px;
+  margin-inline:auto;
+  gap:12px;
+}
+.package-workspace-frame {
+  min-width:0;
+  border:1px solid var(--line);
+  border-radius:14px;
+  background:var(--card);
+  box-shadow:0 2px 6px rgba(24,38,55,.055);
+}
+.package-workspace .package-workspace-header {
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:18px 24px;
+  padding:22px 24px 17px;
+  border-radius:inherit;
+  background:var(--paper);
+}
+.package-workspace-title {min-width:0}
+.package-workspace-title h2 {
+  margin:0;
+  font-size:clamp(24px,2.4vw,33px);
+  line-height:1.12;
+  font-weight:650;
+  letter-spacing:-.04em;
+  color:var(--ink);
+}
+.package-workspace-title .package-summary-scope {
+  margin:7px 0 0;
+  font-size:12px;
+  color:var(--pkg-supporting-text);
+  overflow-wrap:anywhere;
+}
+.package-workspace-actions {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:flex-end;
+  gap:6px;
+}
+.package-workspace-actions :is(button,summary), .package-workspace-popover > a,
+.package-workspace-fulfillment button {
+  min-height:38px;
+  border:1px solid transparent;
+  border-radius:8px;
+  padding:8px 12px;
+  background:transparent;
+  color:var(--ink);
+  font:inherit;
+  font-size:12px;
+  font-weight:650;
+}
+.package-workspace-actions :is(button,summary),
+.package-workspace-fulfillment button {cursor:pointer}
+.package-workspace-actions button:disabled, .package-workspace-fulfillment button:disabled {cursor:wait}
+.package-workspace-actions .package-workspace-create {
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  border-color:var(--red);
+  background:var(--red);
+  color:white;
+  font-weight:700;
+  white-space:nowrap;
+}
+.package-workspace-create > span { font-size:17px; line-height:1; font-weight:500}
+.package-workspace-actions .package-workspace-create:hover {background:#b92120}
+.package-workspace-disclosure {position:relative}
+.package-workspace-disclosure summary {display:flex; align-items:center; gap:6px; list-style:none; white-space:nowrap}
+.package-workspace-disclosure summary::-webkit-details-marker {display:none}
+.package-workspace-disclosure summary::after {
+  content:""; width:5px; height:5px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-1px) rotate(45deg);
+}
+.package-workspace-disclosure[open] summary::after {transform:translateY(1px) rotate(225deg)}
+.package-workspace-disclosure[open] summary,.package-workspace-disclosure summary:hover {background:var(--pkg-blue-tint)}
+.package-draft-count {color:var(--pkg-supporting-text); font-variant-numeric:tabular-nums}
+.package-workspace-popover {
+  position:absolute;
+  z-index:12;
+  inset-block-start:calc(100% + 7px);
+  inset-inline-end:0;
+  display:grid;
+  gap:2px;
+  width:240px;
+  padding:5px;
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:10px;
+  box-shadow:0 9px 24px rgba(24,38,55,.12);
+}
+.package-workspace-disclosure:not([open]) .package-workspace-popover {display:none}
+.package-workspace .package-workspace-popover button, .package-workspace .package-workspace-popover > a {
+  display:flex;
+  align-items:center;
+  width:100%;
+  text-align:start;
+  text-decoration:none;
+  border-color:transparent;
+  overflow-wrap:anywhere;
+}
+.package-workspace .package-workspace-popover button:hover:not(:disabled), .package-workspace .package-workspace-popover > a:hover {background:var(--pkg-blue-tint)}
+.package-workspace-popover .package-active-listings-action > [role] {display:block; padding:4px 10px 7px; font-size:11px}
+.package-workspace-popover .package-active-listings-action a {color:var(--navy); font-weight:750}
+.package-workspace-list-state {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  padding-inline:2px;
+}
+.package-workspace .package-result-count {font-size:11px; color:var(--pkg-supporting-text)}
+.package-workspace-fulfillment {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:10px;
+  color:var(--pkg-supporting-text);
+  font-size:12px;
+}
+.package-workspace-fulfillment button {color:var(--navy); background:var(--pkg-blue-tint)}
+.package-workspace-actions :is(button,a,summary):focus-visible,
+.package-workspace-fulfillment button:focus-visible {outline:2px solid var(--navy); outline-offset:2px}
+.package-workspace .package-card {
+  border:1px solid var(--line);
+  border-radius:12px;
+  box-shadow:none;
+  padding:18px;
+}
+.package-workspace .package-card-head h3 {
+  margin-top:8px;
+  color:var(--ink);
+  font-size:17px;
+  font-weight:700;
+  letter-spacing:-.018em;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.package-workspace .package-card .package-market-column {border-color:var(--line); box-shadow:none}
+.package-workspace .package-sheet-scroll {border-color:var(--line); border-radius:12px}
+.package-workspace .package-sheet caption {color:var(--pkg-supporting-text)}
+.package-workspace .package-sheet thead th {background:var(--paper); color:var(--ink)}
+.package-workspace .package-sheet td,.package-workspace .package-sheet th {border-color:var(--line)}
+@media (max-width:760px) {
+  .package-workspace .package-workspace-header {display:grid; gap:15px; padding:17px 15px 13px}
+  .package-workspace-actions {position:relative; justify-content:flex-start}
+  .package-workspace-disclosure {position:static}
+  .package-workspace-disclosure .package-workspace-popover {inset-inline-start:0; inset-inline-end:auto; max-width:100%}
+  .package-workspace .package-card {padding:15px}
+}
+
+.package-workspace .package-controls {gap:10px 16px; min-width:0}
+.package-workspace .package-controls button {min-height:35px; font-size:11px}
+.package-workspace .package-controls input {min-width:0; max-width:100%; font-size:12px}
+.package-workspace :is(.package-filter-row,.package-view-controls) {min-width:0}
+.package-workspace .package-filter-row>div {min-width:0}
+@media (max-width:680px) {
+  .package-workspace .package-controls {display:flex}
+  .package-workspace .package-filter-row {display:grid; gap:7px}
+  .package-workspace .package-filter-divider {display:none}
+  .package-workspace .package-view-controls {gap:8px}
+  .package-workspace .package-view-controls input {flex:1 1 150px}
+}
