@@ -21,7 +21,7 @@ type ImportRun = { status: string; rows_written: number | string | null; expecte
 
 export async function GET(request: Request) {
   try {
-    if (assertDeploymentIsolation() !== "staging") return reply({ error: "Orders are unavailable" }, 404);
+    if (assertDeploymentIsolation() === "local") return reply({ error: "Orders are unavailable" }, 404);
     const actor = await getChatGPTUser();
     if (!actor) return reply({ error: "Authentication required" }, 401);
 

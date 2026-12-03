@@ -6,7 +6,7 @@ const adapters = {
   "chatgpt-auth": "export const getChatGPTUser=async()=>globalThis.shipments.actor;",
   "account-ledger": 'export const malaysiaDate=()=>"2026-11-06";',
   "module-access": "export const canAccessModule=async()=>globalThis.shipments.moduleAllowed;",
-  "deployment-isolation": 'export const assertDeploymentIsolation=()=>"staging";',
+  "deployment-isolation": 'export const assertDeploymentIsolation=()=>globalThis.shipments.environment ?? "staging";',
   db: "export const getDb=async()=>globalThis.shipments.db;",
 };
 const bundle = await build({
@@ -116,4 +116,13 @@ test("latest returns only the most recent nonfuture batch and authorized orders"
 test("Today shows confirmed empty after a completed zero-order import", async () => {
   setup().runs = [{ status: "success", rows_written: 0, expected_rows: 0, finished_at: "2026-11-06T04:00:00Z" }];
   assert.deepEqual(await (await GET(request())).json(), { orders: [], importDate: null, importStatus: "ready" });
+});
+
+test("Production uses the same authorized import query while local is unavailable", async () => {
+  const state = setup();
+  state.environment = "production";
+  state.source = [row("CURRENT", "Shop A"), row("OTHER-STORE", "Shop B")];
+  assert.deepEqual((await (await GET(request())).json()).orders.map(order => order.orderNo), ["CURRENT"]);
+  state.environment = "local";
+  assert.equal((await GET(request())).status, 404);
 });
