@@ -48,16 +48,36 @@
 .package-updates-store small,
 .package-updates-entries li > div > small { display: block; margin-top: 2px; }
 .package-updates-counts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-.package-updates-tabs {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 9px;
-  border: 1px solid #dbe4e9;
-  background: #eef3f6;
+.package-updates-hint {
+  margin: 0;
+  color: #475d69;
+  font-size: .82rem;
 }
-.card.package-updates .package-updates-tabs button { min-height: 30px; padding: 3px 9px; font-weight: 650; }
-.card.package-updates .package-updates-tabs [aria-pressed="true"] { background: #fff; box-shadow: 0 0 0 1px #c9dbe5 inset; }
+.package-updates-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.card.package-updates button.package-change-badge {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 3px 10px;
+  border: 1px solid #b8d3e2;
+  border-radius: 99px;
+  background: #e8f1f7;
+  color: #084e70;
+  font-weight: 700;
+}
+.card.package-updates button.package-change-badge[data-kind="new"] {
+  border-color: #b2d5c3;
+  background: #e5f2eb;
+  color: #176444;
+}
+.card.package-updates button.package-change-badge:hover { text-decoration: underline; }
+.card.package-updates button.package-change-badge[aria-disabled="true"] { cursor: wait; opacity: .72; }
 .card.package-updates .package-updates-store[aria-expanded="true"] { background: #f4f8fa; }
 .package-updates-store strong { font-weight: 680; }
 .package-updates-entries .package-change-name { gap: 3px 6px; }
@@ -69,7 +89,6 @@
 .package-updates-entries > li { padding: 6px 0; border-bottom: 1px solid #e6ecef; }
 .card.package-updates .package-updates-link { font-weight: 650; text-align: left; }
 .card.package-updates .package-updates-entries .package-updates-link { max-width: 100%; margin-left: -8px; }
-.card.package-updates .package-updates-read { flex-shrink: 0; }
 .card.package-updates > .package-updates-more { margin: 5px 10px; }
 @media (max-width: 600px) {
   .package-updates-header { align-items: flex-start; padding: 11px 12px; }
