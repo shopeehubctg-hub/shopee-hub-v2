@@ -1,3 +1,9 @@
+## 3 December 2026 — Package update actions and shipment freshness follow-up
+
+Combines `codex/package-update-handling` (`996fb3a66f8491c927898dffac8b9658a5e59e9b`) and `codex/late-shipment-freshness-banner` (`d01526d95772e4b05435189222c356b26af888b8`) on fixed Staging. The package detail list uses its existing exact-version account receipts as completion. Grid shows current New or Updated badges in the top-right; Overview retains only pending updates. Late Shipment shows today's list with an amber indicator and a dated previous batch only when today's list has not been imported. Existing APIs and database schema are reused.
+
+Actual UI/UX review and final functional QC apply to this fixed-Staging revision. The Staging database remains `ubjfuveoqbvouryldqfu`. Production is outside this candidate's current authorization.
+
 ## 3 December 2026 — Package workspace review and Late Shipment presentation
 
 Fixed Staging combines `codex/package-review-followups` (`513a3bb9110ab6d65e277bfca47b390707428a13`) and `codex/late-shipment-presentation` (`780bcf7e7927ffb5617d07ff15d5e346e2ddc8aa`) with the previous Staging candidate. Packages restores the four summary cards and button filters, keeps the streamlined header, exports explicit store scope and separate market-local start/end cells, and shows recent package change labels in the store's Grid and List. Overview uses the existing package read receipts. Late Shipment keeps the Today and Latest import behavior, permission scope, and the Staging-only example controls.

@@ -4,15 +4,32 @@ import { useEffect, useState } from "react";
 import type { PackageUpdate } from "./package-updates-model";
 import "./package-update-badge.css";
 
-const labels = { new: "New", updated: "Updated", ended: "Ended" };
 const empty = new Map<string, PackageUpdate>();
 const batchSize = 30;
 
-export function PackageChangeBadge({ update }: { update?: PackageUpdate }) {
-  if (!update) return null;
-  return <span className="package-change-badge" data-kind={update.kind} data-read={update.read}>
-    {labels[update.kind]}
-  </span>;
+export function hasPendingPackageChange(update?: PackageUpdate): update is PackageUpdate {
+  return Boolean(update && !update.read);
+}
+
+export function PackageChangeBadge({ update, onHandle, pending, disabled }: {
+  update?: PackageUpdate;
+  onHandle?: () => void;
+  pending?: boolean;
+  disabled?: boolean;
+}) {
+  if (!hasPendingPackageChange(update)) return null;
+  const kind = update.kind === "new" ? "new" : "updated";
+  const label = kind === "new" ? "New" : "Updated";
+  if (onHandle) return <button
+    type="button"
+    className="package-change-badge"
+    data-kind={kind}
+    aria-label={label + " · Mark " + update.packageName + " v" + update.version + " as done"}
+    aria-disabled={disabled || undefined}
+    title="Mark as done"
+    onClick={disabled ? undefined : onHandle}
+  >{pending ? "Saving…" : label}</button>;
+  return <span className="package-change-badge" data-kind={kind}>{label}</span>;
 }
 
 export function usePackageChangeBadges(storeId: string, packages: readonly { id: string; version: number }[]) {

@@ -3,8 +3,7 @@
   --shipment-muted: #536777;
   --shipment-brand: #084e70;
 }
-.late-shipment-header,
-.late-shipment-controls {
+.late-shipment-header {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -12,15 +11,7 @@
 }
 .late-shipment-header { justify-content: space-between; margin-bottom: 12px; }
 .late-shipment-header h2 { margin: 0; }
-.late-shipment-date-tabs {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  background: #eef3f6;
-  border: 1px solid var(--shipment-line);
-  border-radius: 9px;
-}
-.late-shipment-controls button,
+.late-shipment-example-button,
 .late-shipment-state button {
   border: 1px solid transparent;
   border-radius: 6px;
@@ -30,11 +21,7 @@
   padding: 4px 12px;
   font-weight: 650;
 }
-.late-shipment-date-tabs button[aria-pressed="true"] {
-  background: #fff;
-  border-color: #c9dbe5;
-}
-.late-shipment-controls button:hover,
+.late-shipment-example-button:hover,
 .late-shipment-state button:hover { background: #e3eff6; }
 .late-shipment-note {
   margin: 0 0 8px;
@@ -57,7 +44,6 @@
 .late-shipment-results { overflow: hidden; }
 .late-shipment-results-header { padding: 13px 16px; }
 .late-shipment-results-header p { margin: 0; color: var(--shipment-muted); font-size: .85rem; }
-.late-shipment-results-header p + p { margin-top: 4px; }
 .late-shipment-results-header strong { color: var(--shipment-brand); }
 .late-shipment-results table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; }
 .late-shipment-results table :is(th, td) {
@@ -77,4 +63,14 @@
 @media (max-width: 600px) {
   .late-shipment-results table :is(th, td) { padding-inline: 11px; }
   .late-shipment-results table thead th:last-child { width: 42%; }
+}
+.late-shipment-notice {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 1px solid #e8ce88;
+  border-radius: 8px;
+  background: #fff4d1;
+  color: #654819;
+  font-size: .85rem;
+  font-weight: 650;
 }

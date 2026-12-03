@@ -22,7 +22,7 @@ import type {DashboardUploadShortcut} from "./package-folder-shortcut";
 import { MARKET_CODES, MARKET_CONFIG, isMarket, marketMoney, marketFromPlatform, marketDate, type MarketCode } from "./markets";
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import "./package-list-view.css";
-import { PackageChangeBadge, usePackageChangeBadges } from "./package-update-badge";
+import { hasPendingPackageChange, PackageChangeBadge, usePackageChangeBadges } from "./package-update-badge";
 import { packageSamples } from "./package-samples";
 import type { CalculatorSnapshot, PackagePrefill } from "./calculator-types";
 import { calculatorSnapshots, packageHistoryChanges, packageHistoryTime, type PackageHistorySnapshot } from "./package-history";
@@ -1291,9 +1291,12 @@ export function PackageControl({ canExportActiveListings = false, initialHistory
     {listLoading&&<div className="package-empty" role="status" aria-live="polite" aria-busy="true"><strong>Loading packages…</strong></div>}
     {listFailed&&<div className="package-message error" role="alert">{listState.error} <button type="button" onClick={()=>void load()}>Retry</button></div>}
     {listReady&&(view==="grid"?<div className="package-list">{displayed.map(item=><article className={`package-card${highlightedIds.includes(item.id)?" package-reprice-highlight":""}`} data-package-id={item.id} key={item.id}>
-      <div className="package-card-head">
-        <div>{renderSelection(item)}<span className={`package-status ${item.status}`}>{item.status}</span><span className={`sync-status ${item.pendingVersion?"pending":item.sheetSyncStatus ?? "pending"}`}>Sheet {item.pendingVersion?`v${item.pendingVersion} needs sync`:item.sheetSyncStatus==="not_sent"?"not sent":item.sheetSyncStatus ?? "preview"}</span><h3 className="package-change-name">{item.name}<PackageChangeBadge update={packageBadges.get(item.id)} /></h3></div>
-        {!item.priceSchedules?.length&&!item.recurringCampaign&&isMarket(item.market)&&<div className="package-price"><small>{item.market}{item.currentPriceLabel?` · ${item.currentPriceLabel}`:""}</small><del>{money(item.originalPrice,item.market,source==="database")}</del><strong>{money(item.sellingPrice,item.market,source==="database")}</strong></div>}
+      <div className={`package-card-head${hasPendingPackageChange(packageBadges.get(item.id)) ? " package-card-head-with-update" : ""}`}>
+        <div>{renderSelection(item)}<span className={`package-status ${item.status}`}>{item.status}</span><span className={`sync-status ${item.pendingVersion?"pending":item.sheetSyncStatus ?? "pending"}`}>Sheet {item.pendingVersion?`v${item.pendingVersion} needs sync`:item.sheetSyncStatus==="not_sent"?"not sent":item.sheetSyncStatus ?? "preview"}</span><h3>{item.name}</h3></div>
+        {(hasPendingPackageChange(packageBadges.get(item.id)) || (!item.priceSchedules?.length && !item.recurringCampaign && isMarket(item.market))) && <div className="package-card-side">
+          <PackageChangeBadge update={packageBadges.get(item.id)} />
+          {!item.priceSchedules?.length&&!item.recurringCampaign&&isMarket(item.market)&&<div className="package-price"><small>{item.market}{item.currentPriceLabel?` · ${item.currentPriceLabel}`:""}</small><del>{money(item.originalPrice,item.market,source==="database")}</del><strong>{money(item.sellingPrice,item.market,source==="database")}</strong></div>}
+        </div>}
       </div>
       {!item.priceSchedules?.length&&!item.recurringCampaign&&!isMarket(item.market)&&<p className="package-result-count">{countryFilter==="all"?(sellingMarkets(item).join(", ")||"Country not recorded"):countryFilter} · Price details unavailable</p>}
       {packageDuration(item)==="long-term"&&<span className="package-long-term-badge">Long-term Package</span>}

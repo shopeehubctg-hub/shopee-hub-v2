@@ -18,5 +18,14 @@
   white-space: nowrap;
 }
 .package-change-badge[data-kind="new"] { background: #e5f2eb; color: #176444; }
-.package-change-badge[data-kind="ended"] { background: #f6ede6; color: #83461d; }
-.package-change-badge[data-read="true"] { background: #f0f3f5; color: #516271; }
+.package-workspace .package-card-head-with-update {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 10px;
+}
+.package-card-side {
+  display: grid;
+  align-content: start;
+  justify-items: end;
+  row-gap: 6px;
+}
