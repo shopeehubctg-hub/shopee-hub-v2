@@ -57,7 +57,8 @@
   gap:18px 24px;
   padding:22px 24px 17px;
   border-radius:inherit;
-  background:var(--paper);
+  background:linear-gradient(145deg,#0b5677,#073d58);
+  color:#fff;
 }
 .package-workspace-title {min-width:0}
 .package-workspace-title h2 {
@@ -66,12 +67,12 @@
   line-height:1.12;
   font-weight:650;
   letter-spacing:-.04em;
-  color:var(--ink);
+  color:inherit;
 }
 .package-workspace-title .package-summary-scope {
   margin:7px 0 0;
   font-size:12px;
-  color:var(--pkg-supporting-text);
+  color:#d5e6ee;
   overflow-wrap:anywhere;
 }
 .package-workspace-actions {
@@ -100,23 +101,23 @@
   display:inline-flex;
   align-items:center;
   gap:8px;
-  border-color:var(--red);
-  background:var(--red);
-  color:white;
+  border-color:#fff;
+  background:#fff;
+  color:var(--navy);
   font-weight:700;
   white-space:nowrap;
 }
 .package-workspace-create > span { font-size:17px; line-height:1; font-weight:500}
-.package-workspace-actions .package-workspace-create:hover {background:#b92120}
+.package-workspace-actions .package-workspace-create:hover {background:#eaf4f8;border-color:#eaf4f8}
 .package-workspace-disclosure {position:relative}
-.package-workspace-disclosure summary {display:flex; align-items:center; gap:6px; list-style:none; white-space:nowrap}
+.package-workspace-disclosure summary {display:flex; align-items:center; gap:6px; list-style:none; white-space:nowrap;color:#fff}
 .package-workspace-disclosure summary::-webkit-details-marker {display:none}
 .package-workspace-disclosure summary::after {
   content:""; width:5px; height:5px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-1px) rotate(45deg);
 }
 .package-workspace-disclosure[open] summary::after {transform:translateY(1px) rotate(225deg)}
-.package-workspace-disclosure[open] summary,.package-workspace-disclosure summary:hover {background:var(--pkg-blue-tint)}
-.package-draft-count {color:var(--pkg-supporting-text); font-variant-numeric:tabular-nums}
+.package-workspace-disclosure[open] summary,.package-workspace-disclosure summary:hover {background:#ffffff1f}
+.package-draft-count {color:#d5e6ee; font-variant-numeric:tabular-nums}
 .package-workspace-popover {
   position:absolute;
   z-index:12;
@@ -164,6 +165,8 @@
 .package-workspace-fulfillment button {color:var(--navy); background:var(--pkg-blue-tint)}
 .package-workspace-actions :is(button,a,summary):focus-visible,
 .package-workspace-fulfillment button:focus-visible {outline:2px solid var(--navy); outline-offset:2px}
+.package-workspace-actions > .package-workspace-create:focus-visible,
+.package-workspace-disclosure > summary:focus-visible {outline-color:#fff}
 .package-workspace .package-card {
   border:1px solid var(--line);
   border-radius:12px;
