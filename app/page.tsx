@@ -160,6 +160,13 @@ export default function Home() {
   const [adPeriodMode, setAdPeriodMode] = useState<"mtd"|"month"|"date"|"range">("mtd");
   const [adDate, setAdDate] = useState("");
   const [adMonth, setAdMonth] = useState("");
+  const [supportsMonthInput, setSupportsMonthInput] = useState(false);
+
+  useEffect(() => {
+    const input = document.createElement("input");
+    input.type = "month";
+    setSupportsMonthInput(input.type === "month");
+  }, []);
   const [adRangeStart, setAdRangeStart] = useState("");
   const [adRangeEnd, setAdRangeEnd] = useState("");
   const [highlightedPackageIds,setHighlightedPackageIds]=useState<string[]>([]);
@@ -481,7 +488,28 @@ export default function Home() {
           </section>)}
       {section==="live_calendar" && <div className="page"><LiveCalendar key={storeId} initialStoreId={storeId} initialView={data.access?.role==="superadmin"?"month":"list"}/></div>}
 
-      {section==="advertising" && <div className="page"><div className="page-title ad-page-title"><div><h2>Advertising</h2></div><div className="ad-period-controls"><label><span>View by</span><select aria-label="Advertising period type" value={adPeriodMode} onChange={event=>setAdPeriodMode(event.target.value as "mtd"|"month"|"date"|"range")}><option value="mtd">Month to date</option><option value="month">Month</option><option value="date">Date</option><option value="range">Custom range</option></select></label>{adPeriodMode === "month" && <label><span>Month</span><select aria-label="Advertising month" value={selectedAdMonth} disabled={!availableAdMonths.length} onChange={event=>setAdMonth(event.target.value)}>{availableAdMonths.length ? availableAdMonths.map(month=><option key={month} value={month}>{month}</option>) : <option value="">No months available</option>}</select></label>}{adPeriodMode === "date" && <label><span>Date</span><input aria-label="Advertising date" type="date" value={selectedAdDate} min={earliestAdDate} max={availableAdDates[0]} onChange={event=>setAdDate(event.target.value)} disabled={!availableAdDates.length}/></label>}{adPeriodMode === "range" && <><label><span>From</span><input aria-label="Advertising range start" type="date" value={selectedRangeStart} min={earliestAdDate} max={selectedRangeEnd} onChange={event=>setAdRangeStart(event.target.value)}/></label><label><span>To</span><input aria-label="Advertising range end" type="date" value={selectedRangeEnd} min={selectedRangeStart} max={availableAdDates[0]} onChange={event=>setAdRangeEnd(event.target.value)}/></label></>}</div></div>
+      {section==="advertising" && <div className="page"><div className="page-title ad-page-title"><div><h2>Advertising</h2></div><div className="ad-period-controls"><label><span>View by</span><select aria-label="Advertising period type" value={adPeriodMode} onChange={event=>setAdPeriodMode(event.target.value as "mtd"|"month"|"date"|"range")}><option value="mtd">Month to date</option><option value="month">Month</option><option value="date">Date</option><option value="range">Custom range</option></select></label>{adPeriodMode === "month" && <label><span>Month</span>{supportsMonthInput ? (
+          <input
+            aria-label="Advertising month"
+            type="month"
+            value={selectedAdMonth}
+            min={availableAdMonths.at(-1)}
+            max={availableAdMonths[0]}
+            disabled={!availableAdMonths.length}
+            onChange={event => setAdMonth(event.target.value)}
+          />
+        ) : (
+          <select
+            aria-label="Advertising month"
+            value={selectedAdMonth}
+            disabled={!availableAdMonths.length}
+            onChange={event => setAdMonth(event.target.value)}
+          >
+            {availableAdMonths.length
+              ? availableAdMonths.map(month => <option key={month} value={month}>{month}</option>)
+              : <option value="">No months available</option>}
+          </select>
+        )}</label>}{adPeriodMode === "date" && <label><span>Date</span><input aria-label="Advertising date" type="date" value={selectedAdDate} min={earliestAdDate} max={availableAdDates[0]} onChange={event=>setAdDate(event.target.value)} disabled={!availableAdDates.length}/></label>}{adPeriodMode === "range" && <><label><span>From</span><input aria-label="Advertising range start" type="date" value={selectedRangeStart} min={earliestAdDate} max={selectedRangeEnd} onChange={event=>setAdRangeStart(event.target.value)}/></label><label><span>To</span><input aria-label="Advertising range end" type="date" value={selectedRangeEnd} min={selectedRangeStart} max={availableAdDates[0]} onChange={event=>setAdRangeEnd(event.target.value)}/></label></>}</div></div>
         {allStoresSelected && <section className="ad-total-overview" aria-label="All Stores advertising overview">
           <div className="ad-total-heading">
             <div>
