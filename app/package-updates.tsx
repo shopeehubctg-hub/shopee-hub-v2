@@ -56,8 +56,8 @@ export function PackageUpdates({ refreshKey, onOpen }: { refreshKey: number; onO
             <strong>{entry.packageName}</strong>
             <small>{entry.storeName}<span aria-hidden="true"> · </span><time dateTime={entry.savedAt}>{updateTime.format(new Date(entry.savedAt))}</time></small>
           </span>
-          <PackageChangeBadge update={entry} />
         </button>
+        <PackageChangeBadge update={entry} />
       </li>)}
     </ul>}
     {page?.next && !error && <button className="package-updates-more" type="button" disabled={loading} onClick={() => void load(page.next)}>

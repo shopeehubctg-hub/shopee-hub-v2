@@ -67,7 +67,8 @@ function recentUpdateQuery(email: string, storeId: string | null, recent: boolea
       'packageName', package_name, 'storeName', store_name, 'sku', sku, 'kind', kind, 'version', version,
       'savedAt', to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), 'read', is_read) as entry
     from latest
-    where created_at >= now() - interval '30 days' and (${recent} or not is_read)
+    -- Retain the rollout window without expiring pending versions as they age.
+    where created_at >= timestamptz '2026-11-04 00:00:00+08' and (${recent} or not is_read)
   )`;
 }
 
@@ -132,48 +133,5 @@ export async function GET(request: Request) {
     return result.allowed ? reply({ stores: result.stores }) : reply({ error: "Package updates access denied." }, 403);
   } catch {
     return reply({ error: "Package updates could not load. Please try again." }, 503);
-  }
-}
-
-export async function POST(request: Request) {
-  const user = await getChatGPTUser();
-  if (!user) return reply({ error: "Sign in to mark package updates as read." }, 401);
-  if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) {
-    return reply({ error: "Choose a package update to mark as read." }, 400);
-  }
-  const raw = await request.text();
-  if (raw.length > 500) return reply({ error: "Invalid package update." }, 400);
-  const selection = (() => {
-    try { return JSON.parse(raw) as { versionId?: unknown; surface?: unknown; storeId?: unknown } | null; }
-    catch { return null; }
-  })();
-  if (!identifier(selection?.versionId)) return reply({ error: "Invalid package update." }, 400);
-  const fromPackages = selection.surface === "packages";
-  if ((selection.surface !== undefined && !fromPackages) || (fromPackages && !identifier(selection.storeId))) {
-    return reply({ error: "Invalid package update surface." }, 400);
-  }
-  const selectedStore = fromPackages ? sql`and p.store_id = ${selection.storeId}` : sql``;
-
-  try {
-    const db = await getDb();
-    const [result] = await db.execute<{ authorized: boolean; allowed: boolean }>(sql`
-      with ${scope(user.email, fromPackages)}, selected as (
-        select p.tenant_id, p.user_id, v.id
-        from allowed_packages p join public.package_versions v on v.package_id = p.id
-        where v.id = ${selection.versionId} ${selectedStore} and v.sheet_sync_status = 'synced'
-          and v.created_at >= now() - interval '30 days'
-      ), marked as (
-        insert into public.package_update_reads (tenant_id, user_id, package_version_id)
-        select tenant_id, user_id, id from selected
-        on conflict (tenant_id, user_id, package_version_id) do nothing
-        returning package_version_id
-      )
-      select exists(select 1 from viewer) as authorized,
-        exists(select 1 from selected) as allowed
-    `);
-    if (!result.authorized) return reply({ error: "Package updates access denied." }, 403);
-    return result.allowed ? reply({ ok: true }) : reply({ error: "This package update is no longer available." }, 404);
-  } catch {
-    return reply({ error: "Could not mark this update as read. Please try again." }, 503);
   }
 }
