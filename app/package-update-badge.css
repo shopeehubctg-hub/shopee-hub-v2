@@ -1,0 +1,62 @@
+.package-change-name {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.package-change-badge {
+  display: inline-block;
+  width: fit-content;
+  border-radius: 99px;
+  padding: 2px 8px;
+  background: #e8f1f7;
+  color: #084e70;
+  font-size: .75rem;
+  line-height: 1.5;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.package-change-badge[data-kind="new"] { background: #e5f2eb; color: #176444; }
+.package-workspace .package-card-head-with-update {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 10px;
+}
+.package-card-side {
+  display: grid;
+  align-content: start;
+  justify-items: end;
+  row-gap: 6px;
+}
+
+.package-workspace .package-card-side > button.package-change-badge,
+.package-workspace .package-change-name > button.package-change-badge {
+  display: inline-block;
+  width: auto;
+  min-height: 27px;
+  padding: 2px 8px;
+  border: 1px solid #b8d3e2;
+  border-radius: 99px;
+  background: #e8f1f7;
+  color: #084e70;
+  box-shadow: none;
+  font-size: .75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.package-workspace :is(.package-card-side, .package-change-name) > button.package-change-badge[data-kind="new"] {
+  border-color: #b2d5c3;
+  background: #e5f2eb;
+  color: #176444;
+}
+.package-workspace :is(.package-card-side, .package-change-name) > button.package-change-badge:hover { text-decoration: underline; }
+.package-workspace button.package-change-badge[aria-disabled="true"] { opacity: .72; }
+.package-change-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
