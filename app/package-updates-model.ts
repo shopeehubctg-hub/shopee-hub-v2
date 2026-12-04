@@ -22,3 +22,9 @@ export type PackageUpdatePage = {
   entries: PackageUpdate[];
   next: { before: string; beforeId: string } | null;
 };
+
+export const PACKAGE_UPDATE_ROLES = ["manager", "superadmin"] as const;
+
+export function canUsePackageUpdates(role?: string | null) {
+  return PACKAGE_UPDATE_ROLES.some(allowed => allowed === role);
+}

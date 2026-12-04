@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "../../../db";
 import { getChatGPTUser } from "../../chatgpt-auth";
-import type { PackageUpdate, PackageUpdateStore } from "../../package-updates-model";
+import { PACKAGE_UPDATE_ROLES, type PackageUpdate, type PackageUpdateStore } from "../../package-updates-model";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +23,7 @@ function scope(email: string, badges = false) {
     from public.customer_users m
     join public.tenants t on t.id = m.tenant_id and t.active
     where lower(m.email) = ${email.toLowerCase()} and m.active
+      and m.role in (${PACKAGE_UPDATE_ROLES[0]}, ${PACKAGE_UPDATE_ROLES[1]})
       and 'packages' = any(public.permission_effective_modules(m.tenant_id, m.id)) ${overview}
   ), allowed_packages as (
     select p.id, p.store_id, p.name, p.package_sku,
@@ -155,7 +156,7 @@ export async function POST(request: Request) {
 
   try {
     const db = await getDb();
-    const [result] = await db.execute<{ allowed: boolean }>(sql`
+    const [result] = await db.execute<{ authorized: boolean; allowed: boolean }>(sql`
       with ${scope(user.email, fromPackages)}, selected as (
         select p.tenant_id, p.user_id, v.id
         from allowed_packages p join public.package_versions v on v.package_id = p.id
@@ -167,8 +168,10 @@ export async function POST(request: Request) {
         on conflict (tenant_id, user_id, package_version_id) do nothing
         returning package_version_id
       )
-      select exists(select 1 from selected) as allowed
+      select exists(select 1 from viewer) as authorized,
+        exists(select 1 from selected) as allowed
     `);
+    if (!result.authorized) return reply({ error: "Package updates access denied." }, 403);
     return result.allowed ? reply({ ok: true }) : reply({ error: "This package update is no longer available." }, 404);
   } catch {
     return reply({ error: "Could not mark this update as read. Please try again." }, 503);
