@@ -2,6 +2,14 @@
 
 The existing store selector sets the scope for Analytics → Payment Gateway. This view reuses the Orders module grant and checks current store membership again for every report and Excel request. Production Super Admins can open the master Google Sheet. The fixed Staging hostname shows labeled examples for AgePros and Humeal to Super Admins, including October awaiting a report.
 
+## Staging queue status — 5 December 2026
+
+The implementation is on `codex/payment-gateway-monthly` at code commit `ac7fe88`, based on `origin/main` at `c4e489b`. The active Staging revision `0f1f648` contains outstanding Packages and Overview candidates that also change `app/page.tsx`. Payment Gateway waits for that shared-page review to finish. Recheck the latest main and active queue before integrating.
+
+The 10 focused tests and the production-mode Next.js build passed locally. Local PostgreSQL verified tenant isolation, lease ownership, an identical replay, a newer report version and rejection of stale writes. The November source snapshot matched 32 distinct active MY stores in the Staging registry. A read-only check confirmed the two Payment Gateway tables are still absent from the isolated Staging database.
+
+Fixed Staging UI/UX and functional QC remain pending. Production PR, deployment and schedule activation follow the repository approval sequence.
+
 ## Read-only benchmark
 
 ```powershell
