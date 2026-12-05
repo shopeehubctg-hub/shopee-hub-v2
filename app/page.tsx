@@ -32,6 +32,7 @@ const StoreHealth=lazy(()=>import("./store-health").then(module=>({default:modul
 const OverviewStoreSales=lazy(()=>import("./overview-store-sales").then(module=>({default:module.OverviewStoreSales})));
 const OverviewSales=lazy(()=>import("./overview-sales").then(module=>({default:module.OverviewSales})));
 const LateShipmentOrders=lazy(()=>import("./late-shipment-orders").then(module=>({default:module.LateShipmentOrders})));
+const PaymentGateway=lazy(()=>import("./payment-gateway").then(module=>({default:module.PaymentGateway})));
 const SNAPSHOT_SECTIONS=new Set(["overview","advertising","actions","calculator","health","protection"]);
 
 import {StoreProjectSelector} from "./store-project-selector";
@@ -153,7 +154,7 @@ export default function Home() {
     requestedSection === "live_sales_monitor",
   );
   const allowedSections = shellData?.access?.enabledModules ?? [];
-  const section = (requestedSection === "live_sales_monitor" ? castEnvironment : requestedSection === "account" ? shellData?.access?.role === "superadmin" : requestedSection === "permissions" ? shellData?.access?.canManagePermissions : allowedSections.includes(requestedSection as PortalModuleId))
+  const section = (requestedSection === "payment_gateway" ? allowedSections.includes("orders") : requestedSection === "live_sales_monitor" ? castEnvironment : requestedSection === "account" ? shellData?.access?.role === "superadmin" : requestedSection === "permissions" ? shellData?.access?.canManagePermissions : allowedSections.includes(requestedSection as PortalModuleId))
     ? requestedSection : allowedSections[0] ?? (shellData?.access?.canManagePermissions ? "permissions" : "");
   const [storeId, setStoreId] = useState("");
   const [storeSelectionMade,setStoreSelectionMade] = useState(false);
@@ -232,7 +233,7 @@ export default function Home() {
     setStagingPreview(window.location.hostname==="shopee-hub-v2-260731-git-cod-e05b8d-shopeehubctg-5199s-projects.vercel.app");
     const params = new URLSearchParams(window.location.search);
     const initialSection=params.get("section");
-    if(initialSection&&(PORTAL_MODULES.some(module=>module.id===initialSection)||["account","permissions","live_sales_monitor"].includes(initialSection)))setSection(initialSection);
+    if(initialSection&&(PORTAL_MODULES.some(module=>module.id===initialSection)||["account","permissions","live_sales_monitor","payment_gateway"].includes(initialSection)))setSection(initialSection);
     const draftKey = params.get("packageDraft");
     if (params.get("section") === "packages") setSection("packages");
     const batchId=params.get("calculatorBatch");
@@ -427,6 +428,7 @@ export default function Home() {
   const nav = useMemo(() => {
     const allowed = new Set(data?.access?.enabledModules ?? []);
     const items: (readonly [string, string])[] = PORTAL_MODULES.filter(({ id }) => allowed.has(id)).map(({ id, label }) => [id, id === "packages" ? "Packages & Pricing" : label] as const);
+    if (allowed.has("orders")) items.push(["payment_gateway", "Payment Gateway"]);
     if (canWatchCast) items.push(["live_sales_monitor", "Live Sales Monitor"] as const);
     if (data?.access?.role === "superadmin") items.push(["account", "Account"] as const);
     if (data?.access?.canManagePermissions) items.push(["permissions", "Permission Settings"] as const);
@@ -573,6 +575,7 @@ export default function Home() {
       </div>}
 
       {section==="orders" && <LateShipmentOrders key={`${storeId}:${dataRevision}`} storeId={storeId} canPreview={stagingPreview&&shellData?.environment==="staging"&&shellData?.access?.role==="superadmin"}/>}
+      {section==="payment_gateway" && <PaymentGateway key={storeId} storeId={storeId} storePlatform={store?.platform} refreshKey={dataRevision}/>}
 
       {section==="health" && <StoreHealth key={storeId} storeId={storeId} refreshKey={dataRevision} canView={shellData?.access?.enabledModules.includes("health") === true}/>}
 
