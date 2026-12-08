@@ -14,6 +14,12 @@ The actual fixed-host Super Admin session showed AgePros with 48 orders and 16 S
 
 The page and the initial November publication are ready for the user’s Production decision. The recurring signed Google-to-Dashboard job still needs its scoped credentials and end-to-end verification before activation.
 
+### Report text and chart layout correction
+
+Fixed Staging candidate `6f1223d` runs layout fix `02dac08`. The shared dashboard table rule had forced both report tables to 900 px, extending them behind their charts. The report now keeps tables within their assigned column and stacks the chart below the table when the available content width is 600 px or less.
+
+**Fixed Staging layout UI/UX PASS.** The actual AgePros payment and instalment panels were measured at viewport widths of 1280, 1024, 768, 390 and 320 px. Both tables fit their column, and every chart stayed outside the table bounds. The 1280 px and 1024 px layouts were side by side. At the three narrower widths each chart rendered below its table. The fixed-host AgePros Excel still contained 48 orders, 16 SPayLater and two native charts. Humeal still showed one chart, and October still suppressed download in the awaiting-report state. The combined build and 33 regression tests passed. The deployed change is confined to the Payment Gateway view and stylesheet.
+
 ## Read-only benchmark
 
 ```powershell
