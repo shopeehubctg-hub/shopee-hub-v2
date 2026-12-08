@@ -68,7 +68,7 @@ export function PaymentGateway({ storeId, storePlatform, refreshKey }: { storeId
   const report = data?.month === month ? data.report : null;
   const months = [...new Set([month, previousMalaysiaMonth(), ...(data?.months ?? [])])].sort().reverse();
   const period = reportPeriod(month);
-  return <div className="page" aria-label="Payment Gateway">
+  return <div className="page pg-page" aria-label="Payment Gateway">
     <div className="page-title pg-heading">
       <div><p className="kicker">ANALYTICS</p><h2>Payment Gateway</h2></div>
       {validStore && <div className="pg-controls">
