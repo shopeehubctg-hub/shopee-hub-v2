@@ -1,3 +1,9 @@
+## 8 December 2026 — Payment Gateway and existing fulfillment workflow
+
+The combined candidate adds Analytics → Payment Gateway from `codex/payment-gateway-monthly` (`bfe1219`) on top of fixed Staging `0f1f648`. The pending fulfillment-sheet and Overview completion flow remains in this candidate. Recheck both flows in fixed Staging. Local regression checks cover Payment Gateway, store scope, Late Shipment and package export.
+
+The reviewed additive Payment Gateway schema is installed only in `ubjfuveoqbvouryldqfu` for this candidate (Staging migration receipt `20261208083737`). An isolated synthetic SQL transaction verified lease ownership, retry, stale versions, scoped read-back and rollback, leaving zero payment report rows. Actual browser UI/UX and final Function QC remain pending. Production approval and release are separate.
+
 ## 3 December 2026 — Direct Package Updates list
 
 `codex/overview-package-updates-direct-list` (`c3c73eae1380a4bd50d8f8f3dd63c856b46cfaf2`) shows pending package updates in one list on Overview. The newest five rows open their own package history directly. Existing per-account read receipts and Package actions are reused. This is a Staging review candidate.

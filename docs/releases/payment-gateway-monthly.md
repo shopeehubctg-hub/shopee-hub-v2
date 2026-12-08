@@ -2,6 +2,16 @@
 
 The existing store selector sets the scope for Analytics → Payment Gateway. This view reuses the Orders module grant and checks current store membership again for every report and Excel request. Production Super Admins can open the master Google Sheet. The fixed Staging hostname shows labeled examples for AgePros and Humeal to Super Admins, including October awaiting a report.
 
+## Staging queue status — 8 December 2026
+
+The implementation is on `codex/payment-gateway-monthly` at code commit `ac7fe88`, based on `origin/main` at `c4e489b`. The earlier Packages header and Overview Package Updates list have release evidence in PRs [#80](https://github.com/shopeehubctg-hub/shopee-hub-v2/pull/80) and [#81](https://github.com/shopeehubctg-hub/shopee-hub-v2/pull/81).
+
+Fixed Staging at `0f1f648` also contains the later fulfillment completion flow from `d5fb3e1` and its follow-up `bdc2c28`. It changes when a package update clears from the Overview list. The released checks above cover earlier revisions. The later fulfillment behavior is still absent from main, and no final acceptance for it was located. Payment Gateway waits for that shared-workflow review and requires a fresh main and Staging check before integration.
+
+The 10 focused tests and the production-mode Next.js build passed locally. Local PostgreSQL verified tenant isolation, lease ownership, an identical replay, a newer report version and rejection of stale writes. The November source snapshot matched 32 distinct active MY stores in the Staging registry. A read-only check confirmed the two Payment Gateway tables are still absent from the isolated Staging database.
+
+Fixed Staging UI/UX and functional QC remain pending. Production PR, deployment and schedule activation follow the repository approval sequence.
+
 ## Read-only benchmark
 
 ```powershell
