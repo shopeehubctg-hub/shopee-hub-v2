@@ -1,6 +1,6 @@
 # Shopee MY Payment Gateway
 
-The existing store selector sets the scope for Analytics → Payment Gateway. This view reuses the Orders module grant and checks current store membership again for every report and Excel request. Production Super Admins can open the master Google Sheet. The fixed Staging hostname shows labeled examples for AgePros and Humeal to Super Admins, including October awaiting a report.
+The existing store selector sets the scope for Analytics → Payment Gateway. This view reuses the Orders module grant and checks current store membership again for every report and Excel request. Production Super Admins can open the master Google Sheet. The fixed Staging hostname shows labeled November samples for active, verified Shopee MY stores in each viewer’s existing scope. October remains available as an awaiting-report example for the original Super Admin preview stores.
 
 ## Fixed Staging evidence — 8 December 2026
 
@@ -19,6 +19,10 @@ The page and the initial November publication are ready for the user’s Product
 Fixed Staging candidate `6f1223d` runs layout fix `02dac08`. The shared dashboard table rule had forced both report tables to 900 px, extending them behind their charts. The report now keeps tables within their assigned column and stacks the chart below the table when the available content width is 600 px or less.
 
 **Fixed Staging layout UI/UX PASS.** The actual AgePros payment and instalment panels were measured at viewport widths of 1280, 1024, 768, 390 and 320 px. Both tables fit their column, and every chart stayed outside the table bounds. The 1280 px and 1024 px layouts were side by side. At the three narrower widths each chart rendered below its table. The fixed-host AgePros Excel still contained 48 orders, 16 SPayLater and two native charts. Humeal still showed one chart, and October still suppressed download in the awaiting-report state. The combined build and 33 regression tests passed. The deployed change is confined to the Payment Gateway view and stylesheet.
+
+### November Staging sample coverage
+
+The isolated database `ubjfuveoqbvouryldqfu` now holds labeled, synthetic November samples for 41 active Shopee MY stores in the main Staging tenant. Twelve samples have zero SPayLater orders. Store access and prior versions were preserved. Existing records were skipped by the versioned publication RPC, and all preview rows have null Google workbook IDs. Actual fixed-host browser checks covered Berlanco, MCS and Humeal, and the Berlanco Excel opened with the sample label and two native charts. This data-only change uses the existing schema and fixed Staging code `6f1223d`.
 
 ## Read-only benchmark
 
