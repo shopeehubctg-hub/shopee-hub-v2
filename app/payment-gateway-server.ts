@@ -1,7 +1,7 @@
 import "server-only";
 import { getChatGPTUser } from "./chatgpt-auth";
 import { deploymentTarget } from "./deployment-isolation";
-import { effectivePermissionModules, type PermissionMember } from "./permission-management";
+import type { PermissionMember } from "./permission-management";
 import { restStoreAccessIds } from "./store-access";
 import { supabaseRest } from "./supabase-rest";
 import { normalizePaymentReport } from "./payment-gateway-model.mjs";
@@ -10,6 +10,7 @@ import { canonicalStoreId } from "./live-calendar-model";
 import auditedRoster from "./account-roster-data.json";
 
 type Store = { id: string; name: string; display_name: string | null; platform: string; service_status: string };
+type PaymentMember = Pick<PermissionMember, "id" | "tenant_id" | "role" | "active">;
 export type Version = {
   report_month: string; version: number; source_hash: string; source_updated_at: string;
   report: unknown; workbook_id: string | null; workbook_sheet_gid: number | null; published_at: string;
@@ -59,23 +60,18 @@ export function paymentStoreMarket(tenant: string, store: Pick<Store, "id" | "pl
 export async function authorizePaymentStore(storeId: string) {
   const actor = await getChatGPTUser();
   if (!actor) return { error: paymentResponse({ error: "Authentication required." }, 401) };
-  const [member] = await supabaseRest<PermissionMember[]>(
-    `customer_users?select=id,tenant_id,role,active,module_access_mode,store_access_mode&email=eq.${encodeURIComponent(actor.email.toLowerCase())}&limit=1`,
+  const [member] = await supabaseRest<PaymentMember[]>(
+    `customer_users?select=id,tenant_id,role,active&email=eq.${encodeURIComponent(actor.email.toLowerCase())}&limit=1`,
   );
   if (!member?.active) return { error: paymentResponse({ error: "Store access denied." }, 403) };
   const tenant = encodeURIComponent(member.tenant_id);
-  const [tenants, stores, userRows, tenantRows, storeIds] = await Promise.all([
+  const [tenants, stores, storeIds] = await Promise.all([
     supabaseRest<Array<{ active: boolean }>>(`tenants?select=active&id=eq.${tenant}&limit=1`),
     supabaseRest<Store[]>(`stores?select=id,name,display_name,platform,service_status&tenant_id=eq.${tenant}&id=eq.${encodeURIComponent(storeId)}&limit=1`),
-    member.role === "superadmin" ? [] : supabaseRest<Array<{ module_id: string; enabled: boolean; additive_grant: boolean }>>(
-      `user_module_permissions?select=module_id,enabled,additive_grant&user_id=eq.${member.id}`),
-    member.role === "superadmin" ? [] : supabaseRest<Array<{ module_id: string; enabled: boolean }>>(
-      `tenant_module_permissions?select=module_id,enabled&tenant_id=eq.${tenant}`),
     restStoreAccessIds(member),
   ]);
   const store = stores[0];
-  if (!tenants[0]?.active || !store || paymentStoreMarket(member.tenant_id, store) !== "MY" || !storeIds.has(storeId)
-      || !effectivePermissionModules(member, tenantRows, userRows).includes("orders")) {
+  if (!tenants[0]?.active || !store || paymentStoreMarket(member.tenant_id, store) !== "MY" || !storeIds.has(storeId)) {
     return { error: paymentResponse({ error: "Store access denied." }, 403) };
   }
   return { store, member };
@@ -104,7 +100,7 @@ const samples = {
   "shopee-naturelish-humeal-by-ctg4u": { month: "2026-11", totalOrders: 24, methods: [{ label: "Online Banking", orders: 14 }, { label: "Credit / Debit Card", orders: 10 }], installments: [] },
 };
 
-export function stagingPaymentExample(request: Request, member: PermissionMember, storeId: string, month: string) {
+export function stagingPaymentExample(request: Request, member: PaymentMember, storeId: string, month: string) {
   if (member.role !== "superadmin" || deploymentTarget() !== "staging" || new URL(request.url).hostname !== fixedStaging) return null;
   const sample = samples[storeId as keyof typeof samples];
   if (!sample) return null;
