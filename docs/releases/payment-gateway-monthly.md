@@ -48,7 +48,7 @@ Record actual fixed-Staging UI/UX and final functional QC results before request
 
 ## Monthly run after Production approval
 
-Provision the runner with a Google service-account credential path in `PAYMENT_GOOGLE_CREDENTIALS`, read access to the Shopee MY source folder, source roster and Sheet template, and write access to the user's output folder. The dashboard uses the Production tenant and active Super Admin actor configured in Vercel. Store the matching import secret separately in the runner and Vercel. Keep credential files outside the repository.
+Set `PAYMENT_GOOGLE_CREDENTIALS` to the runner's protected Google credential file. For a My Drive destination, use offline OAuth for the approved dedicated Google account (`authorized_user` with a refresh token). For an organization-owned Shared Drive, a service account can also be used. Grant the account read access to the Shopee MY source folder, source roster and Sheet template, and write access to the designated output folder. The dashboard uses the Production tenant and active Super Admin actor configured in Vercel. Store the matching import secret separately in the runner and Vercel. Keep credential files outside the repository.
 
 Schedule the previous complete month run on the 3rd at 09:00 Asia/Kuala_Lumpur, after the existing day-1 archive. Use `node tools/payment-gateway-monthly.mjs --publish`. The same report month has one publication lease. Each verified store's Google tab is read back, then the published Dashboard version is read back and compared. The job prints the workbook link and lists published, missing and review-required stores. Exit 2 means the run requires review even if individual stores succeeded.
 
