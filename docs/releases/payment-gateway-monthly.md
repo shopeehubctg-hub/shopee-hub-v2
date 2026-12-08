@@ -24,6 +24,12 @@ Fixed Staging candidate `6f1223d` runs layout fix `02dac08`. The shared dashboar
 
 The isolated database `ubjfuveoqbvouryldqfu` now holds labeled, synthetic November samples for 41 active Shopee MY stores in the main Staging tenant. Twelve samples have zero SPayLater orders. Store access and prior versions were preserved. Existing records were skipped by the versioned publication RPC, and all preview rows have null Google workbook IDs. Actual fixed-host browser checks covered Berlanco, MCS and Humeal, and the Berlanco Excel opened with the sample label and two native charts. This data-only change uses the existing schema and fixed Staging code `6f1223d`.
 
+### Store-scoped release access
+
+Fixed Staging `e2da662` runs the final access policy from `f153584`. An actual signed-in ordinary QA account with Orders disabled could open Payment Gateway, see its own six sample orders (two SPayLater), and download the matching workbook. The approach preserved the hidden Orders entry, and direct report and XLSX requests for an unassigned store returned access denied. Payment Gateway remained available after refresh. The dashboard displayed the same report tables, labels and charts with the tested layout.
+
+The 35 combined tests and the lint and TypeScript checks passed. Focused tests also passed for inactive membership, inactive tenants, store reassignment, missing or disabled explicit assignments, stale service versions, and Super Admin-only master workbook links. A Production preflight found one ordinary Dashboard-wide account without explicit store assignments. Its Payment Gateway entry is present, and per-store reports require a current explicit assignment. The 32-store November import and dashboard release were explicitly approved.
+
 ## Read-only benchmark
 
 ```powershell
