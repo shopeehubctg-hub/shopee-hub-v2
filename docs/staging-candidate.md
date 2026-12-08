@@ -1,6 +1,6 @@
 ## 8 December 2026 — Store-scoped Payment Gateway access
 
-Payment Gateway feature commit `610b970` opens the report to active Dashboard users and uses each account’s current store assignments for the page, JSON and Excel. Account roles, store assignments and existing Orders rules are evaluated as before. This candidate preserves the prior layout and fulfillment workflow and uses the existing isolated Staging schema. Actual restricted-user and fixed-host checks follow deployment.
+Payment Gateway feature commits `610b970` and `a17b565` open the report to active Dashboard users and use each account’s current store assignments for the page, JSON and Excel. An ordinary account with Dashboard-wide store scope requires an explicit shop assignment for these reports. Account roles, store assignments and existing Orders rules are evaluated as before. This candidate preserves the prior layout and fulfillment workflow and uses the existing isolated Staging schema. Actual restricted-user and fixed-host checks follow deployment.
 
 ## 8 December 2026 — Payment Gateway table layout
 
