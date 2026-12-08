@@ -153,8 +153,9 @@ export default function Home() {
     requestedSection === "live_sales_monitor",
   );
   const allowedSections = shellData?.access?.enabledModules ?? [];
-  const section = (requestedSection === "payment_gateway" ? allowedSections.includes("orders") : requestedSection === "live_sales_monitor" ? castEnvironment : requestedSection === "account" ? shellData?.access?.role === "superadmin" : requestedSection === "permissions" ? shellData?.access?.canManagePermissions : allowedSections.includes(requestedSection as PortalModuleId))
-    ? requestedSection : allowedSections[0] ?? (shellData?.access?.canManagePermissions ? "permissions" : "");
+  const canViewPaymentGateway = Boolean(shellData?.access);
+  const section = (requestedSection === "payment_gateway" ? canViewPaymentGateway : requestedSection === "live_sales_monitor" ? castEnvironment : requestedSection === "account" ? shellData?.access?.role === "superadmin" : requestedSection === "permissions" ? shellData?.access?.canManagePermissions : allowedSections.includes(requestedSection as PortalModuleId))
+    ? requestedSection : allowedSections[0] ?? (shellData?.access?.canManagePermissions ? "permissions" : canViewPaymentGateway ? "payment_gateway" : "");
   const [storeId, setStoreId] = useState("");
   const [storeSelectionMade,setStoreSelectionMade] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -427,7 +428,7 @@ export default function Home() {
   const nav = useMemo(() => {
     const allowed = new Set(data?.access?.enabledModules ?? []);
     const items: (readonly [string, string])[] = PORTAL_MODULES.filter(({ id }) => allowed.has(id)).map(({ id, label }) => [id, id === "packages" ? "Packages & Pricing" : label] as const);
-    if (allowed.has("orders")) items.push(["payment_gateway", "Payment Gateway"]);
+    if (data?.access) items.push(["payment_gateway", "Payment Gateway"]);
     if (canWatchCast) items.push(["live_sales_monitor", "Live Sales Monitor"] as const);
     if (data?.access?.role === "superadmin") items.push(["account", "Account"] as const);
     if (data?.access?.canManagePermissions) items.push(["permissions", "Permission Settings"] as const);

@@ -9,7 +9,6 @@ const mocks = new Map([
   ["server-only", ""],
   ["deployment-isolation", "export const deploymentTarget = () => globalThis.paymentTest.environment;"],
   ["chatgpt-auth", "export const getChatGPTUser = async () => globalThis.paymentTest.user;"],
-  ["permission-management", "export const effectivePermissionModules = () => globalThis.paymentTest.modules;"],
   ["store-access", "export const restStoreAccessIds = async () => globalThis.paymentTest.stores;"],
   ["supabase-rest", "export const supabaseRest = async (path, options) => globalThis.paymentTest.db(path, options);"],
 ]);
@@ -33,14 +32,13 @@ const data = { month, totalOrders: 3,
   installments: [{ label: "3x", orders: 1 }] };
 const reset = () => {
   const state = { user: { email: "member@example.invalid" }, tenant: "tenant-a", active: true, tenantActive: true,
-    role: "member", platform: "Shopee MY", environment: "production", stores: new Set([store]), modules: ["orders"],
+    role: "customer", platform: "Shopee MY", environment: "production", stores: new Set([store]),
     calls: [], row: { report: data, workbook_id: "example-workbook", workbook_sheet_gid: 35 } };
   state.db = (path, options) => {
     state.calls.push(path);
     if (path.startsWith("customer_users?")) return [{ id: "member-a", tenant_id: state.tenant, active: state.active, role: state.role }];
     if (path.startsWith("tenants?")) return [{ active: state.tenantActive }];
     if (path.startsWith("stores?")) return [{ id: store, name: "Allowed Store", platform: state.platform }];
-    if (path.startsWith("user_module_permissions?") || path.startsWith("tenant_module_permissions?")) return [];
     if (path.startsWith("store_payment_report_versions?")) {
       assert.ok(path.includes("tenant_id=eq.tenant-a&store_id=eq." + store));
       return state.row ? [state.row] : [];
@@ -63,7 +61,7 @@ test("view and XLSX both reject unauthenticated, cross-store and disabled access
     [() => {}, "shopee-another-store", 403],
     [state => { state.active = false; }, store, 403],
     [state => { state.tenantActive = false; }, store, 403],
-    [state => { state.modules = []; }, store, 403],
+    [state => { state.stores.clear(); }, store, 403],
     [state => { state.platform = "Shopee SG"; }, store, 403],
   ];
   for (const [configure, storeId, status] of cases) {
@@ -74,7 +72,7 @@ test("view and XLSX both reject unauthenticated, cross-store and disabled access
   }
 });
 
-test("store members get private data and only that store's readable Excel", async () => {
+test("store members without module grants get private data and only that store's readable Excel", async () => {
   reset();
   const response = await GET(request());
   assert.equal(response.status, 200);
@@ -110,6 +108,17 @@ test("confirmed zero is downloadable and awaiting Income Released is not", async
   state.row = { report: { month, totalOrders: 0, verifiedZero: true, methods: [], installments: [] } };
   assert.equal((await (await GET(request())).json()).report.totalOrders, 0);
   assert.equal((await GET(request(store, "xlsx"))).status, 200);
+});
+
+test("a store assignment removed during a signed-in session immediately blocks the table and Excel", async () => {
+  const state = reset();
+  state.role = "manager";
+  assert.equal((await GET(request())).status, 200);
+  state.stores.clear();
+  const before = state.calls.filter(path => path.includes("payment_report")).length;
+  assert.equal((await GET(request())).status, 403);
+  assert.equal((await GET(request(store, "xlsx"))).status, 403);
+  assert.equal(state.calls.filter(path => path.includes("payment_report")).length, before);
 });
 
 test("the master Google file link requires a Production Super Admin", async () => {

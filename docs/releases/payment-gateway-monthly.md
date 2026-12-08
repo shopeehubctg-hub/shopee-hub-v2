@@ -1,6 +1,6 @@
 # Shopee MY Payment Gateway
 
-The existing store selector sets the scope for Analytics → Payment Gateway. This view reuses the Orders module grant and checks current store membership again for every report and Excel request. Production Super Admins can open the master Google Sheet. The fixed Staging hostname shows labeled November samples for active, verified Shopee MY stores in each viewer’s existing scope. October remains available as an awaiting-report example for the original Super Admin preview stores.
+Analytics → Payment Gateway is available to active Dashboard users. Every report and Excel request checks the active tenant, verified Shopee MY market and the viewer’s current store assignment. The view has its own access rule. Existing Orders and other feature permissions are evaluated as before. Production Super Admins can open the master Google Sheet. The fixed Staging hostname shows labeled November samples for active, verified Shopee MY stores in each viewer’s existing scope. October remains available as an awaiting-report example for the original Super Admin preview stores.
 
 ## Fixed Staging evidence — 8 December 2026
 
