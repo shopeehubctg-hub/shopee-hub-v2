@@ -1,3 +1,7 @@
+## 8 December 2026 — Payment Gateway table layout
+
+Payment Gateway feature commit `02dac08` keeps the report table inside its own column and stacks the chart beneath it when the content area is narrow. The change follows combined candidate `e821554` and retains its existing functionality and database schema. Thirty-three combined automated checks passed. Actual fixed-host layout and download checks follow deployment.
+
 ## 8 December 2026 — Payment Gateway and existing fulfillment workflow
 
 The combined candidate adds Analytics → Payment Gateway from `codex/payment-gateway-monthly` (`bfe1219`) on top of fixed Staging `0f1f648`. The pending fulfillment-sheet and Overview completion flow remains in this candidate. Recheck both flows in fixed Staging. Local regression checks cover Payment Gateway, store scope, Late Shipment and package export.
