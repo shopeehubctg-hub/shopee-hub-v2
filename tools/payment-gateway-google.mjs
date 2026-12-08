@@ -189,25 +189,32 @@ export async function openMonthlyWorkbook(google, month) {
     await batch(google, id, [{ updateSheetProperties:{properties:{sheetId,title:"Summary",gridProperties:{hideGridlines:true}},fields:"title,gridProperties.hideGridlines"} }]);
   }
   const params = new URLSearchParams([["ranges","Summary!A1:J37"],["ranges",`${quote(exemplar)}!A1:C22`],
-    ["ranges",`${quote(zero)}!A1:C16`],["includeGridData","true"],["fields","properties(spreadsheetTheme),sheets(properties,charts,data(rowData(values(userEnteredFormat))) )".replaceAll(" ","")]]);
-  const template = await google(`${sheets}/${templateId}?${params}`);
+    ["ranges",`${quote(zero)}!A1:C16`],["includeGridData","true"],["fields","properties(spreadsheetTheme),sheets(properties,data(rowData(values(userEnteredFormat))))"]]);
+  const [template, chartMetadata] = await Promise.all([google(`${sheets}/${templateId}?${params}`), info(google, templateId)]);
+  const [summary, store, empty] = ["Summary", exemplar, zero].map(title => template.sheets.find(sheet => sheet.properties.title === title));
+  // Sheets omits charts anchored outside the requested cell ranges.
+  const charts = chartMetadata.sheets.find(sheet => sheet.properties.title === exemplar)?.charts ?? [];
+  const payment = charts.find(chart => chart.spec.title.startsWith("Payment Method"));
+  const instalment = charts.find(chart => chart.spec.title.startsWith("SPayLater"));
+  if (!summary || !store || !empty || !payment?.spec.pieChart || !instalment?.spec.pieChart)
+    throw new Error("The approved monthly template is missing a required tab or pie chart");
   await batch(google, id, [{updateSpreadsheetProperties:{properties:{spreadsheetTheme:template.properties.spreadsheetTheme},fields:"spreadsheetTheme"}}]);
-  return { id, month, summary:template.sheets.find(s=>s.properties.title==="Summary"), store:template.sheets.find(s=>s.properties.title===exemplar),
-    empty:template.sheets.find(s=>s.properties.title===zero) };
+  return { id, month, summary, store, empty, charts:{ payment, instalment } };
 }
 
 function chartRequests(chartTemplate, existing, sheetId, title, header, count, column) {
   const given = existing.find((chart) => chart.position?.overlayPosition?.anchorCell?.columnIndex === column);
-  if (!count && !given) return [];
+  const anchorCell = { sheetId, rowIndex: count ? 4 : 100, columnIndex:column };
+  const move = given ? {updateEmbeddedObjectPosition:{objectId:given.chartId,
+    newPosition:{overlayPosition:{anchorCell}},fields:"anchorCell"}} : null;
+  if (!count) return move ? [move] : [];
   const chart = structuredClone(chartTemplate);
-  const row = count ? 4 : 100;
   const range = (col) => ({sourceRange:{sources:[grid(sheetId,header-1,col,count+1,1)]}});
   chart.spec.title = title;
   chart.spec.pieChart.domain = range(0);
   chart.spec.pieChart.series = range(1);
-  chart.position.overlayPosition.anchorCell = { sheetId, rowIndex:row, columnIndex:column };
-  return given ? [{updateChartSpec:{chartId:given.chartId,spec:chart.spec}},
-    {updateEmbeddedObjectPosition:{objectId:given.chartId,newPosition:chart.position,fields:"overlayPosition"}}]
+  chart.position.overlayPosition.anchorCell = anchorCell;
+  return given ? [{updateChartSpec:{chartId:given.chartId,spec:chart.spec}},move]
     : [{addChart:{chart:{spec:chart.spec,position:chart.position}}}];
 }
 
@@ -247,10 +254,9 @@ export async function writeStoreSheet(google, book, store, report) {
   report.installments.forEach(({label,orders},i)=>set(planHeader+i+1,17,[label,orders,reportShare(orders,report.spayLaterOrders)]));
   if (report.spayLaterOrders) set(planHeader+report.installments.length+1,22,["Grand Total",report.spayLaterOrders,1]);
   else set(planHeader+1,15,["No SPayLater orders this period"],book.empty);
-  const charts = book.store.charts;
   await batch(google,book.id,[...create,update(sheetId,rows,3),
-    ...chartRequests(charts.find(c=>c.spec.title.startsWith("Payment Method")),tab.charts??[],sheetId,"Payment Method - "+titleMonth,5,report.methods.length,4),
-    ...chartRequests(charts.find(c=>c.spec.title.startsWith("SPayLater")),tab.charts??[],sheetId,"SPayLater Instalment Plan - "+titleMonth,planHeader,report.installments.length,12),
+    ...chartRequests(book.charts.payment,tab.charts??[],sheetId,"Payment Method - "+titleMonth,5,report.methods.length,4),
+    ...chartRequests(book.charts.instalment,tab.charts??[],sheetId,"SPayLater Instalment Plan - "+titleMonth,planHeader,report.installments.length,12),
   ]);
   return { title, sheetId };
 }
