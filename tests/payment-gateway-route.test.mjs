@@ -117,5 +117,10 @@ test("the master Google file link requires a Production Super Admin", async () =
   state.role = "superadmin";
   assert.match((await (await GET(request())).json()).workbookUrl, /example-workbook\/edit#gid=35$/);
   state.environment = "staging";
-  assert.equal((await (await GET(request())).json()).workbookUrl, undefined);
+  const staging = await (await GET(request())).json();
+  assert.equal(staging.workbookUrl, undefined);
+  assert.equal(staging.sample, true);
+  const download = await GET(request(store, "xlsx"));
+  const workbook = xlsx.read(Buffer.from(await download.arrayBuffer()), { type: "buffer" });
+  assert.match(workbook.Sheets["Payment Gateway"].A2.v, /Staging sample data/);
 });

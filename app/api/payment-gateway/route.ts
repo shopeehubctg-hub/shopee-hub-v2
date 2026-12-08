@@ -25,7 +25,8 @@ export async function GET(request: Request) {
       throw error;
     });
     const report = row ? normalizePaymentReport(row.report) : example?.report ?? null;
-    const sample = !row && Boolean(example?.report);
+    const environment = deploymentTarget();
+    const sample = environment === "staging" && Boolean(report);
     const storeName = store.display_name || store.name;
     if (query.get("format") === "xlsx") {
       if (!report) return paymentResponse({ error: "This month’s report is awaiting Income Released data." }, 404);
@@ -37,7 +38,7 @@ export async function GET(request: Request) {
         "Cache-Control": "private, no-store",
       } });
     }
-    const workbookUrl = deploymentTarget() === "production" && member.role === "superadmin"
+    const workbookUrl = environment === "production" && member.role === "superadmin"
       && row?.workbook_id && /^[\w-]+$/.test(row.workbook_id)
       ? `https://docs.google.com/spreadsheets/d/${row.workbook_id}/edit${row.workbook_sheet_gid === null ? "" : `#gid=${row.workbook_sheet_gid}`}` : undefined;
     return paymentResponse({ month, report, sample, workbookUrl, months: [...new Set([...(example?.months ?? []), ...months])] });
