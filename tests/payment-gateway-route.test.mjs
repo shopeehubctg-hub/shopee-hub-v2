@@ -33,16 +33,16 @@ const data = { month, totalOrders: 3,
 const reset = () => {
   const state = { user: { email: "member@example.invalid" }, tenant: "tenant-a", active: true, tenantActive: true,
     role: "customer", storeMode: "selected", platform: "Shopee MY", environment: "production",
-    stores: new Set([store]), assigned: null,
+    stores: new Set([store]), assigned: null, serviceVersion: "3",
     calls: [], row: { report: data, workbook_id: "example-workbook", workbook_sheet_gid: 35 } };
   state.db = (path, options) => {
     state.calls.push(path);
     if (path.startsWith("customer_users?")) return [{ id: 7, tenant_id: state.tenant, active: state.active, role: state.role, store_access_mode: state.storeMode }];
     if (path.startsWith("tenants?")) return [{ active: state.tenantActive }];
-    if (path.startsWith("stores?")) return [{ id: store, name: "Allowed Store", platform: state.platform }];
+    if (path.startsWith("stores?")) return [{ id: store, name: "Allowed Store", platform: state.platform, service_status_version: state.serviceVersion }];
     if (path.startsWith("user_store_access?")) {
-      assert.ok(path.includes("user_id=eq.7&store_id=eq." + store));
-      return state.assigned ? [{ store_id: state.assigned }] : [];
+      assert.ok(path.includes("user_id=eq.7&store_id=eq." + store + "&enabled=eq.true&service_access_version=eq." + state.serviceVersion));
+      return state.assigned?.enabled && state.assigned.version === state.serviceVersion ? [{ store_id: store }] : [];
     }
     if (path.startsWith("store_payment_report_versions?")) {
       assert.ok(path.includes("tenant_id=eq.tenant-a&store_id=eq." + store));
@@ -126,13 +126,17 @@ test("a store assignment removed during a signed-in session immediately blocks t
   assert.equal(state.calls.filter(path => path.includes("payment_report")).length, before);
 });
 
-test("ordinary all-store accounts need an explicit assignment for each payment report", async () => {
+test("ordinary all-store accounts need a current enabled assignment for each payment report", async () => {
   const state = reset();
   state.storeMode = "all";
   assert.equal((await GET(request())).status, 403);
   assert.equal((await GET(request(store, "xlsx"))).status, 403);
+  state.assigned = { enabled: false, version: "3" };
+  assert.equal((await GET(request())).status, 403);
+  state.assigned = { enabled: true, version: "2" };
+  assert.equal((await GET(request(store, "xlsx"))).status, 403);
   assert.ok(state.calls.every(path => !path.includes("payment_report")));
-  state.assigned = store;
+  state.assigned = { enabled: true, version: "3" };
   assert.equal((await GET(request())).status, 200);
   assert.equal((await GET(request(store, "xlsx"))).status, 200);
 });
