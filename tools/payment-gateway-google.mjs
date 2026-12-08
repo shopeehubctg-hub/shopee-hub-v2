@@ -225,11 +225,12 @@ export async function readStoreSheet(google, book, tab) {
   const counts=(data)=>data.map(([label,orders])=>({label,orders}));
   const report=normalizePaymentReport({ month:book.month,totalOrders:rows[2][1],verifiedZero:rows[2][1]===0,
     methods:counts(methods),installments:counts(installments) });
-  const sharesMatch=(data,total)=>data.every(([,orders,share])=>typeof share==="number" && Math.abs(share-reportShare(orders,total))<1e-10);
+  const shareMatches=(actual,expected)=>typeof actual==="number" && Math.abs(actual-expected)<1e-10;
+  const sharesMatch=(data,total)=>data.every(([,orders,share])=>shareMatches(share,reportShare(orders,total)));
   const planMatches=report.spayLaterOrders
-    ? planTotal>split && rows[planTotal][1]===report.spayLaterOrders && rows[planTotal][2]===1
+    ? planTotal>split && rows[planTotal][1]===report.spayLaterOrders && shareMatches(rows[planTotal][2],1)
     : planTotal<0 && rows[split+1]?.[0]==="No SPayLater orders this period";
-  if (!planMatches || (report.totalOrders>0 && rows[methodTotal][2]!==1)
+  if (!planMatches || (report.totalOrders>0 && !shareMatches(rows[methodTotal][2],1))
       || !sharesMatch(methods,report.totalOrders) || !sharesMatch(installments,report.spayLaterOrders))
     throw new Error("Google Sheet percentages or SPayLater totals could not be verified");
   return report;

@@ -2,15 +2,15 @@
 
 The existing store selector sets the scope for Analytics → Payment Gateway. This view reuses the Orders module grant and checks current store membership again for every report and Excel request. Production Super Admins can open the master Google Sheet. The fixed Staging hostname shows labeled examples for AgePros and Humeal to Super Admins, including October awaiting a report.
 
-## Staging queue status — 8 December 2026
+## Fixed Staging evidence — 8 December 2026
 
-The implementation is on `codex/payment-gateway-monthly` at code commit `ac7fe88`, based on `origin/main` at `c4e489b`. The earlier Packages header and Overview Package Updates list have release evidence in PRs [#80](https://github.com/shopeehubctg-hub/shopee-hub-v2/pull/80) and [#81](https://github.com/shopeehubctg-hub/shopee-hub-v2/pull/81).
+Fixed Staging runs combined candidate `e821554`, with Payment Gateway runtime `bfe1219` based on `origin/main` at `c4e489b`. The candidate retains the existing fulfillment completion flow. Vercel reported a successful build, and the fixed-host readiness endpoint returned `staging`, `ubjfuveoqbvouryldqfu` and a reachable database.
 
-Fixed Staging at `0f1f648` also contains the later fulfillment completion flow from `d5fb3e1` and its follow-up `bdc2c28`. It changes when a package update clears from the Overview list. The released checks above cover earlier revisions. The later fulfillment behavior is still absent from main, and no final acceptance for it was located. Payment Gateway waits for that shared-workflow review and requires a fresh main and Staging check before integration.
+Thirty-three combined local tests and the Next.js build passed. The reviewed SQL migration was applied to the isolated Staging project under receipt `20261208083737`. Both tables have RLS, no direct client-read grants and service-role reads. Isolated SQL verified lease ownership, duplicate replay, stale-version rejection and scoped read-back. The rollback test left zero rows before separate labeled fixtures were added.
 
-The 10 focused tests and the production-mode Next.js build passed locally. Local PostgreSQL verified tenant isolation, lease ownership, an identical replay, a newer report version and rejection of stale writes. The November source snapshot matched 32 distinct active MY stores in the Staging registry. A read-only check confirmed the two Payment Gateway tables are still absent from the isolated Staging database.
+The actual fixed-host Super Admin session showed AgePros with 48 orders and 16 SPayLater, Humeal with 24 orders and zero SPayLater, and an October awaiting-report state. The actual Excel downloads contained the matching store totals, the test label and two or one native doughnut charts. At 390 px, each chart rendered below its table and the page fit the viewport. The combined fulfillment test downloaded the synthetic Mizino package workbook and cleared only that package's Overview item; the neighboring synthetic item remained visible.
 
-Fixed Staging UI/UX and functional QC remain pending. Production PR, deployment and schedule activation follow the repository approval sequence.
+Restricted-user browser QC awaits sign-in to the isolated tester. The signed Staging-import credentials and the live signed request are also pending. Production approval, PR, deployment and scheduling follow the repository release sequence.
 
 ## Read-only benchmark
 
@@ -18,7 +18,7 @@ Fixed Staging UI/UX and functional QC remain pending. Production PR, deployment 
 node tools/payment-gateway-monthly.mjs --month 2026-11 --raw-dir <november-xlsx-folder>
 ```
 
-The November reference is 32 stores, 5,489 released orders and 2,221 SPayLater orders. The job uses the Malaysia payout date, unique order IDs and the seller username from Summary. A verified header-only workbook can establish zero. A missing, ambiguous, malformed or out-of-period report stays pending.
+The November reference is 32 stores, 5,489 released orders and 2,221 SPayLater orders. A read-only comparison matched the source counts to each of the 32 current Google tabs, the Google Summary and 32 distinct active Malaysia store IDs. A local PostgreSQL rehearsal of the initial November publication verified the same totals, no extra versions on a replay and atomic rollback on a deliberately incorrect total. The job uses the Malaysia payout date, unique order IDs and the seller username from Summary. A verified header-only workbook can establish zero. A missing, ambiguous, malformed or out-of-period report stays pending.
 
 ## Fixed Staging acceptance
 
