@@ -9,7 +9,7 @@ import { accountSelectorCandidates } from "./account-selector";
 import { canonicalStoreId } from "./live-calendar-model";
 import auditedRoster from "./account-roster-data.json";
 
-type Store = { id: string; name: string; display_name: string | null; platform: string; service_status: string };
+type Store = { id: string; name: string; display_name: string | null; platform: string; service_status_version: string };
 type PaymentMember = Pick<PermissionMember, "id" | "tenant_id" | "role" | "active" | "store_access_mode">;
 export type Version = {
   report_month: string; version: number; source_hash: string; source_updated_at: string;
@@ -67,7 +67,7 @@ export async function authorizePaymentStore(storeId: string) {
   const tenant = encodeURIComponent(member.tenant_id);
   const [tenants, stores, storeIds] = await Promise.all([
     supabaseRest<Array<{ active: boolean }>>(`tenants?select=active&id=eq.${tenant}&limit=1`),
-    supabaseRest<Store[]>(`stores?select=id,name,display_name,platform,service_status&tenant_id=eq.${tenant}&id=eq.${encodeURIComponent(storeId)}&limit=1`),
+    supabaseRest<Store[]>(`stores?select=id,name,display_name,platform,service_status_version::text&tenant_id=eq.${tenant}&id=eq.${encodeURIComponent(storeId)}&limit=1`),
     restStoreAccessIds(member),
   ]);
   const store = stores[0];
@@ -76,7 +76,7 @@ export async function authorizePaymentStore(storeId: string) {
   }
   if (member.role !== "superadmin" && member.store_access_mode === "all") {
     const [assignment] = await supabaseRest<Array<{ store_id: string }>>(
-      `user_store_access?select=store_id&user_id=eq.${member.id}&store_id=eq.${encodeURIComponent(storeId)}&limit=1`,
+      `user_store_access?select=store_id&user_id=eq.${member.id}&store_id=eq.${encodeURIComponent(storeId)}&enabled=eq.true&service_access_version=eq.${encodeURIComponent(store.service_status_version)}&limit=1`,
     );
     if (assignment?.store_id !== storeId) return { error: paymentResponse({ error: "Store access denied." }, 403) };
   }
