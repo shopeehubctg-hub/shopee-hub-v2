@@ -1,3 +1,7 @@
+## 8 December 2026 — Signed monthly Payment Gateway import
+
+This candidate adds `codex/payment-gateway-monthly-automation` at `22b122d` to fixed Staging `e2da662`. The scheduled Payment Gateway POST can reach its own HMAC verification without a browser session. The same browser session checks apply to report views and other APIs. The release includes delegated Google OAuth support for the monthly runner and excludes verified Singapore roster entries from Shopee MY coverage. The existing isolated database and other Staging features apply to this candidate. Fixed-host signed import, store report read-back, and Production approval are separate release gates.
+
 ## 8 December 2026 — Store-scoped Payment Gateway access
 
 Payment Gateway feature commits through `f153584` open the report to active Dashboard users and use each account’s current store assignments for the page, JSON and Excel. An ordinary account with Dashboard-wide store scope requires an enabled shop assignment at the store’s current service-access version. Account roles, store assignments and existing Orders rules are evaluated as before. This candidate preserves the prior layout and fulfillment workflow and uses the existing isolated Staging schema. Actual restricted-user and fixed-host checks follow deployment.
