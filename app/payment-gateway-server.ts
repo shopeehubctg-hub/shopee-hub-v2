@@ -10,7 +10,7 @@ import { canonicalStoreId } from "./live-calendar-model";
 import auditedRoster from "./account-roster-data.json";
 
 type Store = { id: string; name: string; display_name: string | null; platform: string; service_status: string };
-type PaymentMember = Pick<PermissionMember, "id" | "tenant_id" | "role" | "active">;
+type PaymentMember = Pick<PermissionMember, "id" | "tenant_id" | "role" | "active" | "store_access_mode">;
 export type Version = {
   report_month: string; version: number; source_hash: string; source_updated_at: string;
   report: unknown; workbook_id: string | null; workbook_sheet_gid: number | null; published_at: string;
@@ -61,7 +61,7 @@ export async function authorizePaymentStore(storeId: string) {
   const actor = await getChatGPTUser();
   if (!actor) return { error: paymentResponse({ error: "Authentication required." }, 401) };
   const [member] = await supabaseRest<PaymentMember[]>(
-    `customer_users?select=id,tenant_id,role,active&email=eq.${encodeURIComponent(actor.email.toLowerCase())}&limit=1`,
+    `customer_users?select=id,tenant_id,role,active,store_access_mode&email=eq.${encodeURIComponent(actor.email.toLowerCase())}&limit=1`,
   );
   if (!member?.active) return { error: paymentResponse({ error: "Store access denied." }, 403) };
   const tenant = encodeURIComponent(member.tenant_id);
@@ -73,6 +73,12 @@ export async function authorizePaymentStore(storeId: string) {
   const store = stores[0];
   if (!tenants[0]?.active || !store || paymentStoreMarket(member.tenant_id, store) !== "MY" || !storeIds.has(storeId)) {
     return { error: paymentResponse({ error: "Store access denied." }, 403) };
+  }
+  if (member.role !== "superadmin" && member.store_access_mode === "all") {
+    const [assignment] = await supabaseRest<Array<{ store_id: string }>>(
+      `user_store_access?select=store_id&user_id=eq.${member.id}&store_id=eq.${encodeURIComponent(storeId)}&limit=1`,
+    );
+    if (assignment?.store_id !== storeId) return { error: paymentResponse({ error: "Store access denied." }, 403) };
   }
   return { store, member };
 }
