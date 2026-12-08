@@ -2,6 +2,7 @@ import { createSign } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { setTimeout as pause } from "node:timers/promises";
 import { normalizePaymentReport, PAYMENT_METHOD_ORDER, reportPeriod, reportShare } from "../app/payment-gateway-model.mjs";
+import auditedRoster from "../app/account-roster-data.json" with { type: "json" };
 
 export const sourceFolder = "1wJ_rMC0ujB5EQ_3GwsrDx4CT2-dk2Mc_";
 export const reportFolder = "1-BHUtQj03LbtyAW0rZVMl_XAa41oyDtU";
@@ -16,29 +17,52 @@ const exemplar = "MCS Skincare by CTG4u";
 const zero = "Funffy by CTG4u";
 const asJson = (body, method = "POST") => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-export async function googleClient(credentialFile) {
-  if (!credentialFile) throw new Error("Configure the approved Google service account credential path");
-  const credentials = JSON.parse(await readFile(credentialFile, "utf8"));
+const tokenEndpoint = "https://oauth2.googleapis.com/token";
+
+function credentialGrant(credentials) {
+  if (credentials.type === "authorized_user") {
+    const { client_id, client_secret, refresh_token } = credentials;
+    if (!client_id || !client_secret || !refresh_token) throw new Error("Invalid Google user OAuth credential");
+    return new URLSearchParams({ grant_type: "refresh_token", client_id, client_secret, refresh_token });
+  }
   if (credentials.type !== "service_account" || !credentials.client_email || !credentials.private_key)
     throw new Error("Invalid Google service account credential");
   const base64 = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
-  const endpoint = "https://oauth2.googleapis.com/token";
   const assertion = base64({ alg: "RS256", typ: "JWT" }) + "." + base64({
     iss: credentials.client_email, scope: "https://www.googleapis.com/auth/drive",
-    aud: endpoint, iat: now, exp: now + 3600,
+    aud: tokenEndpoint, iat: now, exp: now + 3600,
   });
   const sign = createSign("RSA-SHA256"); sign.update(assertion); sign.end();
-  const token = await fetch(endpoint, { method: "POST",
-    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      assertion: assertion + "." + sign.sign(credentials.private_key, "base64url") }), signal: AbortSignal.timeout(30_000) });
-  if (!token.ok) throw new Error(`Google credential exchange failed (HTTP ${token.status})`);
-  const { access_token: accessToken } = await token.json();
-  if (!accessToken) throw new Error("Google credential exchange returned no token");
+  return new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+    assertion: assertion + "." + sign.sign(credentials.private_key, "base64url") });
+}
+
+export async function googleClient(credentialFile) {
+  if (!credentialFile) throw new Error("Configure the approved Google credential path");
+  const credentials = JSON.parse(await readFile(credentialFile, "utf8"));
+  let accessToken, expiresAt = 0, pendingExchange;
+  async function exchange() {
+    const token = await fetch(tokenEndpoint, { method: "POST", body: credentialGrant(credentials),
+      signal: AbortSignal.timeout(30_000), redirect: "error" });
+    if (!token.ok) throw new Error(`Google credential exchange failed (HTTP ${token.status})`);
+    const { access_token, expires_in } = await token.json();
+    if (typeof access_token !== "string" || !access_token || !Number.isFinite(expires_in) || expires_in <= 0)
+      throw new Error("Google credential exchange returned an invalid token");
+    accessToken = access_token;
+    expiresAt = Date.now() + expires_in * 1000;
+    return accessToken;
+  }
+  function tokenForRequest() {
+    if (Date.now() + 30_000 < expiresAt) return accessToken;
+    pendingExchange ??= exchange().finally(() => { pendingExchange = undefined; });
+    return pendingExchange;
+  }
+  await tokenForRequest();
   return async (url, options = {}) => {
     for (let attempt = 0; ; attempt++) {
       const response = await fetch(url, {
-        ...options, headers: { Authorization: "Bearer " + accessToken, ...options.headers },
+        ...options, headers: { Authorization: "Bearer " + await tokenForRequest(), ...options.headers },
         signal: AbortSignal.timeout(40_000), redirect: "error",
       });
       if (response.status === 429 && attempt < 4) {
@@ -98,8 +122,26 @@ export const downloadIncomeFile = (google, id) => google(`${drive}/files/${id}?a
 export async function expectedUsernames(google) {
   const ranges = new URLSearchParams([["ranges","Internal!A2:C1000"],["ranges","'Shopee Hub'!A2:C1000"]]);
   const { valueRanges } = await google(`${sheets}/${rosterId}/values:batchGet?${ranges}`);
-  return [...new Set(valueRanges.flatMap(({ values = [] }) => values
-    .filter((row) => row[2] === "All Statement" && typeof row[1] === "string").map((row) => row[1].trim().toLowerCase())))];
+  const markets = new Map();
+  for (const row of auditedRoster.rows) {
+    for (const candidate of row.candidates) {
+      const username = candidate.username.toLowerCase();
+      const known = markets.get(username) ?? new Set();
+      known.add(row.market);
+      markets.set(username, known);
+    }
+  }
+  const expected = new Set();
+  for (const { values = [] } of valueRanges) {
+    for (const [name, seller, archive] of values) {
+      if (archive !== "All Statement" || typeof seller !== "string" || !seller.trim()) continue;
+      const username = seller.trim().toLowerCase();
+      const known = markets.get(username);
+      const otherMarket = known ? !known.has("MY") : /\b(?:SG|Singapore)\s*$/i.test(name ?? "");
+      if (!otherMarket) expected.add(username);
+    }
+  }
+  return [...expected];
 }
 
 const batch = (google, id, requests) => google(`${sheets}/${id}:batchUpdate`, asJson({ requests }));
@@ -147,25 +189,32 @@ export async function openMonthlyWorkbook(google, month) {
     await batch(google, id, [{ updateSheetProperties:{properties:{sheetId,title:"Summary",gridProperties:{hideGridlines:true}},fields:"title,gridProperties.hideGridlines"} }]);
   }
   const params = new URLSearchParams([["ranges","Summary!A1:J37"],["ranges",`${quote(exemplar)}!A1:C22`],
-    ["ranges",`${quote(zero)}!A1:C16`],["includeGridData","true"],["fields","properties(spreadsheetTheme),sheets(properties,charts,data(rowData(values(userEnteredFormat))) )".replaceAll(" ","")]]);
-  const template = await google(`${sheets}/${templateId}?${params}`);
+    ["ranges",`${quote(zero)}!A1:C16`],["includeGridData","true"],["fields","properties(spreadsheetTheme),sheets(properties,data(rowData(values(userEnteredFormat))))"]]);
+  const [template, chartMetadata] = await Promise.all([google(`${sheets}/${templateId}?${params}`), info(google, templateId)]);
+  const [summary, store, empty] = ["Summary", exemplar, zero].map(title => template.sheets.find(sheet => sheet.properties.title === title));
+  // Sheets omits charts anchored outside the requested cell ranges.
+  const charts = chartMetadata.sheets.find(sheet => sheet.properties.title === exemplar)?.charts ?? [];
+  const payment = charts.find(chart => chart.spec.title.startsWith("Payment Method"));
+  const instalment = charts.find(chart => chart.spec.title.startsWith("SPayLater"));
+  if (!summary || !store || !empty || !payment?.spec.pieChart || !instalment?.spec.pieChart)
+    throw new Error("The approved monthly template is missing a required tab or pie chart");
   await batch(google, id, [{updateSpreadsheetProperties:{properties:{spreadsheetTheme:template.properties.spreadsheetTheme},fields:"spreadsheetTheme"}}]);
-  return { id, month, summary:template.sheets.find(s=>s.properties.title==="Summary"), store:template.sheets.find(s=>s.properties.title===exemplar),
-    empty:template.sheets.find(s=>s.properties.title===zero) };
+  return { id, month, summary, store, empty, charts:{ payment, instalment } };
 }
 
 function chartRequests(chartTemplate, existing, sheetId, title, header, count, column) {
   const given = existing.find((chart) => chart.position?.overlayPosition?.anchorCell?.columnIndex === column);
-  if (!count && !given) return [];
+  const anchorCell = { sheetId, rowIndex: count ? 4 : 100, columnIndex:column };
+  const move = given ? {updateEmbeddedObjectPosition:{objectId:given.chartId,
+    newPosition:{overlayPosition:{anchorCell}},fields:"anchorCell"}} : null;
+  if (!count) return move ? [move] : [];
   const chart = structuredClone(chartTemplate);
-  const row = count ? 4 : 100;
   const range = (col) => ({sourceRange:{sources:[grid(sheetId,header-1,col,count+1,1)]}});
   chart.spec.title = title;
   chart.spec.pieChart.domain = range(0);
   chart.spec.pieChart.series = range(1);
-  chart.position.overlayPosition.anchorCell = { sheetId, rowIndex:row, columnIndex:column };
-  return given ? [{updateChartSpec:{chartId:given.chartId,spec:chart.spec}},
-    {updateEmbeddedObjectPosition:{objectId:given.chartId,newPosition:chart.position,fields:"overlayPosition"}}]
+  chart.position.overlayPosition.anchorCell = anchorCell;
+  return given ? [{updateChartSpec:{chartId:given.chartId,spec:chart.spec}},move]
     : [{addChart:{chart:{spec:chart.spec,position:chart.position}}}];
 }
 
@@ -205,10 +254,9 @@ export async function writeStoreSheet(google, book, store, report) {
   report.installments.forEach(({label,orders},i)=>set(planHeader+i+1,17,[label,orders,reportShare(orders,report.spayLaterOrders)]));
   if (report.spayLaterOrders) set(planHeader+report.installments.length+1,22,["Grand Total",report.spayLaterOrders,1]);
   else set(planHeader+1,15,["No SPayLater orders this period"],book.empty);
-  const charts = book.store.charts;
   await batch(google,book.id,[...create,update(sheetId,rows,3),
-    ...chartRequests(charts.find(c=>c.spec.title.startsWith("Payment Method")),tab.charts??[],sheetId,"Payment Method - "+titleMonth,5,report.methods.length,4),
-    ...chartRequests(charts.find(c=>c.spec.title.startsWith("SPayLater")),tab.charts??[],sheetId,"SPayLater Instalment Plan - "+titleMonth,planHeader,report.installments.length,12),
+    ...chartRequests(book.charts.payment,tab.charts??[],sheetId,"Payment Method - "+titleMonth,5,report.methods.length,4),
+    ...chartRequests(book.charts.instalment,tab.charts??[],sheetId,"SPayLater Instalment Plan - "+titleMonth,planHeader,report.installments.length,12),
   ]);
   return { title, sheetId };
 }

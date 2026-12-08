@@ -61,6 +61,12 @@ export async function proxy(request: NextRequest) {
   if (PUBLIC_PAGES.has(pathname) || PUBLIC_AUTH_APIS.has(pathname)) {
     return NextResponse.next();
   }
+  // The payment import handler verifies its own environment-bound, time-limited HMAC.
+  if (pathname === "/api/admin/payment-gateway" && request.method === "POST"
+      && /^\d{13}$/.test(request.headers.get("x-payment-time") ?? "")
+      && /^[a-f0-9]{64}$/.test(request.headers.get("x-payment-signature") ?? "")) {
+    return NextResponse.next();
+  }
   if (await hasValidSession(request)) return NextResponse.next();
 
   if (pathname.startsWith("/api/")) {
