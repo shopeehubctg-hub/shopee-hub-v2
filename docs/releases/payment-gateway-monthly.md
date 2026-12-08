@@ -42,6 +42,12 @@ Record actual fixed-Staging UI/UX and final functional QC results before request
 
 ## Monthly run after Production approval
 
+### Signed import rehearsal — 8 December 2026
+
+Fixed Staging candidate `79baa33` passed the signed November replay for two synthetic reports. AgePros read back 48 orders and 16 SPayLater. Humeal read back 24 orders and zero SPayLater. The report versions stayed at 1. The same Preview rejected an invalid signature, a second lease owner, a wrong store, a stale report version, and a workbook ID in a Staging request. The reviewed isolated database also passed a first-publication and rollback rehearsal without persisting the fixture. The ordinary Staging account downloaded and opened its shop's Excel with 6 orders, 2 SPayLater and 2 charts. The second assigned shop showed the November awaiting-report state. Twenty-two local tests passed.
+
+The actual November Finance archive, published Google Sheet and Production read-back agree for the 32 published stores. BioTech by Swissmed and CTG4u Malaysia had no November Income Released file in the reviewed archive. The existing monthly workbook was checked without creating a duplicate. The recurring runner still requires the Shopee Hub Google consent, a signed Production deployment through the normal approval gates and a live workbook generation check.
+
 Set `PAYMENT_GOOGLE_CREDENTIALS` to the runner's protected Google credential file. For a My Drive destination, use offline OAuth for the approved dedicated Google account (`authorized_user` with a refresh token). For an organization-owned Shared Drive, a service account can also be used. Grant the account read access to the Shopee MY source folder, source roster and Sheet template, and write access to the designated output folder. The dashboard uses the Production tenant and active Super Admin actor configured in Vercel. Store the matching import secret separately in the runner and Vercel. Keep credential files outside the repository.
 
 Schedule the previous complete month run on the 3rd at 09:00 Asia/Kuala_Lumpur, after the existing day-1 archive. Use `node tools/payment-gateway-monthly.mjs --publish`. The same report month has one publication lease. Each verified store's Google tab is read back, then the published Dashboard version is read back and compared. The job prints the workbook link and lists published, missing and review-required stores. Exit 2 means the run requires review even if individual stores succeeded.
