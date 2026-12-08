@@ -3,6 +3,7 @@ import test from "node:test";
 import xlsx from "xlsx";
 import { normalizePaymentReport, previousMalaysiaMonth, reportPeriod } from "../app/payment-gateway-model.mjs";
 import { signPaymentJob, validPaymentJob } from "../app/payment-gateway-signature.mjs";
+import { readStoreSheet } from "../tools/payment-gateway-google.mjs";
 import { readIncomeReleased, selectUniqueReports } from "../tools/payment-gateway-source.mjs";
 
 const month = "2026-11";
@@ -55,6 +56,20 @@ test("deduplicates identical source bytes and quarantines conflicting versions",
   const mismatch = selectUniqueReports([row, { ...row, fingerprint: "another" }]);
   assert.equal(mismatch.reports.length, 0);
   assert.equal(mismatch.errors[0].username, "test.my");
+});
+
+test("Google Sheet checks accept floating-point sums but reject incorrect percentages", async () => {
+  const values = [
+    ["QA Store"], ["Payment Gateway Breakdown - November 2026 (2026-11-01 to 2026-11-30)"],
+    ["Total Orders:",3], [], ["Payment Method","Orders","% of Total"],
+    ["Online Banking",1,1/3], ["SPayLater",2,2/3], ["Grand Total",3,0.9999999999999999],
+    [], [], ["SPayLater Instalment Plan","Orders","% of SPayLater"],
+    ["1x",1,0.5], ["3x",1,0.5], ["Grand Total",2,1.0000000000000002],
+  ];
+  const read = () => readStoreSheet(async () => ({ values }), { id:"test",month }, { title:"QA Store" });
+  assert.equal((await read()).spayLaterOrders,2);
+  values[13][2] = 0.98;
+  await assert.rejects(read(),/percentages/);
 });
 
 test("signatures bind body and environment and only accept a recent request", () => {

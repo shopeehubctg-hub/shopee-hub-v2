@@ -1,3 +1,7 @@
+## 8 December 2026 — Verified Google Sheets writer for monthly reports
+
+This candidate adds the tested Google template chart fixes from `codex/payment-gateway-monthly-automation` at `ec4dfa6` to fixed Staging `79baa33`. The delegated Google runner separately read all 32 November source files and created and replayed a labelled QA workbook with two synthetic stores and three charts. No Google workbook or credential is configured in Staging. The portal's signed synthetic import remains on the isolated Staging database. The recurring Production schedule awaits long-term Google authorization and Production approval.
+
 ## 8 December 2026 — Signed monthly Payment Gateway import
 
 This candidate adds `codex/payment-gateway-monthly-automation` at `22b122d` to fixed Staging `e2da662`. The scheduled Payment Gateway POST can reach its own HMAC verification without a browser session. The same browser session checks apply to report views and other APIs. The release includes delegated Google OAuth support for the monthly runner and excludes verified Singapore roster entries from Shopee MY coverage. The existing isolated database and other Staging features apply to this candidate. Fixed-host signed import, store report read-back, and Production approval are separate release gates.
