@@ -25,10 +25,14 @@ test('Edit keeps started origins read-only, offers End Date, and leaves future/d
  try{
   await act(async()=>root.render(React.createElement(PackageControl,{storeId:'store',storeName:'Store',storePlatform:'Shopee MY'})));
   await open('Started');assert.equal(starts().length,2);assert.ok(starts().every(x=>x.disabled));
+  const originalInputs=()=>[...doc.querySelectorAll('.scenario-editor input[type="number"]')].filter(input=>input.closest('label')?.textContent.startsWith('Original Price'));
+  assert.equal(originalInputs().length,2);
+  assert.ok(originalInputs().every(input=>input.readOnly&&input.value==='120'));
+  assert.ok([...doc.querySelectorAll('.scenario-editor input[type="number"]')].filter(input=>input.closest('label')?.textContent.startsWith('Disc Price')).every(input=>!input.readOnly&&!input.disabled));
   const normal=doc.querySelector('.scenario-editor.nonCampaign');await click('Set End Date',normal);
   assert.equal(normal.querySelector('input[type="date"]').disabled,true);assert.equal([...normal.querySelectorAll('input[type="date"]')][1].disabled,false);assert.equal([...normal.querySelectorAll('input[type="date"]')][0].value,'2026-10-01');
   await click('Cancel');await open('Future');assert.equal(starts().length,2);assert.ok(starts().every(x=>!x.disabled));await click('Cancel');
-  await open('Draft');assert.ok(starts().every(x=>!x.disabled));await click('Cancel');
+  await open('Draft');assert.ok(starts().every(x=>!x.disabled));assert.ok(originalInputs().every(input=>!input.readOnly));await click('Cancel');
   // All Stores uses each row's owning store, even though all price cards are MY.
   await act(async()=>root.render(React.createElement(PackageControl,{storeId:'all',storeName:'All Stores'})));
   await click('List View');
