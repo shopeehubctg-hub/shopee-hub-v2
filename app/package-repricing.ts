@@ -1,5 +1,5 @@
 import {readNormalMonthlyRule,pricingMode,snapshotPeriod,PRICE_SOURCE_PERIODS,type PriceSourcePeriod,type NormalMonthlyRule,type PricingPeriod} from './pricing-periods';
-import {MARKET_CODES, priceMarket} from "./markets";
+import {MARKET_CODES, marketMoney, priceMarket} from "./markets";
 import {calculatorSnapshots} from './package-history';
 import {snapshotAmounts,type PricingEvidence} from './pricing-evidence';
 import type {RecurringCampaignRule} from './recurring-campaign';
@@ -62,6 +62,21 @@ export function repriceSelection(value:unknown):RepriceSelection {
  if(Object.keys(v).some(k=>!['normalSourcePeriod','uniformSourcePeriod'].includes(k))||v.normalSourcePeriod!==undefined&&!['normal_1_15','normal_16_end'].includes(String(v.normalSourcePeriod))||v.uniformSourcePeriod!==undefined&&!PRICE_SOURCE_PERIODS.includes(v.uniformSourcePeriod as PriceSourcePeriod))throw Error('Choose a valid price source.');
  return v as RepriceSelection;
 }
+
+const repricePeriodLabel:Record<RepriceType,string> = {
+  non_campaign:'Normal Day',
+  normal_early:'Normal Day · 1st–15th',
+  normal_late:'Normal Day · 16th–End',
+  campaign:'Campaign Day',
+};
+
+function assertWithinOriginalPrice(period:string, proposed:number, original:number) {
+  if (proposed <= original) return;
+  const newPrice=marketMoney(proposed,'MY',true);
+  const originalPrice=marketMoney(original,'MY',true);
+  throw Error(`${period} price ${newPrice} exceeds the saved Original Price of ${originalPrice}. End the existing package in Packages & Pricing, then create a new package with a new Listing SKU.`);
+}
+
 export function repricedState<T extends {currency?:string;market:string;priceType:string;originalPrice:number;sellingPrice:number}>(prices:T[],settings:Record<string,unknown>|null,types:RepriceType[],amounts:{normal:number;campaign:number;normalLate?:number;pricingMode?:unknown}){
  const rule=readNormalMonthlyRule(settings),mode=pricingMode(settings?._pricingMode);
  if(pricingMode(amounts.pricingMode)!==mode)throw Error('Pricing modes do not match. Recalculate with this package’s saved pricing mode.');
@@ -70,17 +85,35 @@ export function repricedState<T extends {currency?:string;market:string;priceTyp
  if(!types.length||types.length>3||new Set(types).size!==types.length||types.some(t=>!(rule?['normal_early','normal_late','campaign']:['non_campaign','campaign']).includes(t)))throw Error('Choose Normal Day, Campaign Day, or both.');
  const value=(type:string)=>Math.round((type==='campaign'?amounts.campaign:type==='normal_late'?amounts.normalLate??NaN:amounts.normal)*100);
  const normalRule:NormalMonthlyRule|null=rule?structuredClone(rule):null;
- if(normalRule){for(const type of types.filter(t=>t!=='campaign')){const pair=normalRule.prices.MY;if(!pair)throw Error('MY monthly Normal prices are missing.');const part=type==='normal_late'?'late':'early';if(!Number.isSafeInteger(value(type))||value(type)<=0||value(type)>Math.round(pair[part].originalPrice*100))throw Error(`The Normal Day ${part==='late'?'16th–End':'1st–15th'} recommendation exceeds the saved Original Price. Use a lower Calculator price or create a new package with a new Listing SKU.`);pair[part].sellingPrice=value(type)/100;}}
+ if(normalRule){
+  for(const type of types.filter(t=>t!=='campaign')){
+   const pair=normalRule.prices.MY;
+   if(!pair)throw Error('MY monthly Normal prices are missing.');
+   const part=type==='normal_late'?'late':'early', proposed=value(type);
+   if(!Number.isSafeInteger(proposed)||proposed<=0)throw Error('Enter a valid Calculator price.');
+   assertWithinOriginalPrice(repricePeriodLabel[type],proposed,Math.round(pair[part].originalPrice*100));
+   pair[part].sellingPrice=proposed/100;
+  }
+ }
  const actualTypes:RepriceType[]=types.map(t=>t==='normal_early'?'non_campaign':t).filter(t=>t!=='normal_late');
  for(const type of actualTypes){
   const matches=prices.filter(p=>priceMarket(p.market,'currency' in p?p.currency:undefined)==='MY'&&p.priceType===type);
   if(!matches.length)throw Error(`${type==='campaign'?'Campaign':'Normal'} Day has no saved period. Set it in Edit / Modify first.`);
   if(!Number.isSafeInteger(value(type))||value(type)<=0)throw Error('Enter a valid Calculator price.');
-  if(matches.some(p=>value(type)>p.originalPrice))throw Error(`${type==='campaign'?'Campaign':'Normal'} Day price exceeds the saved Original Price. Use a lower Calculator price or create a new package with a new Listing SKU.`);
+  const label=repricePeriodLabel[rule&&type==='non_campaign'?'normal_early':type];
+  const original=Math.min(...matches.map(price=>price.originalPrice));
+  assertWithinOriginalPrice(label,value(type),original);
  }
  const next=prices.map(p=>priceMarket(p.market,'currency' in p?p.currency:undefined)==='MY'&&actualTypes.includes(p.priceType as RepriceType)?{...p,sellingPrice:value(p.priceType)}:{...p});
  const recurring=settings?._recurringCampaign ? structuredClone(settings._recurringCampaign) as {events:{prices:Record<string,{originalPrice:number;sellingPrice:number}>}[]} : null;
- if(recurring&&types.includes('campaign'))for(const event of recurring.events){const price=event.prices.MY;if(price){if(amounts.campaign>price.originalPrice)throw Error('Campaign price exceeds a saved event Original Price. Use a lower Calculator price or create a new package with a new Listing SKU.');price.sellingPrice=value('campaign')/100;}}
+ if(recurring&&types.includes('campaign')){
+  for(const event of recurring.events){
+   const price=event.prices.MY;
+   if(!price)continue;
+   assertWithinOriginalPrice('Recurring Campaign Day',value('campaign'),Math.round(price.originalPrice*100));
+   price.sellingPrice=value('campaign')/100;
+  }
+ }
  const same=Boolean(settings?._samePricing)&&[...new Set(next.map(p=>p.market))].every(m=>new Set(next.filter(p=>p.market===m).map(p=>p.sellingPrice)).size<=1);
  if(mode==='uniform'&&new Set(next.filter(p=>p.market==='MY').map(p=>p.sellingPrice)).size!==1)throw Error('Update both Normal and Campaign to retain Same Price All Month.');
  return {prices:next,recurring,normalRule,samePricing:same};

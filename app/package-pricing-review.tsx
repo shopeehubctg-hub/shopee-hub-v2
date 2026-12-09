@@ -78,6 +78,6 @@ export function PackagePricingReview({storeId,rows,onClose,onComplete}:{storeId:
     <p key={i}>{p.priceType==='campaign'?'Campaign':'Normal'} · {p.effectiveFrom} — {p.effectiveTo??'Ongoing'}</p>)}
   </details>
  </>}
- {message&&!loading&&<p className="reprice-error">{message}</p>}{result&&<p role={result.kind==='saved'?'status':'alert'} className={result.kind==='saved'?'reprice-success':'reprice-error'}>{result.message}</p>}{result?.kind==='failed'&&<button type="button" onClick={()=>setResults(old=>{const next={...old};delete next[row.id];return next;})}>Change Package</button>}</article>;})}
+ {message&&!loading&&<p role={target?'alert':undefined} className="reprice-error">{message}</p>}{result&&<p role={result.kind==='saved'?'status':'alert'} className={result.kind==='saved'?'reprice-success':'reprice-error'}>{result.message}</p>}{result?.kind==='failed'&&<button type="button" onClick={()=>setResults(old=>{const next={...old};delete next[row.id];return next;})}>Change Package</button>}</article>;})}
  <footer>{done?<button type="button" className="reprice-next" onClick={()=>onComplete(rows.map(r=>results[r.id].packageId!))}>View Updated Packages</button>:<><button type="button" disabled={busy} onClick={onClose}>Cancel</button><button type="button" className="reprice-next" disabled={!ready||busy} onClick={save}>{busy?'Updating Prices…':Object.keys(results).length?'Retry Unfinished Updates':'Confirm Update'}</button></>}</footer></section></div>,document.body);
 }
