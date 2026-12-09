@@ -22,7 +22,8 @@ import {
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { canAccessModule, canAccessStore } from "../../module-access";
 import { publicCalculatorSettings } from "../../package-history";
-import { marketToday, packageLifecycleStatus } from "../../package-lifecycle";
+import {expiredPackageMessage,marketToday,packageLifecycleStatus,publishedPackageIsExpired} from "../../package-lifecycle";
+import {pendingPackageVersionIsExpired} from "./history-publish-eligibility";
 import {eligibleRepriceTarget} from "../../package-repricing";
 import { activeRecurringEvent, readRecurringCampaign, recurringEventLabels, validateRecurringCampaign, type RecurringCampaignRule, type RecurringMarket } from "../../recurring-campaign";
 import { blocksNewVersionForUnsyncedSheet } from "../../package-version-policy";
@@ -77,6 +78,7 @@ function saveFailure(error:unknown) {
   if(databaseError.code==="PACKAGE_START_LOCKED")return packageError("Pricing & Promotion",databaseError.message,409,databaseError.code);
   if(databaseError.code==="BATCH_SKU_CONFLICT")return packageError("Package Details",databaseError.message,409,databaseError.code);
   if(databaseError.code==="PACKAGE_ORIGINAL_PRICE_LOCKED")return packageError("Pricing & Promotion",databaseError.message,409,databaseError.code);
+  if(databaseError.code==="PACKAGE_EXPIRED")return packageError("Saving",databaseError.message,409,databaseError.code);
   if(databaseError.code==="PACKAGE_VERSION_STALE")return packageError("Saving",databaseError.message,409,databaseError.code);
   if(databaseError.code==="PRICING_EVIDENCE")return packageError("Pricing & Promotion",databaseError.message,409);
   const code=databaseError?.code ?? "unknown";
@@ -287,7 +289,7 @@ export async function GET(request: Request) {
       currentPlatforms.sort((a,b)=>Number(b.packageSku===primarySku)-Number(a.packageSku===primarySku));
       return {
         ...row,
-        status:calculatorReprice&&row.status==="expired" ? "expired" : ["active","scheduled","expired"].includes(row.status)
+        status:row.status==="expired"||endedVersion ? "expired" : ["active","scheduled"].includes(row.status)
           ? packageLifecycleStatus(versionPrices,version?.calculatorSettings,today)
           : row.status,
         ...(calculatorReprice&&endedVersion ? {ended:true} : {}),
@@ -582,7 +584,11 @@ async function savePackage(request: Request) {
       if(!locked||locked.storeId!==body.storeId||!latest||latest.id!==previousVersion?.id||body.expectedVersion!==undefined&&body.expectedVersion!==latest.version||mode==='draft'&&!['draft','review'].includes(locked.status))
         throw Object.assign(new Error('This package changed after you opened it. Refresh the list and review the latest version before saving.'),{code:'PACKAGE_VERSION_STALE'});
       const persisted=await tx.select().from(packagePrices).where(and(eq(packagePrices.packageId,packageId),eq(packagePrices.versionId,latest.id)));
-      const message=changedPackageStart(persisted,schedules,locked.status,marketToday(storeMarket));
+      const today=marketToday(storeMarket);
+      if(publishedPackageIsExpired(locked.status,persisted,latest.calculatorSettings,today)){
+        throw Object.assign(new Error(expiredPackageMessage),{code:"PACKAGE_EXPIRED"});
+      }
+      const message=changedPackageStart(persisted,schedules,locked.status,today);
       if(message)throw Object.assign(new Error(message),{code:'PACKAGE_START_LOCKED'});
       if(originalPriceLocked(locked.status)&&changedOriginalPrices(persisted,schedules,latest.calculatorSettings,normalMonthlyRule,recurringCampaign)){
         throw Object.assign(new Error(originalPriceLockedMessage),{code:'PACKAGE_ORIGINAL_PRICE_LOCKED'});
@@ -728,6 +734,7 @@ export async function PATCH(request:Request) {
     if(!["publish","retry","end"].includes(String(body?.action))||typeof body?.packageId!=="string")return packageError("Saving","Choose a package action.");
     const [item]=await db.select().from(packages).where(and(eq(packages.id,body.packageId),eq(packages.tenantId,membership.tenantId),isNull(packages.deletedAt))).limit(1);
     if(!item||!await canAccessStore(db,membership,item.storeId))return packageError("Saving","Package not found or store access denied.",404);
+    if(body.action==="publish"&&item.status==="expired")return packageError("Saving",expiredPackageMessage,409,"PACKAGE_EXPIRED");
     if(body.action==="end")return endPackage(db,membership.tenantId,item.id,user.email,body.expectedVersion);
     if(!historyWebhookConfigured())return packageError("Saving","Package History Google Sheet is not connected. The draft was not published.",503);
     const [version]=await db.select().from(packageVersions).where(eq(packageVersions.packageId,item.id)).orderBy(desc(packageVersions.version)).limit(1);
@@ -742,6 +749,10 @@ export async function PATCH(request:Request) {
       db.select().from(packagePlatformSkus).where(eq(packagePlatformSkus.versionId,version.id)),
       db.select({name:stores.name,platform:stores.platform}).from(stores).where(eq(stores.id,item.storeId)).limit(1),
     ]);
+    const market=marketFromPlatform(storeRows[0]?.platform);
+    if(await pendingPackageVersionIsExpired(db,item,version,priceRows,marketToday(market))){
+      return packageError("Saving",expiredPackageMessage,409,"PACKAGE_EXPIRED");
+    }
     const platformMap=Object.fromEntries(["Shopee","Lazada","TikTok Shop"].map(platform=>[platform,skuRows.filter(row=>row.platform===platform).map(row=>row.packageSku).join(" | ")]));
     const priceType=(value:string)=>value==="campaign"?"Campaign":"Non-Campaign";
     const metadata=versionMetadata(version.calculatorSettings);
@@ -762,7 +773,7 @@ export async function PATCH(request:Request) {
       await db.update(packageVersions).set({sheetSyncStatus:sync.status}).where(eq(packageVersions.id,version.id));
       return packageError("Saving",ended?`Package remains ended. History Sheet sync and email notification are still pending: ${sync.reason}.`:`Google Sheet sync failed: ${sync.reason}. ${unpublished?"The package remains a draft.":"The published package is unchanged."}`,503);
     }
-    const status=packageLifecycleStatus(priceRows,version.calculatorSettings,marketToday(marketFromPlatform(storeRows[0]?.platform)));
+    const status=packageLifecycleStatus(priceRows,version.calculatorSettings,marketToday(market));
     await db.transaction(async tx=>{
       await tx.select({id:packages.id}).from(packages).where(eq(packages.id,item.id)).for("update");
       await tx.update(packageVersions).set({sheetSyncStatus:"synced"}).where(eq(packageVersions.id,version.id));

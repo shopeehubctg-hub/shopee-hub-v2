@@ -24,3 +24,13 @@ export function packageLifecycleStatus(
   if (periods.some(period => period.effectiveFrom > today)) return "scheduled" as const;
   return "expired" as const;
 }
+
+export const expiredPackageMessage =
+  "This package has expired or ended. Create a new package with a new Listing SKU.";
+
+export function publishedPackageIsExpired(
+  status: string, prices: PricePeriod[], settings: Record<string, unknown> | null | undefined, today: string,
+) {
+  if (status === "expired" || settings?._packageEnded === true) return true;
+  return status !== "draft" && status !== "review" && packageLifecycleStatus(prices, settings, today) === "expired";
+}
