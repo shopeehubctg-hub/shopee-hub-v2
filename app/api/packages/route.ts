@@ -36,6 +36,7 @@ import { duplicateInventory, MAX_INVENTORY_ITEMS, inventoryLinesUnchanged, newIn
 import {projectProducts,projectProductGroups,productName} from "../inventory-skus/catalog";
 import {resolvePricingEvidence} from "./pricing-evidence";
 import { catalogProducts, InventoryCatalogError } from "../../inventory-catalog-model";
+import {listingSkuConflict} from "./listing-sku-conflict";
 import { captureInventoryProducts, inventoryFingerprint, lockInventoryCatalog } from "./inventory-capture";
 
 export const dynamic = "force-dynamic";
@@ -73,6 +74,7 @@ function packageError(section:PackageErrorSection,error:string,status=400,code?:
 function saveFailure(error:unknown) {
   const databaseError=error as DatabaseError;
   if(databaseError.code==="PACKAGE_START_LOCKED")return packageError("Pricing & Promotion",databaseError.message,409,databaseError.code);
+  if(databaseError.code==="BATCH_SKU_CONFLICT")return packageError("Package Details",databaseError.message,409,databaseError.code);
   if(databaseError.code==="PACKAGE_ORIGINAL_PRICE_LOCKED")return packageError("Pricing & Promotion",databaseError.message,409,databaseError.code);
   if(databaseError.code==="PACKAGE_VERSION_STALE")return packageError("Saving",databaseError.message,409,databaseError.code);
   if(databaseError.code==="PRICING_EVIDENCE")return packageError("Pricing & Promotion",databaseError.message,409);
@@ -514,20 +516,8 @@ async function savePackage(request: Request) {
         error:"The package was saved as a draft. Refresh the list and use Create Package on its card to retry Google Sheet sync."},{status:503});
     }
   }
-  const [packageSkuConflict] = await db.select({ id:packages.id }).from(packages)
-    .where(and(eq(packages.storeId,body.storeId),eq(packages.packageSku,platforms[0].packageSku),isNull(packages.deletedAt))).limit(1);
-  if (packageSkuConflict && (!requestedPackageId || packageSkuConflict.id!==requestedPackageId) && !(verifyCaptureRequest&&packageSkuConflict.id===clientRequestId)) {
-    return packageError("Package Details",`Listing SKU ${platforms[0].packageSku} is already used by another package in this store. Enter a different SKU.`,409,"BATCH_SKU_CONFLICT");
-  }
-  for (const line of platforms) {
-    const conflict = await db.select({ packageId:packagePlatformSkus.packageId }).from(packagePlatformSkus)
-      .innerJoin(packages, eq(packages.id,packagePlatformSkus.packageId))
-      .where(and(eq(packagePlatformSkus.storeId, body.storeId), eq(packagePlatformSkus.platform, line.platform), eq(packagePlatformSkus.packageSku, line.packageSku),isNull(packages.deletedAt)))
-      .limit(1);
-    if (conflict[0] && (!requestedPackageId || conflict[0].packageId !== requestedPackageId) && !(verifyCaptureRequest&&conflict[0].packageId===clientRequestId)) {
-      return packageError("Package Details",`${line.platform} listing SKU ${line.packageSku} is already used by another package in this store. Enter a different SKU.`,409,"BATCH_SKU_CONFLICT");
-    }
-  }
+  const preflightSkuConflict=await listingSkuConflict(db,body.storeId,platforms,requestedPackageId??(verifyCaptureRequest?clientRequestId:undefined));
+  if(preflightSkuConflict)return packageError("Package Details",preflightSkuConflict,409,"BATCH_SKU_CONFLICT");
 
   const now = new Date().toISOString();
   const packageId = requestedPackageId ?? clientRequestId ?? crypto.randomUUID();
@@ -602,6 +592,8 @@ async function savePackage(request: Request) {
         return {packageId:prior.id,version:version.version,status:prior.status,sheetSyncStatus:version.sheetSyncStatus};
       }
     }
+    const skuConflict=await listingSkuConflict(tx,body.storeId!,platforms,requestedPackageId??undefined);
+    if(skuConflict)throw Object.assign(new Error(skuConflict),{code:'BATCH_SKU_CONFLICT'});
     if(catalogEnabled&&mappingsToCapture.length)await captureInventoryProducts(tx,membership.tenantId,body.storeId!,versionId,mappingsToCapture);
     let pricingEvidence=null;
     {
