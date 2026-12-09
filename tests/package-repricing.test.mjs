@@ -25,7 +25,7 @@ test('no new periods; positive amounts/original-price bounds and distinct types 
  for(const types of [[],['campaign','campaign'],['other']])assert.throws(()=>repricedState(prices,null,types,{normal:200,campaign:200}));
  for(const normal of [0,-1,NaN,Infinity,301])assert.throws(()=>repricedState(prices,null,['non_campaign'],{normal,campaign:200}));
  assert.throws(()=>repricedState(prices.filter(p=>p.priceType!=='campaign'),null,['campaign'],{normal:200,campaign:200}),/no saved period/);
- const changed=structuredClone(setting);changed._recurringCampaign.events[0].prices.MY.originalPrice=100;assert.throws(()=>repricedState(prices,changed,['campaign'],{normal:200,campaign:200}),/event Original/);
+ const changed=structuredClone(setting);changed._recurringCampaign.events[0].prices.MY.originalPrice=100;assert.throws(()=>repricedState(prices,changed,['campaign'],{normal:200,campaign:200}),/Recurring Campaign Day price RM 200\.00 exceeds the saved Original Price of RM 100\.00.*End the existing package/);
 });
 const snapshot=(scenario,price)=>({source:'Shopee Pricing Calculator',packageName:'Same Name',category:'Beauty',serviceScenario:scenario,facebookPrice:150,suggestedShopeePrice:price,commissionRate:16.2,serviceRate:5.94,actualPayout:100});
 test('partial update keeps prior Campaign inputs, reference and manual-adjustment reason',async()=>{

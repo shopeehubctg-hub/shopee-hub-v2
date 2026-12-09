@@ -7,6 +7,7 @@ import {deploymentTarget} from "../../deployment-isolation";
 import {MARKET_CONFIG,isMarket,priceMarket,marketFromPlatform,type MarketCode} from '../../markets';
 import { packageDurationType } from '../../package-duration';
 import {changedPackageStart} from '../../package-start-date-policy';
+import {changedOriginalPrices, originalPriceLocked, originalPriceLockedMessage} from '../../package-original-price-policy';
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { getDb } from "../../../db";
 import {
@@ -22,6 +23,7 @@ import { getChatGPTUser } from "../../chatgpt-auth";
 import { canAccessModule, canAccessStore } from "../../module-access";
 import { publicCalculatorSettings } from "../../package-history";
 import { marketToday, packageLifecycleStatus } from "../../package-lifecycle";
+import {eligibleRepriceTarget} from "../../package-repricing";
 import { activeRecurringEvent, readRecurringCampaign, recurringEventLabels, validateRecurringCampaign, type RecurringCampaignRule, type RecurringMarket } from "../../recurring-campaign";
 import { blocksNewVersionForUnsyncedSheet } from "../../package-version-policy";
 import { emailChangeSummary } from "./email-change-summary";
@@ -35,6 +37,7 @@ import { duplicateInventory, MAX_INVENTORY_ITEMS, inventoryLinesUnchanged, newIn
 import {projectProducts,projectProductGroups,productName} from "../inventory-skus/catalog";
 import {resolvePricingEvidence} from "./pricing-evidence";
 import { catalogProducts, InventoryCatalogError } from "../../inventory-catalog-model";
+import {listingSkuConflict} from "./listing-sku-conflict";
 import { captureInventoryProducts, inventoryFingerprint, lockInventoryCatalog } from "./inventory-capture";
 
 export const dynamic = "force-dynamic";
@@ -72,6 +75,8 @@ function packageError(section:PackageErrorSection,error:string,status=400,code?:
 function saveFailure(error:unknown) {
   const databaseError=error as DatabaseError;
   if(databaseError.code==="PACKAGE_START_LOCKED")return packageError("Pricing & Promotion",databaseError.message,409,databaseError.code);
+  if(databaseError.code==="BATCH_SKU_CONFLICT")return packageError("Package Details",databaseError.message,409,databaseError.code);
+  if(databaseError.code==="PACKAGE_ORIGINAL_PRICE_LOCKED")return packageError("Pricing & Promotion",databaseError.message,409,databaseError.code);
   if(databaseError.code==="PACKAGE_VERSION_STALE")return packageError("Saving",databaseError.message,409,databaseError.code);
   if(databaseError.code==="PRICING_EVIDENCE")return packageError("Pricing & Promotion",databaseError.message,409);
   const code=databaseError?.code ?? "unknown";
@@ -190,6 +195,7 @@ export async function GET(request: Request) {
   const packageId=params.get("packageId");
   const historyOnly=params.get("history")==="1";
   const compact=params.get("compact")==="1"&&!historyOnly;
+  const calculatorReprice=compact&&!packageId&&params.get("purpose")==="calculator-reprice";
   if(historyOnly&&!packageId)return Response.json({error:"Package ID required"},{status:400});
   if(packageId&&!storeId)return Response.json({error:"Store ID required"},{status:400});
   const db = await getDb();
@@ -222,9 +228,11 @@ export async function GET(request: Request) {
   const allRows = await db.select().from(packages)
     .where(packageId?and(packageScope,eq(packages.id,packageId),isNull(packages.deletedAt)):packageScope)
     .orderBy(desc(packages.updatedAt));
-  const rows=allRows.filter(row=>row.deletedAt===null);
+  const rows=allRows.filter(row=>row.deletedAt===null
+    &&(!calculatorReprice||row.status==="active"||row.status==="scheduled"||row.status==="expired"));
   if (!rows.length) {
     if(packageId)return Response.json({error:"Package not found"},{status:404,headers:{"Cache-Control":"private, no-store"}});
+    if(calculatorReprice)return Response.json({packages:[]},{headers:{"Cache-Control":"private, no-store"}});
     if(deploymentTarget()==="staging")return Response.json({packages:[],source:"database",environment:"staging",uploadFolderShortcuts,canCreate:storeId!=="all",canDelete:membership.role==="superadmin",canExportKits:membership.role!=="customer"&&storeId!=="all"},{headers:{"Cache-Control":"private, no-store"}});
     if(allRows.length)return Response.json({packages:[],source:"database",uploadFolderShortcuts,canCreate:storeId!=="all",canDelete:membership.role==="superadmin",canExportKits:membership.role!=="customer"&&storeId!=="all"},{headers:{"Cache-Control":"private, no-store"}});
     const sample = seedPackages
@@ -279,9 +287,10 @@ export async function GET(request: Request) {
       currentPlatforms.sort((a,b)=>Number(b.packageSku===primarySku)-Number(a.packageSku===primarySku));
       return {
         ...row,
-        status:["active","scheduled","expired"].includes(row.status)
+        status:calculatorReprice&&row.status==="expired" ? "expired" : ["active","scheduled","expired"].includes(row.status)
           ? packageLifecycleStatus(versionPrices,version?.calculatorSettings,today)
           : row.status,
+        ...(calculatorReprice&&endedVersion ? {ended:true} : {}),
         storeName:storeNames.get(row.storeId) ?? "Accessible Store",
         storePlatform:scopedStores.find(store=>store.id===row.storeId)?.platform,
         packageSku:currentPlatforms[0]?.packageSku ?? row.packageSku,
@@ -345,7 +354,7 @@ export async function GET(request: Request) {
     });
   if(historyOnly)return Response.json({environment:deploymentTarget(),packageId:rows[0].id,storeId:rows[0].storeId,history:result[0].history??[]},{headers:{"Cache-Control":"private, no-store"}});
   return Response.json({
-    packages:result,
+    packages:calculatorReprice?result.filter(item=>item.status==="expired"||eligibleRepriceTarget(item)):result,
     uploadFolderShortcuts,
     environment:deploymentTarget(),
     source:"database",
@@ -512,20 +521,8 @@ async function savePackage(request: Request) {
         error:"The package was saved as a draft. Refresh the list and use Create Package on its card to retry Google Sheet sync."},{status:503});
     }
   }
-  const [packageSkuConflict] = await db.select({ id:packages.id }).from(packages)
-    .where(and(eq(packages.storeId,body.storeId),eq(packages.packageSku,platforms[0].packageSku),isNull(packages.deletedAt))).limit(1);
-  if (packageSkuConflict && (!requestedPackageId || packageSkuConflict.id!==requestedPackageId) && !(verifyCaptureRequest&&packageSkuConflict.id===clientRequestId)) {
-    return packageError("Package Details",`Listing SKU ${platforms[0].packageSku} is already used by another package in this store. Enter a different SKU.`,409,"BATCH_SKU_CONFLICT");
-  }
-  for (const line of platforms) {
-    const conflict = await db.select({ packageId:packagePlatformSkus.packageId }).from(packagePlatformSkus)
-      .innerJoin(packages, eq(packages.id,packagePlatformSkus.packageId))
-      .where(and(eq(packagePlatformSkus.storeId, body.storeId), eq(packagePlatformSkus.platform, line.platform), eq(packagePlatformSkus.packageSku, line.packageSku),isNull(packages.deletedAt)))
-      .limit(1);
-    if (conflict[0] && (!requestedPackageId || conflict[0].packageId !== requestedPackageId) && !(verifyCaptureRequest&&conflict[0].packageId===clientRequestId)) {
-      return packageError("Package Details",`${line.platform} listing SKU ${line.packageSku} is already used by another package in this store. Enter a different SKU.`,409,"BATCH_SKU_CONFLICT");
-    }
-  }
+  const preflightSkuConflict=await listingSkuConflict(db,body.storeId,platforms,requestedPackageId??(verifyCaptureRequest?clientRequestId:undefined));
+  if(preflightSkuConflict)return packageError("Package Details",preflightSkuConflict,409,"BATCH_SKU_CONFLICT");
 
   const now = new Date().toISOString();
   const packageId = requestedPackageId ?? clientRequestId ?? crypto.randomUUID();
@@ -587,6 +584,9 @@ async function savePackage(request: Request) {
       const persisted=await tx.select().from(packagePrices).where(and(eq(packagePrices.packageId,packageId),eq(packagePrices.versionId,latest.id)));
       const message=changedPackageStart(persisted,schedules,locked.status,marketToday(storeMarket));
       if(message)throw Object.assign(new Error(message),{code:'PACKAGE_START_LOCKED'});
+      if(originalPriceLocked(locked.status)&&changedOriginalPrices(persisted,schedules,latest.calculatorSettings,normalMonthlyRule,recurringCampaign)){
+        throw Object.assign(new Error(originalPriceLockedMessage),{code:'PACKAGE_ORIGINAL_PRICE_LOCKED'});
+      }
     }
     if(verifyCaptureRequest){
       const [prior]=await tx.select().from(packages).where(eq(packages.id,packageId)).limit(1);
@@ -597,6 +597,8 @@ async function savePackage(request: Request) {
         return {packageId:prior.id,version:version.version,status:prior.status,sheetSyncStatus:version.sheetSyncStatus};
       }
     }
+    const skuConflict=await listingSkuConflict(tx,body.storeId!,platforms,requestedPackageId??undefined);
+    if(skuConflict)throw Object.assign(new Error(skuConflict),{code:'BATCH_SKU_CONFLICT'});
     if(catalogEnabled&&mappingsToCapture.length)await captureInventoryProducts(tx,membership.tenantId,body.storeId!,versionId,mappingsToCapture);
     let pricingEvidence=null;
     {
