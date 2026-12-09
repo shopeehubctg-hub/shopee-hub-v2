@@ -23,6 +23,7 @@ import { getChatGPTUser } from "../../chatgpt-auth";
 import { canAccessModule, canAccessStore } from "../../module-access";
 import { publicCalculatorSettings } from "../../package-history";
 import { marketToday, packageLifecycleStatus } from "../../package-lifecycle";
+import {eligibleRepriceTarget} from "../../package-repricing";
 import { activeRecurringEvent, readRecurringCampaign, recurringEventLabels, validateRecurringCampaign, type RecurringCampaignRule, type RecurringMarket } from "../../recurring-campaign";
 import { blocksNewVersionForUnsyncedSheet } from "../../package-version-policy";
 import { emailChangeSummary } from "./email-change-summary";
@@ -194,6 +195,7 @@ export async function GET(request: Request) {
   const packageId=params.get("packageId");
   const historyOnly=params.get("history")==="1";
   const compact=params.get("compact")==="1"&&!historyOnly;
+  const calculatorReprice=compact&&!packageId&&params.get("purpose")==="calculator-reprice";
   if(historyOnly&&!packageId)return Response.json({error:"Package ID required"},{status:400});
   if(packageId&&!storeId)return Response.json({error:"Store ID required"},{status:400});
   const db = await getDb();
@@ -226,9 +228,11 @@ export async function GET(request: Request) {
   const allRows = await db.select().from(packages)
     .where(packageId?and(packageScope,eq(packages.id,packageId),isNull(packages.deletedAt)):packageScope)
     .orderBy(desc(packages.updatedAt));
-  const rows=allRows.filter(row=>row.deletedAt===null);
+  const rows=allRows.filter(row=>row.deletedAt===null
+    &&(!calculatorReprice||row.status==="active"||row.status==="scheduled"));
   if (!rows.length) {
     if(packageId)return Response.json({error:"Package not found"},{status:404,headers:{"Cache-Control":"private, no-store"}});
+    if(calculatorReprice)return Response.json({packages:[]},{headers:{"Cache-Control":"private, no-store"}});
     if(deploymentTarget()==="staging")return Response.json({packages:[],source:"database",environment:"staging",uploadFolderShortcuts,canCreate:storeId!=="all",canDelete:membership.role==="superadmin",canExportKits:membership.role!=="customer"&&storeId!=="all"},{headers:{"Cache-Control":"private, no-store"}});
     if(allRows.length)return Response.json({packages:[],source:"database",uploadFolderShortcuts,canCreate:storeId!=="all",canDelete:membership.role==="superadmin",canExportKits:membership.role!=="customer"&&storeId!=="all"},{headers:{"Cache-Control":"private, no-store"}});
     const sample = seedPackages
@@ -349,7 +353,7 @@ export async function GET(request: Request) {
     });
   if(historyOnly)return Response.json({environment:deploymentTarget(),packageId:rows[0].id,storeId:rows[0].storeId,history:result[0].history??[]},{headers:{"Cache-Control":"private, no-store"}});
   return Response.json({
-    packages:result,
+    packages:calculatorReprice?result.filter(eligibleRepriceTarget):result,
     uploadFolderShortcuts,
     environment:deploymentTarget(),
     source:"database",

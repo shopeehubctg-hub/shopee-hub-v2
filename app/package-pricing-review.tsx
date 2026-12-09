@@ -38,7 +38,7 @@ export function PackagePricingReview({storeId,rows,onClose,onComplete}:{storeId:
 
  useEffect(()=>{
   const controller=new AbortController();
-  fetch('/api/packages?compact=1&storeId='+encodeURIComponent(storeId),{cache:'no-store',signal:controller.signal})
+  fetch('/api/packages?compact=1&purpose=calculator-reprice&storeId='+encodeURIComponent(storeId),{cache:'no-store',signal:controller.signal})
    .then(async r=>{const data=await r.json();if(!r.ok)throw Error(data.error||'Unable to load packages.');setTargets((data.packages??[]).filter(eligibleRepriceTarget));})
    .catch(e=>{if(!controller.signal.aborted)setError(e.message);})
    .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
@@ -187,11 +187,11 @@ export function PackagePricingReview({storeId,rows,onClose,onComplete}:{storeId:
  }
 
  return createPortal(<div className="reprice-overlay"><section ref={dialog} tabIndex={-1} className="reprice-dialog" role="dialog" aria-modal="true" aria-labelledby="reprice-title">
-  <header><div><h2 id="reprice-title">Update Existing Package Prices ({rows.length})</h2><p>Review all three MY prices for each package.</p></div>
+  <header><div><h2 id="reprice-title">Update Existing Package Prices ({rows.length})</h2><p>Only ongoing and upcoming packages can be updated. All three MY prices are updated together.</p></div>
    <button type="button" disabled={!!busy} aria-label="Close price review" onClick={close}>×</button></header>
   {loading&&<p role="status">Loading existing packages…</p>}
   {error&&<p role="alert" className="reprice-error">{error}</p>}
-  {!loading&&!error&&!targets.length&&<p>No active or scheduled MY packages are available in this store.</p>}
+  {!loading&&!error&&!targets.length&&<p>No ongoing or upcoming MY packages are available to update.</p>}
   {!loading&&targets.length>0&&<label>Find by Package Name or Platform SKU<input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search existing packages"/></label>}
   {groups.map(({title,entries})=>entries.length>0&&<section className="reprice-group" aria-label={title} key={title}>
    <h3>{title} ({entries.length})</h3>{entries.map(renderEntry)}
