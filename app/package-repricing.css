@@ -23,3 +23,12 @@
  .price-calculator .calculator-selection-actions{display:grid;grid-template-columns:1fr;gap:8px}
  .price-calculator .calculator-result-head-actions>button,.price-calculator .calculator-selection-bar button,.price-calculator .create-package-link{min-height:42px;font-size:12px}
 }
+
+.reprice-group{margin-top:24px}
+.reprice-group>h3{font-size:16px;font-weight:750}
+.reprice-group .reprice-review-card{margin-top:10px}
+.reprice-review-card h4{font-size:15px;font-weight:700;margin:0 0 9px}
+.reprice-replacement{margin:16px 0 0;min-width:0;padding:12px 14px;border:1px solid #d5e1e7;border-radius:10px;background:#f6f9fb}
+.reprice-replacement legend{font-size:14px;font-weight:700;padding:0 5px}
+.reprice-replacement label{margin-top:10px;overflow-wrap:anywhere}
+.reprice-replacement input:disabled{background:#eef2f4}

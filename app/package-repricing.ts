@@ -6,7 +6,7 @@ import type {RecurringCampaignRule} from './recurring-campaign';
 import type {CalculatorSnapshot} from './calculator-types';
 
 export type RepriceType='non_campaign'|'campaign'|'normal_early'|'normal_late';
-export type RepriceTarget={id:string;storeId:string;name:string;packageSku:string;version:number;status:string;pendingVersion?:number|null;sheetSyncStatus?:string;calculatorSettings?:Record<string,unknown>|null;recurringCampaign?:RecurringCampaignRule|null;priceSchedules?:{market:string;priceType:string;originalPrice:number;sellingPrice:number;effectiveFrom:string;effectiveTo:string|null}[]};
+export type RepriceTarget={id:string;storeId:string;name:string;packageSku:string;version:number;status:string;platforms?:{platform:string;packageSku:string}[];pendingVersion?:number|null;sheetSyncStatus?:string;calculatorSettings?:Record<string,unknown>|null;recurringCampaign?:RecurringCampaignRule|null;priceSchedules?:{market:string;priceType:string;originalPrice:number;sellingPrice:number;effectiveFrom:string;effectiveTo:string|null}[]};
 export type RepriceRow={id:string;name:string;targetId?:string;scenarios:CalculatorSnapshot[]};
 export const threeRepriceTypes = ['normal_early', 'campaign', 'normal_late'] as const;
 type SavedPrice = {currency?:string;market:string;priceType:string;originalPrice:number;sellingPrice:number};
@@ -52,6 +52,43 @@ export function repriceAllThree<T extends SavedPrice>(prices:T[], settings:Recor
   const state=repricedState(prices,splitSettings,[...threeRepriceTypes],amounts);
   return {...state,amounts,splitSettings};
 }
+export function replacementListings<T extends {platform:string;packageSku:string}>(listings:T[]) {
+  const compare = (a:string,b:string) => a < b ? -1 : a > b ? 1 : 0;
+  return [...listings].sort((a,b)=>compare(a.platform,b.platform)||compare(a.packageSku,b.packageSku));
+}
+
+export function minimumReplacementOriginal(scenarios: CalculatorSnapshot[]) {
+  const amounts = threeRepriceAmounts(scenarios);
+  return Math.max(amounts.normal, amounts.campaign, amounts.normalLate!);
+}
+
+export function repriceReplacement<T extends SavedPrice>(
+  prices: T[], settings: Record<string, unknown> | null,
+  scenarios: CalculatorSnapshot[], originalPrice: number,
+) {
+  const cents = Math.round(originalPrice * 100);
+  if (!Number.isSafeInteger(cents) || Math.abs(cents / 100 - originalPrice) > 0.000001
+      || cents < Math.round(minimumReplacementOriginal(scenarios) * 100)) {
+    throw Error('Original Price must cover all three Calculator prices.');
+  }
+
+  // Only the replacement package receives a new MY original. Other markets retain their prices.
+  const monthly = readNormalMonthlyRule(settings);
+  const pricesMY = monthly?.prices.MY;
+  const recurring = settings?._recurringCampaign as RecurringCampaignRule | null;
+  const updatedSettings = {
+    ...settings,
+    _normalMonthlyRule: monthly && pricesMY ? {...monthly, prices: {...monthly.prices, MY: {
+      early: {...pricesMY.early, originalPrice}, late: {...pricesMY.late, originalPrice},
+    }}} : monthly,
+    _recurringCampaign: recurring ? {...recurring, events: recurring.events.map(event => ({
+      ...event, prices: {...event.prices, ...(event.prices.MY ? {MY: {...event.prices.MY, originalPrice}} : {})},
+    }))} : null,
+  };
+  return repriceAllThree(prices.map(price => priceMarket(price.market,price.currency) === 'MY'
+    ? {...price, originalPrice:cents} : price), updatedSettings, scenarios);
+}
+
 export const scenarioName=(type:RepriceType)=>type==='campaign'?'Campaign Day':'Non-Campaign Day';
 export function eligibleRepriceTarget(target:RepriceTarget){return ['active','scheduled'].includes(target.status)&&!target.pendingVersion&&target.sheetSyncStatus==='synced'&&target.priceSchedules?.some(p=>priceMarket(p.market,'currency' in p?p.currency:undefined)==='MY');}
 export type RepriceSelection={normalSourcePeriod?:'normal_1_15'|'normal_16_end';uniformSourcePeriod?:PriceSourcePeriod};
@@ -70,11 +107,15 @@ const repricePeriodLabel:Record<RepriceType,string> = {
   campaign:'Campaign Day',
 };
 
+export class CalculatorPriceAboveOriginal extends Error {
+  readonly code = 'CALCULATOR_PRICE_ABOVE_ORIGINAL';
+}
+
 function assertWithinOriginalPrice(period:string, proposed:number, original:number) {
   if (proposed <= original) return;
   const newPrice=marketMoney(proposed,'MY',true);
   const originalPrice=marketMoney(original,'MY',true);
-  throw Error(`${period} price ${newPrice} exceeds the saved Original Price of ${originalPrice}. End the existing package in Packages & Pricing, then create a new package with a new Listing SKU.`);
+  throw new CalculatorPriceAboveOriginal(`${period} price ${newPrice} exceeds the saved Original Price of ${originalPrice}. End the existing package in Packages & Pricing, then create a new package with a new Listing SKU.`);
 }
 
 export function repricedState<T extends {currency?:string;market:string;priceType:string;originalPrice:number;sellingPrice:number}>(prices:T[],settings:Record<string,unknown>|null,types:RepriceType[],amounts:{normal:number;campaign:number;normalLate?:number;pricingMode?:unknown}){
