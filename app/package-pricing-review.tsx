@@ -39,7 +39,7 @@ export function PackagePricingReview({storeId,rows,onClose,onComplete}:{storeId:
  useEffect(()=>{
   const controller=new AbortController();
   fetch('/api/packages?compact=1&purpose=calculator-reprice&storeId='+encodeURIComponent(storeId),{cache:'no-store',signal:controller.signal})
-   .then(async r=>{const data=await r.json();if(!r.ok)throw Error(data.error||'Unable to load packages.');setTargets((data.packages??[]).filter(eligibleRepriceTarget));})
+   .then(async r=>{const data=await r.json();if(!r.ok)throw Error(data.error||'Unable to load packages.');setTargets((data.packages??[]).filter((target:RepriceTarget)=>target.status==='expired'||eligibleRepriceTarget(target)));})
    .catch(e=>{if(!controller.signal.aborted)setError(e.message);})
    .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
   return ()=>controller.abort();
@@ -63,13 +63,19 @@ export function PackagePricingReview({storeId,rows,onClose,onComplete}:{storeId:
   document.addEventListener('keydown',handle);return ()=>document.removeEventListener('keydown',handle);
  });
 
+ const hasEligibleTarget=targets.some(eligibleRepriceTarget);
+ const searchTerm=search.trim().toLowerCase();
+ const matches=(target:RepriceTarget)=>[target.name,target.packageSku,...(target.platforms??[]).map(line=>line.packageSku)]
+  .join(' ').toLowerCase().includes(searchTerm);
+ const unavailableTargets=targets.filter(target=>target.status==='expired'&&matches(target));
+
  const entries=rows.map(row=>{
-  const target=targets.find(t=>t.id===mapping[row.id]);
+  const target=targets.find(t=>t.id===mapping[row.id]&&eligibleRepriceTarget(t));
   const result=results[row.id];
   const listings=replacementListings(target?.platforms??[]);
   let issue='', kind:Action|'review'='review';
   let amounts:ReturnType<typeof threeRepriceAmounts>|undefined;
-  if(!target)issue='Select an existing package.';
+  if(!target)issue=hasEligibleTarget?'Select an ongoing or upcoming package.':'';
   else if(rows.some(other=>other.id!==row.id&&mapping[other.id]===target.id))issue='Choose a different target. This package is selected more than once.';
   else {
    try {
@@ -141,13 +147,20 @@ export function PackagePricingReview({storeId,rows,onClose,onComplete}:{storeId:
   const locked=!!busy||result?.kind==='saved'||result?.kind==='unconfirmed';
   return <article key={row.id} className="reprice-review-card">
    <h4>{row.name}</h4>
-   <label>Existing Package<select aria-label={`Existing package for ${row.name}`} value={mapping[row.id]} disabled={locked||loading} onChange={event=>{
+   <label>Existing Package<select aria-label={`Existing package for ${row.name}`} value={target?.id??''} disabled={locked||loading} onChange={event=>{
+    const selected=event.target.selectedOptions[0];
+    if(selected?.disabled)return;
     setMapping({...mapping,[row.id]:event.target.value});
     setReplacementInputs(({[row.id]:_,...rest})=>rest);
     setResults(({[row.id]:_,...rest})=>rest);
    }}><option value="">Select an Existing Package</option>
-   {targets.filter(t=>t.id===mapping[row.id]||[t.name,t.packageSku,...(t.platforms??[]).map(line=>line.packageSku)]
-    .join(' ').toLowerCase().includes(search.toLowerCase())).map(t=><option key={t.id} value={t.id}>{t.name} · {t.packageSku}</option>)}
+   {targets.filter(t=>eligibleRepriceTarget(t)&&(t.id===target?.id||matches(t)))
+    .map(t=><option key={t.id} value={t.id}>{t.name} · {t.packageSku}</option>)}
+   {unavailableTargets.length>0&&<optgroup label="Expired or Ended · View Only">
+    {unavailableTargets.map(t=><option key={t.id} value={t.id} disabled>
+     {t.name} · {[...new Set([t.packageSku,...(t.platforms??[]).map(line=>line.packageSku)])].join(' / ')} · {t.ended?'Ended':'Expired'}
+    </option>)}
+   </optgroup>}
    </select></label>
    {target&&<><div className="reprice-comparison">
     <b>Price Period</b><b>Existing Price</b><b>New Price</b>
@@ -187,11 +200,11 @@ export function PackagePricingReview({storeId,rows,onClose,onComplete}:{storeId:
  }
 
  return createPortal(<div className="reprice-overlay"><section ref={dialog} tabIndex={-1} className="reprice-dialog" role="dialog" aria-modal="true" aria-labelledby="reprice-title">
-  <header><div><h2 id="reprice-title">Update Existing Package Prices ({rows.length})</h2><p>Only ongoing and upcoming packages can be updated. All three MY prices are updated together.</p></div>
+  <header><div><h2 id="reprice-title">Update Existing Package Prices ({rows.length})</h2><p>Update all three MY prices on ongoing and upcoming packages. Expired and ended packages are view only.</p></div>
    <button type="button" disabled={!!busy} aria-label="Close price review" onClick={close}>×</button></header>
   {loading&&<p role="status">Loading existing packages…</p>}
   {error&&<p role="alert" className="reprice-error">{error}</p>}
-  {!loading&&!error&&!targets.length&&<p>No ongoing or upcoming MY packages are available to update.</p>}
+  {!loading&&!error&&!hasEligibleTarget&&<p>No ongoing or upcoming MY packages are available to update.</p>}
   {!loading&&targets.length>0&&<label>Find by Package Name or Platform SKU<input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search existing packages"/></label>}
   {groups.map(({title,entries})=>entries.length>0&&<section className="reprice-group" aria-label={title} key={title}>
    <h3>{title} ({entries.length})</h3>{entries.map(renderEntry)}

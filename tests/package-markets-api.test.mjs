@@ -210,7 +210,7 @@ test('published packages keep Original Price while accepting a discount, invento
  assert(updated.every(line=>line.effectiveTo==='2031-01-31'));
 });
 
-test('Calculator selection shows ongoing/upcoming packages and hides expired records', async()=>{
+test('Calculator selection keeps expired records distinct from ongoing and upcoming packages', async()=>{
  const state=fixture('MY');
  state.environment='staging';
  const make=async(name,from,to)=>{
@@ -224,6 +224,8 @@ test('Calculator selection shows ongoing/upcoming packages and hides expired rec
  const upcoming=await make('Upcoming','2090-02-01','2090-03-01');
  const naturallyExpired=await make('Expired','2024-01-01','2024-02-01');
  const administrativelyExpired=await make('Legacy expired','2025-01-01','2090-01-01');
+ const manuallyEnded=await make('Ended','2025-01-01','2090-01-01');
+ state.versions.find(version=>version.packageId===manuallyEnded).calculatorSettings._packageEnded=true;
  // Some legacy imports carry an expired package status without a manual-end marker.
  state.packages.find(p=>p.id===administrativelyExpired).status='expired';
  // Simulate a package whose periods elapsed after its last persisted status update.
@@ -231,6 +233,13 @@ test('Calculator selection shows ongoing/upcoming packages and hides expired rec
  const list=async(purpose='')=>(await (await GET(new Request(
   'https://test.local/api/packages?compact=1&storeId=store'+purpose,
  ))).json()).packages;
- assert.equal((await list()).length,4);
- assert.deepEqual((await list('&purpose=calculator-reprice')).map(p=>p.id).sort(),[ongoing,upcoming].sort());
+ assert.equal((await list()).length,5);
+ const targets=await list('&purpose=calculator-reprice');
+ const byId=Object.fromEntries(targets.map(target=>[target.id,target]));
+ assert.equal(byId[ongoing].status,'active');
+ assert.equal(byId[upcoming].status,'scheduled');
+ assert.equal(byId[naturallyExpired].status,'expired');
+ assert.equal(byId[administrativelyExpired].status,'expired');
+ assert.equal(byId[manuallyEnded].status,'expired');
+ assert.equal(byId[manuallyEnded].ended,true);
 });

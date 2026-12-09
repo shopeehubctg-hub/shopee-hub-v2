@@ -229,7 +229,7 @@ export async function GET(request: Request) {
     .where(packageId?and(packageScope,eq(packages.id,packageId),isNull(packages.deletedAt)):packageScope)
     .orderBy(desc(packages.updatedAt));
   const rows=allRows.filter(row=>row.deletedAt===null
-    &&(!calculatorReprice||row.status==="active"||row.status==="scheduled"));
+    &&(!calculatorReprice||row.status==="active"||row.status==="scheduled"||row.status==="expired"));
   if (!rows.length) {
     if(packageId)return Response.json({error:"Package not found"},{status:404,headers:{"Cache-Control":"private, no-store"}});
     if(calculatorReprice)return Response.json({packages:[]},{headers:{"Cache-Control":"private, no-store"}});
@@ -287,9 +287,10 @@ export async function GET(request: Request) {
       currentPlatforms.sort((a,b)=>Number(b.packageSku===primarySku)-Number(a.packageSku===primarySku));
       return {
         ...row,
-        status:["active","scheduled","expired"].includes(row.status)
+        status:calculatorReprice&&row.status==="expired" ? "expired" : ["active","scheduled","expired"].includes(row.status)
           ? packageLifecycleStatus(versionPrices,version?.calculatorSettings,today)
           : row.status,
+        ...(calculatorReprice&&endedVersion ? {ended:true} : {}),
         storeName:storeNames.get(row.storeId) ?? "Accessible Store",
         storePlatform:scopedStores.find(store=>store.id===row.storeId)?.platform,
         packageSku:currentPlatforms[0]?.packageSku ?? row.packageSku,
@@ -353,7 +354,7 @@ export async function GET(request: Request) {
     });
   if(historyOnly)return Response.json({environment:deploymentTarget(),packageId:rows[0].id,storeId:rows[0].storeId,history:result[0].history??[]},{headers:{"Cache-Control":"private, no-store"}});
   return Response.json({
-    packages:calculatorReprice?result.filter(eligibleRepriceTarget):result,
+    packages:calculatorReprice?result.filter(item=>item.status==="expired"||eligibleRepriceTarget(item)):result,
     uploadFolderShortcuts,
     environment:deploymentTarget(),
     source:"database",

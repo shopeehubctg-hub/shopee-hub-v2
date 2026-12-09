@@ -6,7 +6,7 @@ import type {RecurringCampaignRule} from './recurring-campaign';
 import type {CalculatorSnapshot} from './calculator-types';
 
 export type RepriceType='non_campaign'|'campaign'|'normal_early'|'normal_late';
-export type RepriceTarget={id:string;storeId:string;name:string;packageSku:string;version:number;status:string;platforms?:{platform:string;packageSku:string}[];pendingVersion?:number|null;sheetSyncStatus?:string;calculatorSettings?:Record<string,unknown>|null;recurringCampaign?:RecurringCampaignRule|null;priceSchedules?:{market:string;priceType:string;originalPrice:number;sellingPrice:number;effectiveFrom:string;effectiveTo:string|null}[]};
+export type RepriceTarget={id:string;storeId:string;name:string;packageSku:string;version:number;status:string;platforms?:{platform:string;packageSku:string}[];pendingVersion?:number|null;sheetSyncStatus?:string;ended?:boolean;calculatorSettings?:Record<string,unknown>|null;recurringCampaign?:RecurringCampaignRule|null;priceSchedules?:{market:string;priceType:string;originalPrice:number;sellingPrice:number;effectiveFrom:string;effectiveTo:string|null}[]};
 export type RepriceRow={id:string;name:string;targetId?:string;scenarios:CalculatorSnapshot[]};
 export const threeRepriceTypes = ['normal_early', 'campaign', 'normal_late'] as const;
 type SavedPrice = {currency?:string;market:string;priceType:string;originalPrice:number;sellingPrice:number};

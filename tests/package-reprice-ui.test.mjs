@@ -8,6 +8,9 @@ test('independent old settings, default unchecked, stable targets, partial failu
  const dom=new JSDOM('<div id="root"></div>',{url:'https://staging.test'});const globals={window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,Event:dom.window.Event,MouseEvent:dom.window.MouseEvent,IS_REACT_ACT_ENVIRONMENT:true};const prior=Object.fromEntries([...Object.keys(globals),'fetch'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));for(const[k,v]of Object.entries(globals))Object.defineProperty(globalThis,k,{value:v,writable:true,configurable:true});
  const calls=[];let fail=true,completed;
  const loadedTargets=structuredClone(targets);
+ loadedTargets.push({...loadedTargets[0],id:'ended',name:'Ended package',packageSku:'ENDED-SKU',
+  platforms:[{platform:'Shopee',packageSku:'ENDED-SKU-2'}],status:'expired',ended:true});
+ loadedTargets.push({...loadedTargets[0],id:'expired',name:'Expired package',packageSku:'EXPIRED-SKU',status:'expired'});
  loadedTargets[1].platforms=[{platform:'Shopee',packageSku:'SKU2'}];
  loadedTargets[1].priceSchedules.forEach(price=>Object.assign(price,{originalPrice:75,sellingPrice:60}));
  globalThis.fetch=async(url,init={})=>{if(!init.method)return{ok:true,json:async()=>({packages:loadedTargets,environment:'staging'})};const body=JSON.parse(init.body);calls.push({url,body});if(url.includes('calculator-exports'))return{ok:true,json:async()=>({rows:[{id:crypto.randomUUID()}]})};if(body.packageId==='p3'&&fail){fail=false;throw Error('Connection interrupted');}return{ok:true,status:200,json:async()=>({ok:true,saved:true,packageId:body.packageId,...(body.replacement?{replacementPackageId:'replacement'}:{})})};};
@@ -17,6 +20,12 @@ test('independent old settings, default unchecked, stable targets, partial failu
  assert.equal(cards[0].querySelector('input[type=number]').value,'100');assert.equal(cards[1].querySelector('input[type=number]').value,'200');assert.equal(cards[2].querySelector('input[type=number]').value,'300');
  await act(async()=>{cards[0].querySelector('input[type=checkbox]').click();cards[2].querySelector('input[type=checkbox]').click();});await click('Review & Update (2)');
  const selects=[...document.querySelectorAll('.reprice-dialog select[aria-label]')];assert.deepEqual(selects.map(s=>s.value),['p1','p3']);assert.equal(document.querySelectorAll('.reprice-dialog select').length,2);
+ for(const select of selects){
+  assert.equal(select.querySelector('option[value="ended"]').disabled,true);
+  assert.match(select.querySelector('option[value="ended"]').textContent,/ENDED-SKU-2.*Ended/);
+  assert.equal(select.querySelector('option[value="expired"]').disabled,true);
+  assert.match(select.querySelector('option[value="expired"]').textContent,/EXPIRED-SKU.*Expired/);
+ }
  assert.equal(document.querySelectorAll('.reprice-dialog input[type=checkbox]').length,0);
  assert.equal(document.querySelectorAll('.reprice-dialog .reprice-compare-row').length,6);
  const select=selects[0];
