@@ -7,7 +7,7 @@ const routeBuild={entryPoints:['app/api/packages/route.ts'],bundle:true,write:fa
  b.onResolve({filter:/^\.\/image-drive$/},()=>({path:'image-drive',namespace:'fixture'}));
  b.onResolve({filter:/\.\/compact-read$/},()=>({path:'compact',namespace:'fixture'}));
  b.onResolve({filter:/\/deployment-isolation$/},()=>({path:"isolation",namespace:"fixture"}));b.onResolve({filter:/\/db\/schema$/},()=>({path:'schema',namespace:'fixture'}));b.onResolve({filter:/\/db$/},()=>({path:'db',namespace:'fixture'}));b.onResolve({filter:/^drizzle-orm$/},()=>({path:'drizzle',namespace:'fixture'}));b.onResolve({filter:/\/chatgpt-auth$/},()=>({path:'auth',namespace:'fixture'}));b.onResolve({filter:/\/module-access$/},()=>({path:'access',namespace:'fixture'}));b.onResolve({filter:/\.\/history-sync$/},()=>({path:'sync',namespace:'fixture'}));b.onResolve({filter:/\.\/version-change-summary$/},()=>({path:'summary',namespace:'fixture'}));
- b.onLoad({filter:/.*/,namespace:'fixture'},({path})=>({contents:({'image-drive':`export const packageDriveTenant=()=>null;export const packageDriveUploadsEnabled=()=>false;`,'store-scope':`export async function dbStoreAccessIds(db,m){return new Set(globalThis.marketFixture.stores.filter(s=>s.tenantId===m.tenantId).map(s=>s.id));}`,compact:`export async function readCompactPackageRows(db,ids){const s=globalThis.marketFixture;const selected=new Set();for(const id of ids){const v=s.versions.filter(v=>v.packageId===id).toSorted((a,b)=>b.version-a.version);for(const row of [v[0],v.find(v=>v.sheetSyncStatus==='synced'),v[0]?.calculatorSettings?._packageEnded===true?v[1]:null])if(row)selected.add(row.id);}return [s.versions.filter(v=>ids.includes(v.packageId)&&selected.has(v.id)).toSorted((a,b)=>b.version-a.version),s.prices.filter(p=>ids.includes(p.packageId)&&selected.has(p.versionId)).toSorted((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))),s.skus.filter(p=>ids.includes(p.packageId)&&selected.has(p.versionId))];}`,isolation:`export const deploymentTarget=()=>globalThis.marketFixture?.environment??"local";`,schema,db:`export const getDb=async()=>globalThis.marketFixture.db;`,auth:`export const getChatGPTUser=async()=>globalThis.marketFixture.actor;`,access:`export const canAccessModule=async(db,m)=>m.active&&globalThis.marketFixture.moduleAllowed;export const canAccessStore=async(db,m,id)=>m.active&&globalThis.marketFixture.stores.some(s=>s.id===id&&s.tenantId===m.tenantId);`,drizzle:`export const sql=(chunks,...values)=>({chunks:[...chunks],values});sql.join=(values)=>({values});export const eq=(c,v)=>r=>r[c.key]===v;export const isNull=c=>r=>r[c.key]==null;export const and=(...f)=>r=>f.every(x=>x(r));export const inArray=(c,v)=>r=>v.includes(r[c.key]);export const desc=c=>({column:c,direction:-1});`,sync:`export async function syncHistoryToGoogleSheet(payload){const s=globalThis.marketFixture;s.deliveries.push(payload);if(s.syncGate)await s.syncGate;return {status:'synced'};}`,summary:`export const versionChangeSummary=async()=> 'Package update';`})[path]}));
+ b.onLoad({filter:/.*/,namespace:'fixture'},({path})=>({contents:({'image-drive':`export const packageDriveTenant=()=>null;export const packageDriveUploadsEnabled=()=>false;`,'store-scope':`export async function dbStoreAccessIds(db,m){return new Set(globalThis.marketFixture.stores.filter(s=>s.tenantId===m.tenantId).map(s=>s.id));}`,compact:`export async function readCompactPackageRows(db,ids){const s=globalThis.marketFixture;const selected=new Set();for(const id of ids){const v=s.versions.filter(v=>v.packageId===id).toSorted((a,b)=>b.version-a.version);for(const row of [v[0],v.find(v=>v.sheetSyncStatus==='synced'),v[0]?.calculatorSettings?._packageEnded===true?v[1]:null])if(row)selected.add(row.id);}return [s.versions.filter(v=>ids.includes(v.packageId)&&selected.has(v.id)).toSorted((a,b)=>b.version-a.version),s.prices.filter(p=>ids.includes(p.packageId)&&selected.has(p.versionId)).toSorted((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))),s.skus.filter(p=>ids.includes(p.packageId)&&selected.has(p.versionId))];}`,isolation:`export const deploymentTarget=()=>globalThis.marketFixture?.environment??"local";`,schema,db:`export const getDb=async()=>globalThis.marketFixture.db;`,auth:`export const getChatGPTUser=async()=>globalThis.marketFixture.actor;`,access:`export const canAccessModule=async(db,m)=>m.active&&globalThis.marketFixture.moduleAllowed;export const canAccessStore=async(db,m,id)=>m.active&&globalThis.marketFixture.stores.some(s=>s.id===id&&s.tenantId===m.tenantId);`,drizzle:`export const sql=(chunks,...values)=>({chunks:[...chunks],values});sql.join=(values)=>({values});export const eq=(c,v)=>r=>r[c.key]===v;export const lt=(c,v)=>r=>r[c.key]<v;export const isNull=c=>r=>r[c.key]==null;export const and=(...f)=>r=>f.every(x=>x(r));export const inArray=(c,v)=>r=>v.includes(r[c.key]);export const desc=c=>({column:c,direction:-1});`,sync:`export async function syncHistoryToGoogleSheet(payload){const s=globalThis.marketFixture;s.deliveries.push(payload);if(s.syncGate)await s.syncGate;return {status:'synced'};}`,summary:`export const versionChangeSummary=async()=> 'Package update';`})[path]}));
 }}]};
 const built=await build(routeBuild);
 const inventoryBuilt=await build({...routeBuild,entryPoints:['app/api/inventory-skus/route.ts']});
@@ -242,4 +242,43 @@ test('Calculator selection keeps expired records distinct from ongoing and upcom
  assert.equal(byId[administrativelyExpired].status,'expired');
  assert.equal(byId[manuallyEnded].status,'expired');
  assert.equal(byId[manuallyEnded].ended,true);
+});
+
+test('an expired or ended package cannot be edited, republished, or revived by retry', async()=>{
+ const current=payload(['MY']).priceSchedules.map(p=>({...p,effectiveFrom:'2020-01-01',effectiveTo:'2099-12-31'}));
+ const old=current.map(p=>({...p,effectiveTo:'2020-01-31'}));
+ for(const scenario of ['dates elapsed','stored expired','ended']){
+  const state=fixture('MY');
+  state.environment='staging';
+  const initial={...payload(['MY']),mode:'publish',priceSchedules:scenario==='dates elapsed'?old:current};
+  const made=await POST(request(initial));
+  assert.equal(made.status,201,JSON.stringify(await made.clone().json()));
+  const packageId=(await made.json()).packageId;
+  state.packages[0].status=scenario==='stored expired'?'expired':'active';
+  if(scenario==='ended')state.versions[0].calculatorSettings._packageEnded=true;
+  const retryPayload={...initial,packageId,expectedVersion:1,priceSchedules:current.map(p=>({...p,sellingPrice:80}))};
+  const edit=await POST(request(retryPayload));
+  assert.equal(edit.status,409);
+  assert.equal((await edit.json()).code,'PACKAGE_EXPIRED');
+  const patch=action=>PATCH(new Request('https://test.local/api/packages',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,packageId})}));
+  assert.equal((await patch('publish')).status,409);
+  assert.equal(state.versions.length,1);
+  assert.equal(state.deliveries.length,0);
+
+  if(scenario!=='ended'){
+   state.versions.push({...state.versions[0],id:'pending',version:2,sheetSyncStatus:'failed'});
+   state.prices.push(...state.prices.filter(p=>p.versionId!=='pending').map(p=>({...p,versionId:'pending',effectiveTo:'2099-12-31'})));
+   const retry=await patch('retry');
+   assert.equal(retry.status,409,scenario);
+   assert.equal((await retry.json()).code,'PACKAGE_EXPIRED');
+   assert.equal(state.versions.at(-1).sheetSyncStatus,'failed');
+   assert.equal(state.deliveries.length,0);
+  }
+
+  const newBody={...initial,name:'New package',priceSchedules:current};
+  assert.equal((await POST(request(newBody))).status,409);
+  const create=await POST(request({...newBody,platforms:[{platform:'Shopee',packageSku:'NEW-TEST-SKU'}]}));
+  assert.equal(create.status,201,JSON.stringify(await create.clone().json()));
+  assert.equal((await create.json()).status,'active');
+ }
 });
