@@ -35,6 +35,7 @@
 .pg-summary > div + div { border-left: 1px solid var(--line); }
 .pg-summary dd { margin: 3px 0 0; color: var(--navy); font-size: clamp(19px, 2vw, 27px); font-weight: 800; font-variant-numeric: tabular-nums; }
 .pg-period { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 14px; }
+.pg-coverage-partial { font-weight: 700; color: var(--ink); }
 .pg-sample { font-weight: 700; color: var(--navy); }
 .pg-status { padding-top: 14px; }
 .pg-status p, .pg-error { margin: 0; }

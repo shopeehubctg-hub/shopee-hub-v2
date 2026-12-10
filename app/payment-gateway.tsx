@@ -10,6 +10,7 @@ type ReportResponse = {
   months: string[];
   report: PaymentReport | null;
   sample?: boolean;
+  coverage?: { eligibleStores: number; reportingStores: number };
 };
 
 const palette = ["var(--navy)", "#3d809c", "var(--red)", "#6a93a2", "#535e85", "#a76e33", "#267568", "#926780", "#71808f"];
@@ -53,7 +54,8 @@ export function PaymentGateway({ storeId, storePlatform, refreshKey }: { storeId
   const [downloading, setDownloading] = useState(false);
   const downloadRequest = useRef<AbortController | null>(null);
   useEffect(() => () => downloadRequest.current?.abort(), []);
-  const validStore = Boolean(storeId && storeId !== "all" && isShopeePaymentPlatform(storePlatform));
+  const allStores = storeId === "all";
+  const validStore = allStores || Boolean(storeId && isShopeePaymentPlatform(storePlatform));
   const query = new URLSearchParams({ storeId, month });
   const endpoint = `/api/payment-gateway?${query}`;
   useEffect(() => {
@@ -62,7 +64,7 @@ export function PaymentGateway({ storeId, storePlatform, refreshKey }: { storeId
     fetch(endpoint, { cache: "no-store", signal: controller.signal }).then(async (response) => {
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Could not load the payment report.");
-      if (!controller.signal.aborted) setData(body);
+      if (!controller.signal.aborted) { setData(body); setFailure(""); }
     }).catch((error: Error) => {
       if (!controller.signal.aborted) setFailure(error.message);
     });
@@ -70,6 +72,8 @@ export function PaymentGateway({ storeId, storePlatform, refreshKey }: { storeId
   }, [endpoint, validStore, attempt, refreshKey]);
 
   const report = data?.month === month && !failure ? data.report : null;
+  const coverage = data?.month === month && !failure ? data.coverage : undefined;
+  const coverageLabel = coverage ? `${coverage.reportingStores} of ${coverage.eligibleStores} stores reporting` : "";
   const months = [...new Set([month, previousMalaysiaMonth(), ...(data?.months ?? [])])].sort().reverse();
   const period = reportPeriod(month);
   async function downloadReport() {
@@ -110,7 +114,7 @@ export function PaymentGateway({ storeId, storePlatform, refreshKey }: { storeId
     <header className="pg-heading">
       <div>
         <h2 id="pg-title">{OVERVIEW_PAYMENT_GATEWAY_PERMISSION.label}</h2>
-        <p>Shopee Malaysia · Income Released</p>
+        <p>{allStores ? "All Stores · " : ""}Shopee Malaysia · Income Released</p>
       </div>
       {validStore && <div className="pg-controls">
         <label>Month <select value={month} disabled={downloading} onChange={(event) => {
@@ -129,14 +133,15 @@ export function PaymentGateway({ storeId, storePlatform, refreshKey }: { storeId
     {!validStore ? <p className="pg-status">Select a Shopee Malaysia store from the Project menu to view its payment report.</p>
       : failure ? <div className="pg-status" role="alert"><p>{failure}</p><button type="button" onClick={() => { setFailure(""); setData(null); setAttempt((n) => n + 1); }}>Retry</button></div>
       : data?.month !== month ? <p className="pg-status" role="status">Loading payment report…</p>
-      : !report ? <p className="pg-status" role="status">Awaiting the Income Released report for {monthName.format(date(period.from))}.</p>
+      : coverage?.eligibleStores === 0 ? <p className="pg-status" role="status">No Shopee Malaysia stores are available in your current access.</p>
+      : !report ? <p className="pg-status" role="status">Awaiting the Income Released report for {monthName.format(date(period.from))}.{coverageLabel && <> {coverageLabel}.</>}</p>
       : <>
         <dl className="pg-summary">
           <div><dt>Total orders</dt><dd>{report.totalOrders.toLocaleString("en-MY")}</dd></div>
           <div><dt>SPayLater orders</dt><dd>{report.spayLaterOrders.toLocaleString("en-MY")}</dd></div>
           <div><dt>SPayLater share</dt><dd>{report.totalOrders ? shares.format(reportShare(report.spayLaterOrders, report.totalOrders)) : "—"}</dd></div>
         </dl>
-        <p className="pg-period">{dayName.format(date(period.from))} – {dayName.format(date(period.to))}{data.sample && <span className="pg-sample">Staging sample data</span>}</p>
+        <p className="pg-period">{dayName.format(date(period.from))} – {dayName.format(date(period.to))}{coverageLabel && <span className={coverage?.reportingStores === coverage?.eligibleStores ? "" : "pg-coverage-partial"}>{coverageLabel}</span>}{data.sample && <span className="pg-sample">Staging sample data</span>}</p>
         <div className="pg-breakdowns">
           <Breakdown title="Payment Method Breakdown" column="Payment method" share="% of total" rows={report.methods} total={report.totalOrders} />
           {report.spayLaterOrders

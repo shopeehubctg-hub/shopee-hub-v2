@@ -3,7 +3,7 @@ import ExcelJS from "exceljs";
 import { addPaymentDoughnuts } from "./payment-gateway-excel-charts";
 import { reportPeriod, reportShare, type PaymentCount, type PaymentReport } from "./payment-gateway-model.mjs";
 
-export async function paymentGatewayExcel(storeName: string, report: PaymentReport, sample: boolean) {
+export async function paymentGatewayExcel(storeName: string, report: PaymentReport, sample: boolean, coverage?: string) {
   const workbook = new ExcelJS.Workbook();
   const charts: { title: string; rows: PaymentCount[]; startRow: number }[] = [];
   const month = new Intl.DateTimeFormat("en-MY", { month: "long", year: "numeric", timeZone: "UTC" })
@@ -15,6 +15,7 @@ export async function paymentGatewayExcel(storeName: string, report: PaymentRepo
   const { from, to } = reportPeriod(report.month);
   sheet.addRow([`Income Released · ${from} to ${to}${sample ? " · Staging sample data" : ""}`]).font = { italic: true };
   sheet.addRow(["Total Orders:", report.totalOrders]).font = { bold: true };
+  if (coverage) sheet.addRow([coverage]).font = { italic: true };
   const table = (label: string, rows: PaymentCount[], total: number, shareLabel: string) => {
     sheet.addRow([]);
     const heading = sheet.addRow([label, "Orders", shareLabel]);

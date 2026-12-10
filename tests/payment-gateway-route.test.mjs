@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { build } from "esbuild";
+import { PgDialect } from "drizzle-orm/pg-core";
 import xlsx from "xlsx";
 import { previousMalaysiaMonth } from "../app/payment-gateway-model.mjs";
 
 const mocks = new Map([
   ["server-only", ""],
+  ["db", "export const getDb = async () => ({ execute: query => globalThis.paymentTest.aggregateRead(query) });"],
   ["deployment-isolation", "export const deploymentTarget = () => globalThis.paymentTest.environment;"],
   ["chatgpt-auth", "export const getChatGPTUser = async () => globalThis.paymentTest.user;"],
   ["store-access", "export const restStoreAccessIds = async () => globalThis.paymentTest.stores;"],
@@ -35,6 +37,41 @@ const reset = () => {
     role: "customer", modules: ["overview", "overview_payment_gateway"], storeMode: "selected", platform: "Shopee MY", environment: "production",
     stores: new Set([store]), assigned: null, serviceVersion: "3",
     calls: [], row: { report: data, workbook_id: "example-workbook", workbook_sheet_gid: 35 } };
+  const dialect = new PgDialect();
+  state.stores = new Set([store, "shopee-second", "shopee-awaiting", "shopee-singapore", "shopee-ended"]);
+  state.aggregateAssignments = [];
+  state.aggregateReports = new Map([
+    [store, data],
+    ["shopee-second", { month, totalOrders: 5,
+      methods: [{ label: "online banking", orders: 1 }, { label: "SPayLater", orders: 4 }],
+      installments: [{ label: "6x", orders: 4 }] }],
+    ["shopee-singapore", data],
+    ["shopee-hidden", data],
+  ]);
+  state.aggregateRead = (query) => {
+    const { sql, params } = dialect.sqlToQuery(query);
+    state.calls.push(sql);
+    if (sql.includes("from public.stores")) {
+      assert.deepEqual(params, [state.tenant, state.tenant, 7, state.storeMode === "all" && state.role !== "superadmin", 7]);
+      assert.match(sql, /s\.service_status = 'active'/);
+      assert.match(sql, /public\.permission_effective_stores/);
+      assert.match(sql, /grant_row\.enabled and grant_row\.service_access_version = s\.service_status_version/);
+      return [...state.stores].filter(id => id !== "shopee-ended" && (!params[3] ||
+        state.aggregateAssignments.some(row => row.store_id === id && row.service_access_version === state.serviceVersion)))
+        .map(id => ({ id, platform: id === "shopee-singapore" ? "Shopee SG" : "Shopee MY" }));
+    }
+    assert.match(sql, /order by v.version desc limit 1/);
+    assert.match(sql, /v\.tenant_id = \$2 and v\.store_id = scope\.store_id/);
+    assert.match(sql, /v\.tenant_id = \$4\s+and v\.report_month between date '2000-01-01' and \$5/);
+    const [ids, tenant, exactMonth, monthsTenant, latest] = params;
+    assert.equal(tenant, state.tenant);
+    assert.equal(monthsTenant, state.tenant);
+    assert.equal(latest, month + "-01");
+    assert.equal(exactMonth, month + "-01");
+    assert.ok(ids.every(id => state.stores.has(id) && !["shopee-singapore", "shopee-ended"].includes(id)));
+    const reports = ids.flatMap(id => state.aggregateReports.has(id) ? [state.aggregateReports.get(id)] : []);
+    return [{ reports, months: reports.length ? [month] : [] }];
+  };
   state.db = (path, options) => {
     state.calls.push(path);
     if (path.startsWith("customer_users?")) return [{ id: 7, tenant_id: state.tenant, active: state.active, role: state.role, store_access_mode: state.storeMode }];
@@ -169,4 +206,62 @@ test("the master Google file link requires a Production Super Admin", async () =
   const download = await GET(request(store, "xlsx"));
   const workbook = xlsx.read(Buffer.from(await download.arrayBuffer()), { type: "buffer" });
   assert.match(workbook.Sheets["Payment Gateway"].A2.v, /Staging sample data/);
+});
+
+test("All Stores sums only the viewer's assigned Malaysia reports and exports the identical coverage", async () => {
+  const state = reset();
+  const result = await GET(request("all"));
+  assert.equal(result.status, 200);
+  const payload = await result.json();
+  assert.deepEqual(payload.coverage, { eligibleStores: 3, reportingStores: 2 });
+  assert.equal(payload.report.totalOrders, 8);
+  assert.equal(payload.report.spayLaterOrders, 5);
+  assert.deepEqual(payload.report.methods, [{ label: "SPayLater", orders: 5 }, { label: "Online Banking", orders: 3 }]);
+  assert.deepEqual(payload.report.installments, [{ label: "3x", orders: 1 }, { label: "6x", orders: 4 }]);
+  assert.deepEqual(payload.months, [month]);
+  assert.equal(payload.workbookUrl, undefined);
+  assert.doesNotMatch(JSON.stringify(payload), /shopee-|example-workbook/);
+
+  const response = await GET(request("all", "xlsx"));
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-disposition"), /all-stores/);
+  const workbook = xlsx.read(Buffer.from(await response.arrayBuffer()), { type: "buffer" });
+  const sheet = workbook.Sheets["Payment Gateway"];
+  assert.equal(sheet.A1.v, "All Stores");
+  assert.equal(sheet.B3.v, 8);
+  assert.match(sheet.A4.v, /2 of 3/);
+
+  state.stores.delete("shopee-second");
+  const refreshed = await (await GET(request("all"))).json();
+  assert.equal(refreshed.report.totalOrders, 3);
+  assert.deepEqual(refreshed.coverage, { eligibleStores: 2, reportingStores: 1 });
+});
+
+test("All Stores keeps verified zero distinct from missing, and rechecks permission on download", async () => {
+  const state = reset();
+  state.aggregateReports = new Map([[store, { month, totalOrders: 0, verifiedZero: true, methods: [], installments: [] }]]);
+  const partialZero = await (await GET(request("all"))).json();
+  assert.equal(partialZero.report.totalOrders, 0);
+  assert.equal(partialZero.report.verifiedZero, undefined);
+  assert.equal((await GET(request("all", "xlsx"))).status, 200);
+  state.aggregateReports.clear();
+  const awaiting = await (await GET(request("all"))).json();
+  assert.equal(awaiting.report, null);
+  assert.equal(awaiting.coverage.reportingStores, 0);
+  assert.equal((await GET(request("all", "xlsx"))).status, 404);
+  state.modules = ["overview"];
+  assert.equal((await GET(request("all"))).status, 403);
+  assert.equal((await GET(request("all", "xlsx"))).status, 403);
+});
+
+test("All Stores cannot use an ordinary all-mode account to bypass explicit current shop assignments", async () => {
+  const state = reset();
+  state.storeMode = "all";
+  const empty = await (await GET(request("all"))).json();
+  assert.deepEqual(empty.coverage, { eligibleStores: 0, reportingStores: 0 });
+  assert.equal(empty.report, null);
+  state.aggregateAssignments = [{ store_id: store, service_access_version: "3" }, { store_id: "shopee-second", service_access_version: "2" }];
+  const current = await (await GET(request("all"))).json();
+  assert.deepEqual(current.coverage, { eligibleStores: 1, reportingStores: 1 });
+  assert.equal(current.report.totalOrders, 3);
 });
