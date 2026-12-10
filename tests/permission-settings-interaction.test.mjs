@@ -41,7 +41,10 @@ test('Super Admin can independently grant Permission Settings; default is off',a
   await click(document.querySelector('.user-access-row .edit-access'));
   const toggle=[...document.querySelectorAll('.access-modal label')].find(label=>label.textContent.includes('Permission Settings'))?.querySelector('input');
   assert.ok(toggle);assert.equal(toggle.checked,false);
-  assert.equal(document.querySelectorAll('.access-check-grid.modules label').length,12);
+  const section = [...document.querySelectorAll('.access-check-grid.modules label')]
+    .find(label => label.textContent.trim() === 'Payment Insights')?.querySelector('input');
+  assert.ok(section);
+  assert.equal(section.checked,false);
   await click(toggle);
   assert.equal(toggle.checked,true);
   await click([...document.querySelectorAll('.access-modal button')].find(button=>button.textContent.trim()==='Save user access'));
@@ -51,6 +54,7 @@ test('Super Admin can independently grant Permission Settings; default is off',a
   assert.match(posted.requestId,/^[0-9a-f-]{36}$/);
   assert.equal(posted.moduleAccessMode,'custom');
   assert.equal(posted.enabledModules.includes('permission_settings'),false);
+  assert.equal(posted.enabledModules.includes('overview_payment_gateway'),false);
  });
 });
 
