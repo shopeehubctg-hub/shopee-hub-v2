@@ -21,7 +21,7 @@ export function isPortalModuleId(value: unknown): value is PortalModuleId {
 
 export const OVERVIEW_LEADERBOARD_PERMISSION = {id:"overview_leaderboard",label:"Leaderboard",description:"Overview leaderboard section"} as const;
 export const OVERVIEW_STORE_SALES_PERMISSION = {id:"overview_store_sales",label:"Store Daily Sales",description:"Selected-store daily and monthly sales"} as const;
-export const OVERVIEW_PAYMENT_GATEWAY_PERMISSION = {id:"overview_payment_gateway",label:"Customer Payment Methods",description:"Shopee Malaysia customer payment methods, SPayLater instalments and Excel downloads in Overview"} as const;
+export const OVERVIEW_PAYMENT_GATEWAY_PERMISSION = {id:"overview_payment_gateway",label:"Payment Insights",description:"Shopee Malaysia customer payment methods, SPayLater instalments and Excel downloads in Overview"} as const;
 export const ALL_PERMISSION_IDS:PortalModuleId[] = [...ALL_PORTAL_MODULE_IDS,"overview_leaderboard","overview_leaderboard_all_stores","overview_store_sales",OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id];
 // The all-store leaderboard scope is also intentionally never a tenant-wide release.
 export const RELEASABLE_PERMISSION_IDS:PortalModuleId[] = ALL_PERMISSION_IDS.filter(id=>id!=="overview_leaderboard_all_stores"&&id!=="health"&&id!==OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id);
