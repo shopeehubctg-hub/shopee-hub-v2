@@ -12,7 +12,7 @@ const routeBuild={entryPoints:['app/api/packages/route.ts'],bundle:true,write:fa
 const built=await build(routeBuild);
 const inventoryBuilt=await build({...routeBuild,entryPoints:['app/api/inventory-skus/route.ts']});
 const {GET:inventoryGET,PATCH:inventoryPATCH}=await import(`data:text/javascript;base64,${Buffer.from(inventoryBuilt.outputFiles[0].text).toString('base64')}`);
-const {POST,GET,PATCH}=await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`);
+const {POST,GET,PATCH,DELETE}=await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`);
 const routeModule=async path=>{const b=await build({...routeBuild,entryPoints:[path]});return import(`data:text/javascript;base64,${Buffer.from(b.outputFiles[0].text).toString('base64')}`);};
 const {POST:exportPOST}=await routeModule('app/api/calculator-exports/route.ts');
 const {POST:reviewPOST}=await routeModule('app/api/package-batch-review/route.ts');
@@ -244,7 +244,7 @@ test('Calculator selection keeps expired records distinct from ongoing and upcom
  assert.equal(byId[manuallyEnded].ended,true);
 });
 
-test('an expired or ended package cannot be edited, republished, or revived by retry', async()=>{
+test('an expired or ended package cannot be edited, republished, revived by retry, or removed', async()=>{
  const current=payload(['MY']).priceSchedules.map(p=>({...p,effectiveFrom:'2020-01-01',effectiveTo:'2099-12-31'}));
  const old=current.map(p=>({...p,effectiveTo:'2020-01-31'}));
  for(const scenario of ['dates elapsed','stored expired','ended']){
@@ -274,6 +274,13 @@ test('an expired or ended package cannot be edited, republished, or revived by r
    assert.equal(state.versions.at(-1).sheetSyncStatus,'failed');
    assert.equal(state.deliveries.length,0);
   }
+
+  const auditBeforeRemoval=state.audit.length;
+  const removal=await DELETE(new Request('https://test.local/api/packages',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({packageId})}));
+  assert.equal(removal.status,409,scenario);
+  assert.equal((await removal.json()).code,'PACKAGE_EXPIRED');
+  assert.equal(state.packages[0].deletedAt,null);
+  assert.equal(state.audit.length,auditBeforeRemoval);
 
   const newBody={...initial,name:'New package',priceSchedules:current};
   assert.equal((await POST(request(newBody))).status,409);

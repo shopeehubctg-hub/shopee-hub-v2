@@ -796,13 +796,31 @@ export async function DELETE(request:Request) {
     if(!await canAccessModule(db,membership,"packages"))return Response.json({error:"Packages & Pricing is not enabled"},{status:403});
     const body=await request.json().catch(()=>null) as {packageId?:unknown}|null;
     if(typeof body?.packageId!=="string")return Response.json({error:"Package ID required"},{status:400});
-    const [item]=await db.select().from(packages).where(and(eq(packages.id,body.packageId),eq(packages.tenantId,membership.tenantId),isNull(packages.deletedAt))).limit(1);
-    if(!item||!await canAccessStore(db,membership,item.storeId))return Response.json({error:"Package not found"},{status:404});
-    const now=new Date().toISOString();
-    await db.transaction(async tx=>{
-      await tx.update(packages).set({deletedAt:now,deletedBy:user.email,updatedAt:now}).where(and(eq(packages.id,item.id),isNull(packages.deletedAt)));
+    const packageId=body.packageId;
+    return await db.transaction(async tx=>{
+      const scope=and(eq(packages.id,packageId),eq(packages.tenantId,membership.tenantId),isNull(packages.deletedAt));
+      const [item]=await tx.select().from(packages).where(scope).for("update").limit(1);
+      if(!item||!await canAccessStore(tx,membership,item.storeId))return Response.json({error:"Package not found"},{status:404});
+      if(item.status==="expired")return packageError("Saving",expiredPackageMessage,409,"PACKAGE_EXPIRED");
+      if(item.status!=="draft"&&item.status!=="review"){
+        const [latest]=await tx.select().from(packageVersions).where(eq(packageVersions.packageId,item.id)).orderBy(desc(packageVersions.version)).limit(1);
+        if(latest?.calculatorSettings?._packageEnded===true)return packageError("Saving",expiredPackageMessage,409,"PACKAGE_EXPIRED");
+        const [published]=latest?.sheetSyncStatus==="synced" ? [latest] : await tx.select().from(packageVersions)
+          .where(and(eq(packageVersions.packageId,item.id),eq(packageVersions.sheetSyncStatus,"synced")))
+          .orderBy(desc(packageVersions.version)).limit(1);
+        if(!published)return packageError("Saving","The published package status could not be verified. Refresh and try again.",409);
+        const [prices,[store]]=await Promise.all([
+          tx.select().from(packagePrices).where(and(eq(packagePrices.packageId,item.id),eq(packagePrices.versionId,published.id))),
+          tx.select({platform:stores.platform}).from(stores).where(and(eq(stores.id,item.storeId),eq(stores.tenantId,membership.tenantId))).limit(1),
+        ]);
+        if(!store||!prices.length)return packageError("Saving","The published package status could not be verified. Refresh and try again.",409);
+        const today=marketToday(marketFromPlatform(store.platform));
+        if(publishedPackageIsExpired(item.status,prices,published.calculatorSettings,today))return packageError("Saving",expiredPackageMessage,409,"PACKAGE_EXPIRED");
+      }
+      const now=new Date().toISOString();
+      await tx.update(packages).set({deletedAt:now,deletedBy:user.email,updatedAt:now}).where(scope);
       await tx.insert(packageAuditLog).values({packageId:item.id,action:"deleted",detail:`Package ${item.name} removed from active listings; versions retained`,actor:user.email});
+      return Response.json({ok:true,packageId:item.id});
     });
-    return Response.json({ok:true,packageId:item.id});
   }catch(error){return saveFailure(error);}
 }
