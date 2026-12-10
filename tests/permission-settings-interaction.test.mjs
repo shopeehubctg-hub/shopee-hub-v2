@@ -42,7 +42,7 @@ test('Super Admin can independently grant Permission Settings; default is off',a
   const toggle=[...document.querySelectorAll('.access-modal label')].find(label=>label.textContent.includes('Permission Settings'))?.querySelector('input');
   assert.ok(toggle);assert.equal(toggle.checked,false);
   const section = [...document.querySelectorAll('.access-check-grid.modules label')]
-    .find(label => label.textContent.trim() === 'Payment Gateway')?.querySelector('input');
+    .find(label => label.textContent.trim() === 'Customer Payment Methods')?.querySelector('input');
   assert.ok(section);
   assert.equal(section.checked,false);
   await click(toggle);

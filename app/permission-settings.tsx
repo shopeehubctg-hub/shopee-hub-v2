@@ -716,7 +716,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
           <p>{data?.users.filter(user => selectedUsers.includes(user.id)).map(user => user.displayName || user.email).join(", ")}</p>
           {bulkAction === "revoke" && <p>Users who inherit this feature switch to Custom access. They keep their other current modules and stop following future role defaults.
             {bulkModule === "overview" && " Overview sections also become unavailable."}</p>}
-          {bulkAction === "grant" && bulkModule.startsWith("overview_") && bulkModule !== "overview_leaderboard_all_stores" && <p>{bulkModule === OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id ? "Users need Overview access before you can grant Payment Gateway." : "Overview will also be enabled where needed."}</p>}
+          {bulkAction === "grant" && bulkModule.startsWith("overview_") && bulkModule !== "overview_leaderboard_all_stores" && <p>{bulkModule === OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id ? `Users need Overview access before you can grant ${OVERVIEW_PAYMENT_GATEWAY_PERMISSION.label}.` : "Overview will also be enabled where needed."}</p>}
           {bulkModule === "overview_leaderboard_all_stores" && <p>{bulkAction === "grant"
             ? "This applies to users with Custom access and Leaderboard enabled. It lets them see all participating stores on the Leaderboard."
             : "Users with Leaderboard access will return to their assigned stores on the board."}</p>}

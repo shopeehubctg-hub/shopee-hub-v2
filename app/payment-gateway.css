@@ -10,7 +10,7 @@
   gap: 12px;
 }
 .pg-heading { justify-content: space-between; }
-.pg-heading h2 { color: var(--navy); margin: 0 0 4px; font-size: 21px; }
+.pg-heading h2 { color: var(--ink); margin: 0 0 4px; font-size: 21px; }
 .pg-heading p, .pg-period, .pg-status, .pg-summary dt { color: var(--muted); font-size: 13px; margin: 0; }
 .pg-controls label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .pg-controls select, .pg-download, .pg-status button {

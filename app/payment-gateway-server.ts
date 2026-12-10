@@ -70,7 +70,7 @@ export async function authorizePaymentStore(storeId: string) {
       method: "POST", body: JSON.stringify({ p_tenant: member.tenant_id, p_user_id: member.id }),
     });
     if (!modules.includes("overview") || !modules.includes(OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id)) {
-      return { error: paymentResponse({ error: "Payment Gateway access is required." }, 403) };
+      return { error: paymentResponse({ error: `${OVERVIEW_PAYMENT_GATEWAY_PERMISSION.label} access is required.` }, 403) };
     }
   }
   const tenant = encodeURIComponent(member.tenant_id);

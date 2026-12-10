@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { OVERVIEW_PAYMENT_GATEWAY_PERMISSION } from "./module-permissions";
 import { isShopeePaymentPlatform, previousMalaysiaMonth, reportPeriod, reportShare, type PaymentCount, type PaymentReport } from "./payment-gateway-model.mjs";
 import "./payment-gateway.css";
 
@@ -108,7 +109,7 @@ export function PaymentGateway({ storeId, storePlatform, refreshKey }: { storeId
   return <section id="payment-gateway" className="card pg-page" aria-labelledby="pg-title">
     <header className="pg-heading">
       <div>
-        <h2 id="pg-title">Payment Gateway</h2>
+        <h2 id="pg-title">{OVERVIEW_PAYMENT_GATEWAY_PERMISSION.label}</h2>
         <p>Shopee Malaysia · Income Released</p>
       </div>
       {validStore && <div className="pg-controls">
@@ -137,7 +138,7 @@ export function PaymentGateway({ storeId, storePlatform, refreshKey }: { storeId
         </dl>
         <p className="pg-period">{dayName.format(date(period.from))} – {dayName.format(date(period.to))}{data.sample && <span className="pg-sample">Staging sample data</span>}</p>
         <div className="pg-breakdowns">
-          <Breakdown title="Payment Methods" column="Payment method" share="% of total" rows={report.methods} total={report.totalOrders} />
+          <Breakdown title="Payment Method Breakdown" column="Payment method" share="% of total" rows={report.methods} total={report.totalOrders} />
           {report.spayLaterOrders
             ? <Breakdown title="SPayLater Instalments" column="Instalment plan" share="% of SPayLater" rows={report.installments} total={report.spayLaterOrders} />
             : <section className="pg-breakdown"><div className="pg-table-wrap"><h3>SPayLater Instalments</h3><p className="pg-status">No SPayLater orders this period.</p></div></section>}
