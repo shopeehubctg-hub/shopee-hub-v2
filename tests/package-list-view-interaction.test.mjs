@@ -49,7 +49,7 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  assert.equal(named('End package Pending').disabled,true);assert.equal(named('Select Pending for fulfillment sheet').disabled,true);assert.equal(named('Edit package Pending'),null);assert.ok(named('Retry Google Sheet sync for Pending version 2'));assert.ok(named('Create package Draft'));
  await click('Active');await click('Long Term');
  assert.equal(doc.querySelectorAll('.package-sheet tbody>tr').length,2);assert.equal(named('Select Long for fulfillment sheet').checked,false);
- assert.deepEqual([...doc.querySelectorAll('.package-sheet-name>strong')].map(n=>n.textContent),['Long','Legacy']);
+ assert.deepEqual([...doc.querySelectorAll('.package-sheet-name .package-change-name strong')].map(n=>n.textContent),['Long','Legacy']);
  await click('Monthly');assert.ok(!doc.querySelector('.package-sheet').textContent.includes('Not recorded'));assert.ok(doc.querySelector('.package-sheet').textContent.includes('Monthly'));
  await click('All types');await click('All');await click('Grid View');
  assert.equal(doc.querySelectorAll('.package-card').length,30);await click('Show more packages (8 remaining)');assert.equal(doc.querySelectorAll('.package-card').length,38);

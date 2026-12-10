@@ -19,7 +19,7 @@ export async function canAccessModule(db: Database, membership: { id:number; ten
   return effectiveAccessIds(membership.role,membership.moduleAccessMode,new Map(tenantRows.map(row=>[row.moduleId,row.enabled])),new Set(userRows.filter(row=>row.enabled&&!row.additiveGrant).map(row=>row.moduleId)),new Set(userRows.filter(row=>row.enabled&&row.additiveGrant).map(row=>row.moduleId))).includes(moduleId);
 }
 
-export async function canAccessStore(db:Database,membership:{id:number;tenantId:string;role:"customer"|"manager"|"superadmin";active:boolean;storeAccessMode:"all"|"selected"},storeId:string){
+export async function canAccessStore(db:Pick<Database,"execute">,membership:{id:number;tenantId:string;role:"customer"|"manager"|"superadmin";active:boolean;storeAccessMode:"all"|"selected"},storeId:string){
   if(!membership.active||!storeId||storeId==="all")return false;
   return (await dbStoreAccessIds(db,membership)).has(storeId);
 }

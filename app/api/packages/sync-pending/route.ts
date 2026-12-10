@@ -8,6 +8,7 @@ import { versionChangeSummary } from "../version-change-summary";
 import { storedChangeSummary } from "../email-change-summary";
 import { marketToday, packageLifecycleStatus } from "../../../package-lifecycle";
 import { packageHistoryAction } from "../../../package-ending";
+import {pendingPackageVersionIsExpired} from "../history-publish-eligibility";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -19,6 +20,7 @@ function eligibleVersion() {
     isNull(packages.deletedAt),
     inArray(packages.status, ["approved", "active", "scheduled", "expired"]),
     inArray(packageVersions.sheetSyncStatus, ["pending", "failed"]),
+    sql`(${packages.status}<>'expired' or ${packageVersions.calculatorSettings}->>'_packageEnded'='true')`,
     lt(packageVersions.createdAt, new Date(Date.now() - 120000).toISOString()),
     sql`not exists (select 1 from package_versions newer where newer.package_id = ${packages.id} and newer.version > ${packageVersions.version})`,
   );
@@ -55,34 +57,41 @@ export async function POST(request: Request) {
       return Response.json({ok:true,summary,version:current.version,source:wasStored ? "saved" : "backfilled"},{headers:{"Cache-Control":"no-store"}});
     }
     if (body.action === "pull") {
-      const rows = await db.select({item:packages,version:packageVersions,storeName:stores.name})
-        .from(packageVersions).innerJoin(packages,eq(packages.id,packageVersions.packageId))
-        .innerJoin(stores,eq(stores.id,packages.storeId)).where(eligibleVersion())
-        .orderBy(asc(packageVersions.createdAt)).limit(10);
-      const entries = await Promise.all(rows.map(async ({item,version,storeName}) => {
-        const [prices, skus] = await Promise.all([
-          db.select().from(packagePrices).where(eq(packagePrices.versionId,version.id)).orderBy(asc(packagePrices.market),asc(packagePrices.priceType),asc(packagePrices.effectiveFrom)),
-          db.select().from(packagePlatformSkus).where(eq(packagePlatformSkus.versionId,version.id)).orderBy(asc(packagePlatformSkus.platform),asc(packagePlatformSkus.packageSku)),
-        ]);
-        const meta = metadata(version.calculatorSettings);
-        const ended = version.calculatorSettings?._packageEnded === true;
-        const firstMarket = (meta?.market ?? item.market).split(",")[0];
-        const label = (type:string) => type === "campaign" ? "Campaign" : "Non-Campaign";
-        const sku = (platform:string) => skus.filter(row=>row.platform===platform).map(row=>row.packageSku).join(" | ");
-        return {versionId:version.id,payload:{
-          timestamp:version.createdAt,changeId:`${item.id}-v${version.version}`,projectOwner:version.createdBy,
-          store:storeName,packageName:meta?.name ?? item.name,version:version.version,
-          action:packageHistoryAction(version.calculatorSettings,version.version),
-          promotionType:ended?"Ended":prices.map(row=>`${priceMarket(row.market,row.currency)} ${label(row.priceType)}: ${row.promotionType==="custom"?"Custom":"Monthly"}`).join(" | "),
-          startDate:ended?version.effectiveFrom:prices.filter(row=>priceMarket(row.market,row.currency)===firstMarket).map(row=>`${label(row.priceType)} ${row.effectiveFrom}`).join(" | "),
-          endDate:ended?version.effectiveTo:prices.filter(row=>priceMarket(row.market,row.currency)===firstMarket).map(row=>`${label(row.priceType)} ${row.effectiveTo}`).join(" | "),
-          shopeeSku:sku("Shopee"),lazadaSku:sku("Lazada"),tiktokSku:sku("TikTok Shop"),
-          addedComponents:formatComponents(version.addedComponents),removedComponents:formatComponents(version.removedComponents),
-          currentComponents:formatComponents(version.components),changedBy:version.createdBy,syncStatus:"Synced",
-          changeSummary:await versionChangeSummary(db,version),
-        }};
-      }));
-      return Response.json({ok:true,entries},{headers:{"Cache-Control":"no-store"}});
+      const entries: {versionId:string; payload:Record<string,unknown>}[] = [];
+      // Skip expired versions without allowing them to delay newer History work.
+      for (let offset=0;entries.length<10;offset+=10) {
+        const rows = await db.select({item:packages,version:packageVersions,storeName:stores.name,storePlatform:stores.platform})
+          .from(packageVersions).innerJoin(packages,eq(packages.id,packageVersions.packageId))
+          .innerJoin(stores,eq(stores.id,packages.storeId)).where(eligibleVersion())
+          .orderBy(asc(packageVersions.createdAt),asc(packageVersions.id)).limit(10).offset(offset);
+        const batch = await Promise.all(rows.map(async ({item,version,storeName,storePlatform}) => {
+          const [prices, skus] = await Promise.all([
+            db.select().from(packagePrices).where(eq(packagePrices.versionId,version.id)).orderBy(asc(packagePrices.market),asc(packagePrices.priceType),asc(packagePrices.effectiveFrom)),
+            db.select().from(packagePlatformSkus).where(eq(packagePlatformSkus.versionId,version.id)).orderBy(asc(packagePlatformSkus.platform),asc(packagePlatformSkus.packageSku)),
+          ]);
+          if(await pendingPackageVersionIsExpired(db,item,version,prices,marketToday(marketFromPlatform(storePlatform))))return null;
+          const meta = metadata(version.calculatorSettings);
+          const ended = version.calculatorSettings?._packageEnded === true;
+          const firstMarket = (meta?.market ?? item.market).split(",")[0];
+          const label = (type:string) => type === "campaign" ? "Campaign" : "Non-Campaign";
+          const sku = (platform:string) => skus.filter(row=>row.platform===platform).map(row=>row.packageSku).join(" | ");
+          return {versionId:version.id,payload:{
+            timestamp:version.createdAt,changeId:`${item.id}-v${version.version}`,projectOwner:version.createdBy,
+            store:storeName,packageName:meta?.name ?? item.name,version:version.version,
+            action:packageHistoryAction(version.calculatorSettings,version.version),
+            promotionType:ended?"Ended":prices.map(row=>`${priceMarket(row.market,row.currency)} ${label(row.priceType)}: ${row.promotionType==="custom"?"Custom":"Monthly"}`).join(" | "),
+            startDate:ended?version.effectiveFrom:prices.filter(row=>priceMarket(row.market,row.currency)===firstMarket).map(row=>`${label(row.priceType)} ${row.effectiveFrom}`).join(" | "),
+            endDate:ended?version.effectiveTo:prices.filter(row=>priceMarket(row.market,row.currency)===firstMarket).map(row=>`${label(row.priceType)} ${row.effectiveTo}`).join(" | "),
+            shopeeSku:sku("Shopee"),lazadaSku:sku("Lazada"),tiktokSku:sku("TikTok Shop"),
+            addedComponents:formatComponents(version.addedComponents),removedComponents:formatComponents(version.removedComponents),
+            currentComponents:formatComponents(version.components),changedBy:version.createdBy,syncStatus:"Synced",
+            changeSummary:await versionChangeSummary(db,version),
+          }};
+        }));
+        for(const entry of batch)if(entry)entries.push(entry);
+        if(rows.length<10)break;
+      }
+      return Response.json({ok:true,entries:entries.slice(0,10)},{headers:{"Cache-Control":"no-store"}});
     }
     if (!Array.isArray(body.versionIds) || body.versionIds.length > 10 || body.versionIds.some(id=>typeof id!=="string" || id.length>100)) return Response.json({ok:false,error:"Invalid version IDs"},{status:400});
     const confirmed: string[] = [];
@@ -98,7 +107,9 @@ export async function POST(request: Request) {
       const meta = metadata(candidate.version.calculatorSettings);
       const prices = await tx.select().from(packagePrices).where(eq(packagePrices.versionId,id));
       if (!prices.length) throw new Error("Package version has no price periods");
-      const status = packageLifecycleStatus(prices,candidate.version.calculatorSettings,marketToday(marketFromPlatform(candidate.storePlatform)));
+      const today=marketToday(marketFromPlatform(candidate.storePlatform));
+      if(await pendingPackageVersionIsExpired(tx,candidate.item,candidate.version,prices,today))return;
+      const status = packageLifecycleStatus(prices,candidate.version.calculatorSettings,today);
       await tx.update(packageVersions).set({sheetSyncStatus:"synced"}).where(and(eq(packageVersions.id,id),inArray(packageVersions.sheetSyncStatus,["pending","failed"])));
       await tx.update(packages).set({...meta,status,updatedAt:new Date().toISOString()}).where(eq(packages.id,candidate.item.id));
       await tx.insert(packageAuditLog).values({packageId:candidate.item.id,action:"sheet_sync_recovered",detail:`Version ${candidate.version.version} confirmed by Apps Script`,actor:"Apps Script Package Sync"});
