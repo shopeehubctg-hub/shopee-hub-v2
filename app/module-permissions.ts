@@ -37,6 +37,6 @@ export function effectiveAccessIds(role:string,mode:string,tenant:Map<string,boo
  if(modules.includes("overview")&&granted("overview_leaderboard"))modules.push("overview_leaderboard");
  if(modules.includes("overview_leaderboard")&&mode==="custom"&&custom.has("overview_leaderboard_all_stores"))modules.push("overview_leaderboard_all_stores");
  if(modules.includes("overview")&&granted("overview_store_sales"))modules.push("overview_store_sales");
- if(modules.includes("overview")&&tenant.get("overview")!==false&&granted(OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id))modules.push(OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id);
+ if(modules.includes("overview")&&granted(OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id))modules.push(OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id);
  return modules;
 }
