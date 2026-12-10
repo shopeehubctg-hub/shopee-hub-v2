@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isShopeePaymentPlatform, previousMalaysiaMonth, reportPeriod, reportShare, type PaymentCount, type PaymentReport } from "./payment-gateway-model.mjs";
 import "./payment-gateway.css";
 
@@ -9,10 +9,9 @@ type ReportResponse = {
   months: string[];
   report: PaymentReport | null;
   sample?: boolean;
-  workbookUrl?: string;
 };
 
-const palette = ["#c0504d", "#9bbb59", "#8064a2", "#4bacc6", "#df873d", "#4f81bd", "#748a9c", "#c25c89", "#86734a"];
+const palette = ["var(--navy)", "#3d809c", "var(--red)", "#6a93a2", "#535e85", "#a76e33", "#267568", "#926780", "#71808f"];
 const monthName = new Intl.DateTimeFormat("en-MY", { month: "long", year: "numeric", timeZone: "UTC" });
 const dayName = new Intl.DateTimeFormat("en-MY", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const shares = new Intl.NumberFormat("en-MY", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -25,7 +24,7 @@ function Breakdown({ title, column, share, rows, total }: { title: string; colum
     const end = reportShare(subtotal, total) * 100;
     return `${palette[index % palette.length]} ${start}% ${index === rows.length - 1 ? 100 : end}%`;
   });
-  return <section className="card pg-breakdown" aria-label={title}>
+  return <section className="pg-breakdown" aria-label={title}>
     <div className="pg-table-wrap">
       <h3>{title}</h3>
       <table className="pg-table">
@@ -49,6 +48,10 @@ export function PaymentGateway({ storeId, storePlatform, refreshKey }: { storeId
   const [data, setData] = useState<ReportResponse | null>(null);
   const [failure, setFailure] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [downloadFailure, setDownloadFailure] = useState("");
+  const [downloading, setDownloading] = useState(false);
+  const downloadRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => downloadRequest.current?.abort(), []);
   const validStore = Boolean(storeId && storeId !== "all" && isShopeePaymentPlatform(storePlatform));
   const query = new URLSearchParams({ storeId, month });
   const endpoint = `/api/payment-gateway?${query}`;
@@ -65,32 +68,80 @@ export function PaymentGateway({ storeId, storePlatform, refreshKey }: { storeId
     return () => controller.abort();
   }, [endpoint, validStore, attempt, refreshKey]);
 
-  const report = data?.month === month ? data.report : null;
+  const report = data?.month === month && !failure ? data.report : null;
   const months = [...new Set([month, previousMalaysiaMonth(), ...(data?.months ?? [])])].sort().reverse();
   const period = reportPeriod(month);
-  return <div className="page pg-page" aria-label="Payment Gateway">
-    <div className="page-title pg-heading">
-      <div><p className="kicker">ANALYTICS</p><h2>Payment Gateway</h2></div>
+  async function downloadReport() {
+    const controller = new AbortController();
+    downloadRequest.current = controller;
+    setDownloadFailure("");
+    setDownloading(true);
+    try {
+      const response = await fetch(endpoint + "&format=xlsx", { cache: "no-store", signal: controller.signal });
+      if (!response.ok) {
+        const error = await response.json().catch(() => null);
+        const message = error?.error || "Excel download failed. Please try again.";
+        if (!controller.signal.aborted && (response.status === 401 || response.status === 403)) {
+          setFailure(message);
+          setData(null);
+          return;
+        }
+        throw new Error(message);
+      }
+      const workbook = await response.blob();
+      if (controller.signal.aborted) return;
+      const fileUrl = URL.createObjectURL(workbook);
+      const link = document.createElement("a");
+      link.href = fileUrl;
+      const publishedName = response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1];
+      link.download = publishedName ?? `payment-gateway-${month}.xlsx`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000);
+    } catch (error) {
+      if (!controller.signal.aborted) setDownloadFailure(error instanceof Error ? error.message : "Excel download failed.");
+    } finally {
+      if (downloadRequest.current === controller) downloadRequest.current = null;
+      if (!controller.signal.aborted) setDownloading(false);
+    }
+  }
+
+  return <section id="payment-gateway" className="card pg-page" aria-labelledby="pg-title">
+    <header className="pg-heading">
+      <div>
+        <h2 id="pg-title">Payment Gateway</h2>
+        <p>Shopee Malaysia · Income Released</p>
+      </div>
       {validStore && <div className="pg-controls">
-        <label>Month <select value={month} onChange={(event) => { setFailure(""); setMonth(event.target.value); }}>
+        <label>Month <select value={month} disabled={downloading} onChange={(event) => {
+          setFailure("");
+          setDownloadFailure("");
+          setMonth(event.target.value);
+        }}>
           {months.map((item) => <option key={item} value={item}>{monthName.format(date(item + "-01"))}</option>)}
         </select></label>
-        {report && <a className="action-link" href={endpoint + "&format=xlsx"}>Download store report</a>}
-        {data?.month === month && data.workbookUrl && <a className="action-link" href={data.workbookUrl} target="_blank" rel="noopener noreferrer">Open Google Sheet</a>}
+        {report && <button className="pg-download" type="button" onClick={downloadReport} disabled={downloading}>
+          {downloading ? "Downloading…" : "Download Excel"}
+        </button>}
       </div>}
-    </div>
-    {!validStore ? <p className="card pg-status">Select a Shopee Malaysia store to view its monthly payment report.</p>
-      : failure ? <div className="card pg-status" role="alert"><p>{failure}</p><button type="button" onClick={() => { setFailure(""); setData(null); setAttempt((n) => n + 1); }}>Retry</button></div>
-      : data?.month !== month ? <p className="card pg-status" role="status">Loading payment report…</p>
-      : !report ? <p className="card pg-status" role="status">Awaiting the Income Released report for {monthName.format(date(period.from))}.</p>
+    </header>
+    {downloadFailure && <p className="pg-error" role="alert">{downloadFailure}</p>}
+    {!validStore ? <p className="pg-status">Select a Shopee Malaysia store from the Project menu to view its payment report.</p>
+      : failure ? <div className="pg-status" role="alert"><p>{failure}</p><button type="button" onClick={() => { setFailure(""); setData(null); setAttempt((n) => n + 1); }}>Retry</button></div>
+      : data?.month !== month ? <p className="pg-status" role="status">Loading payment report…</p>
+      : !report ? <p className="pg-status" role="status">Awaiting the Income Released report for {monthName.format(date(period.from))}.</p>
       : <>
-        <div className="card pg-summary"><div><span>Total Orders</span><strong>{report.totalOrders.toLocaleString("en-MY")}</strong></div>
-          <p>Income Released · {dayName.format(date(period.from))} – {dayName.format(date(period.to))}{data.sample && <strong className="pg-sample">Staging sample data</strong>}</p>
+        <dl className="pg-summary">
+          <div><dt>Total orders</dt><dd>{report.totalOrders.toLocaleString("en-MY")}</dd></div>
+          <div><dt>SPayLater orders</dt><dd>{report.spayLaterOrders.toLocaleString("en-MY")}</dd></div>
+          <div><dt>SPayLater share</dt><dd>{report.totalOrders ? shares.format(reportShare(report.spayLaterOrders, report.totalOrders)) : "—"}</dd></div>
+        </dl>
+        <p className="pg-period">{dayName.format(date(period.from))} – {dayName.format(date(period.to))}{data.sample && <span className="pg-sample">Staging sample data</span>}</p>
+        <div className="pg-breakdowns">
+          <Breakdown title="Payment Methods" column="Payment method" share="% of total" rows={report.methods} total={report.totalOrders} />
+          {report.spayLaterOrders
+            ? <Breakdown title="SPayLater Instalments" column="Instalment plan" share="% of SPayLater" rows={report.installments} total={report.spayLaterOrders} />
+            : <section className="pg-breakdown"><div className="pg-table-wrap"><h3>SPayLater Instalments</h3><p className="pg-status">No SPayLater orders this period.</p></div></section>}
         </div>
-        <Breakdown title="Payment Method" column="Payment method" share="% of Total" rows={report.methods} total={report.totalOrders} />
-        {report.spayLaterOrders
-          ? <Breakdown title="SPayLater Instalment Plan" column="Instalment plan" share="% of SPayLater" rows={report.installments} total={report.spayLaterOrders} />
-          : <section className="card pg-status"><h3>SPayLater Instalment Plan</h3><p>No SPayLater orders this period.</p></section>}
       </>}
-  </div>;
+  </section>;
 }

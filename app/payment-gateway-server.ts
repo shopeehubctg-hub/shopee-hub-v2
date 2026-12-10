@@ -1,6 +1,7 @@
 import "server-only";
 import { getChatGPTUser } from "./chatgpt-auth";
 import { deploymentTarget } from "./deployment-isolation";
+import { OVERVIEW_PAYMENT_GATEWAY_PERMISSION } from "./module-permissions";
 import type { PermissionMember } from "./permission-management";
 import { restStoreAccessIds } from "./store-access";
 import { supabaseRest } from "./supabase-rest";
@@ -64,6 +65,14 @@ export async function authorizePaymentStore(storeId: string) {
     `customer_users?select=id,tenant_id,role,active,store_access_mode&email=eq.${encodeURIComponent(actor.email.toLowerCase())}&limit=1`,
   );
   if (!member?.active) return { error: paymentResponse({ error: "Store access denied." }, 403) };
+  if (member.role !== "superadmin") {
+    const modules = await supabaseRest<string[]>("rpc/permission_effective_modules", {
+      method: "POST", body: JSON.stringify({ p_tenant: member.tenant_id, p_user_id: member.id }),
+    });
+    if (!modules.includes("overview") || !modules.includes(OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id)) {
+      return { error: paymentResponse({ error: "Payment Gateway access is required." }, 403) };
+    }
+  }
   const tenant = encodeURIComponent(member.tenant_id);
   const [tenants, stores, storeIds] = await Promise.all([
     supabaseRest<Array<{ active: boolean }>>(`tenants?select=active&id=eq.${tenant}&limit=1`),
