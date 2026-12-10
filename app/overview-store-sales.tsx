@@ -13,9 +13,17 @@ export function OverviewStoreSales({storeId,canView=false,refreshKey=0}:{storeId
  const visible=data?.store.id===storeId?data:null,days=visible?.days??[],current=days.find(d=>d.date===selected)??days.at(-1);
  const chart=Array.from({length:visible?.elapsedDays??0},(_,i)=>{const d=`${visible!.month}-${String(i+1).padStart(2,'0')}`;return {date:d,row:days.find(row=>row.date===d)};});
  const max=Math.max(1,...days.map(d=>mode==='daily'?d.salesCents:d.mtdCents));
- return <div className="page sales-overview store-sales-overview"><div className="page-title"><div><p className="kicker">OVERVIEW</p><h2>Store Sales</h2><p className="sales-muted">Gross Sales · MYR</p></div></div>
+ return <div className="page sales-overview store-sales-overview">
+ <header className="store-sales-header">
+   <div className="page-title"><div><p className="kicker">OVERVIEW</p><h2>Store Sales</h2><p className="sales-muted">Gross Sales · MYR</p></div></div>
+   {canView && !loading && !error && visible?.latest && days.length > 0 && (
+     <div className="sales-toolbar">
+       <span className="sales-muted">Through {date(visible.latest)} · {visible.coveredDays}/{visible.elapsedDays} days updated</span>
+       {visible.updated && <span className="sales-muted">Last updated {new Date(visible.updated).toLocaleString('en-GB',{timeZone:'Asia/Kuala_Lumpur',dateStyle:'medium',timeStyle:'short'})} MYT</span>}
+     </div>
+   )}
+ </header>
  {!canView?<section className="card sales-locked-panel"><h3>Store Sales</h3><div className="sales-locked"><span role="img" aria-label="Locked">🔒</span> ••••••</div><p className="sales-muted">Sales data is restricted.</p></section>:loading?<div className="card" role="status">Loading store sales…</div>:error?<div className="card" role="alert"><p>{error}</p><button type="button" onClick={()=>setRetry(v=>v+1)}>Retry</button></div>:!days.length?<div className="card" role="status"><h3>No store sales data</h3><p>No daily sales have been imported for this store.</p></div>:<>
- <div className="sales-toolbar"><span className="sales-muted">Through {date(visible!.latest!)} · {visible!.coveredDays}/{visible!.elapsedDays} days updated</span>{visible!.updated&&<span className="sales-muted">Last updated {new Date(visible!.updated).toLocaleString('en-GB',{timeZone:'Asia/Kuala_Lumpur',dateStyle:'medium',timeStyle:'short'})} MYT</span>}</div>
  <section className="metric-grid store-sales-metrics" aria-label="Store sales summary"><article className="metric"><span>{visible!.complete?'Month to Date':'Recorded Sales'}</span><strong>{money(visible!.totals.salesCents)}</strong><small>{visible!.complete?visible!.month:'Partial month'}</small></article><article className="metric"><span>Latest Daily Sales</span><strong>{money(days.at(-1)!.salesCents)}</strong><small>{date(days.at(-1)!.date)}</small></article><article className="metric"><span>Cancelled Sales</span><strong>{money(visible!.totals.canceledCents)}</strong><small>{visible!.totals.canceledOrders} cancelled orders</small></article></section>
  <section className="card sales-trend"><div className="card-head"><h3>Sales Trend</h3><div className="sales-trend-tabs" role="group" aria-label="Store sales measure">{(['daily','monthly'] as const).map(value=><button type="button" key={value} onClick={()=>setMode(value)} aria-pressed={mode===value}>{value==='daily'?'Daily':'Monthly'}</button>)}</div></div>
  <p className="sales-muted">{mode==='daily'?'Daily gross sales':'Cumulative gross sales'} · {visible!.month}{!visible!.complete?' · Recorded days only':''}</p>
