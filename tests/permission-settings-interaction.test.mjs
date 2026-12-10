@@ -177,3 +177,33 @@ test('access filters find deviations and standard preset saves the four modules 
     assert.deepEqual(visible(), []);
   });
 });
+
+
+test('Payment Insights bulk grant uses each selected user’s Overview access when the default is off', async () => {
+  const response = data(true);
+  response.users = [user(), user({id: 3, enabledModules: ['packages']})];
+  const writes = [];
+  await withApp(async (url, init = {}) => {
+    if (url === '/api/admin/users') return Response.json(response);
+    assert.equal(url, '/api/admin/feature-release');
+    writes.push(JSON.parse(init.body));
+    return Response.json({changed: 1, unchanged: 0, skipped: 1});
+  }, async ({click, change}) => {
+    const button = text => [...document.querySelectorAll('button')].find(node => node.textContent.trim() === text);
+    const boxes = [...document.querySelectorAll('.user-access-row input[type="checkbox"]')];
+    await click(boxes[1]);
+    await change(document.querySelector('[aria-label="Feature to update"]'), 'overview_payment_gateway');
+    assert.equal(button('Grant access').disabled, true);
+    await click(boxes[0]);
+    assert.equal(button('Grant access').disabled, false);
+    assert.match(document.querySelector('.feature-release-bar [role="status"]').textContent, /1 selected user needs Overview access/);
+    await click(button('Grant access'));
+    const confirm = [...document.querySelectorAll('[role="dialog"] button')].find(node => node.textContent.trim() === 'Confirm');
+    await click(confirm);
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].moduleId, 'overview_payment_gateway');
+    assert.equal(writes[0].action, 'grant');
+    assert.deepEqual(writes[0].users.map(({id}) => id).sort(), [2, 3]);
+    assert.match(document.body.textContent, /1 updated · 0 already set · 1 ineligible/);
+  });
+});
