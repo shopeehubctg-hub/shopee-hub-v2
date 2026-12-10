@@ -24,7 +24,7 @@ export async function endPackage(db: Awaited<ReturnType<typeof getDb>>, tenantId
       // A repeated click/request must not create another version or email.
       if (previous.calculatorSettings?._packageEnded === true) return {duplicate:true as const,version:previous};
       if (previous.version !== expectedVersion) throw new EndPackageError("This package changed. Refresh the list and review its latest version before ending it.",409);
-      if (!["active","scheduled","expired"].includes(item.status) || previous.sheetSyncStatus !== "synced") throw new EndPackageError("Publish or sync the latest package version before ending it.",409);
+      if (!["active","scheduled"].includes(item.status) || previous.sheetSyncStatus !== "synced") throw new EndPackageError("Publish or sync the latest package version before ending it.",409);
       const [prices,skus,storeRows] = await Promise.all([
         tx.select().from(packagePrices).where(eq(packagePrices.versionId,previous.id)),
         tx.select().from(packagePlatformSkus).where(eq(packagePlatformSkus.versionId,previous.id)),
