@@ -441,6 +441,13 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
   const selectableIds = new Set(selectableUsers.map(user => user.id));
   const selectedCount = selectedUsers.filter(id => selectableIds.has(id)).length;
   const allFilteredSelected = selectableUsers.length > 0 && selectedCount === selectableUsers.length;
+  const isPaymentGrant = bulkModule === OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id;
+  const selectedWithoutOverview = isPaymentGrant ? selectableUsers.filter(user =>
+    selectedUsers.includes(user.id) && !user.enabledModules.includes("overview"),
+  ).length : 0;
+  const grantUnavailable = isPaymentGrant
+    ? selectedWithoutOverview === selectedCount
+    : bulkModule.startsWith("overview_") && !saved.has("overview");
 
   function updateEditing(patch: Partial<PortalUser>) {
     setEditing((current) => {
@@ -545,13 +552,15 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
               </select>
               <button className="edit-access" onClick={() => setSelectedUsers([])}>Clear</button>
               {(["grant", "revoke"] as const).map(action =>
-                <button key={action} className={action === "grant" ? "primary" : "edit-access"} disabled={!bulkModule || saving || (action === "grant" && bulkModule.startsWith("overview_") && !saved.has("overview"))}
+                <button key={action} className={action === "grant" ? "primary" : "edit-access"} disabled={!bulkModule || saving || (action === "grant" && grantUnavailable)}
                   onClick={() => { bulkRequest.current = null; setBulkError(""); setBulkAction(action); }}>
                   {action === "grant" ? "Grant access" : "Revoke access"}
                 </button>
               )}
             </div>
-            {bulkModule.startsWith("overview_") && !saved.has("overview") &&
+            {isPaymentGrant && selectedWithoutOverview > 0 &&
+              <p role="status">{selectedWithoutOverview} selected {selectedWithoutOverview === 1 ? "user needs" : "users need"} Overview access before receiving Payment Insights.</p>}
+            {!isPaymentGrant && grantUnavailable &&
               <p role="status">Turn on Overview in Client module defaults before granting this feature.</p>}
           </section>}
           <section className="user-access-list" aria-label="User permissions">

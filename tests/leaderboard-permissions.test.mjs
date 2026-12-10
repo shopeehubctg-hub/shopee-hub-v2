@@ -28,7 +28,9 @@ test('Payment Gateway is an explicit Overview section and excluded from tenant-w
  assert(!RELEASABLE_PERMISSION_IDS.includes(payment));
  assert(!ids('role_default',[],[[payment,true]]).includes(payment));
  assert(!ids('custom',[payment]).includes(payment));
- assert(!ids('custom',['overview',payment],[['overview',false]]).includes(payment));
+ assert(ids('custom',['overview',payment],[['overview',false]]).includes(payment));
+ assert(ids('role_default',[],[['overview',false]],['overview',payment]).includes(payment));
+ assert(!ids('role_default',[],[['overview',false]],[payment]).includes(payment));
  assert(ids('custom',['overview',payment]).includes(payment));
  assert(ids('role_default',[],[],[payment]).includes(payment));
  assert(effectiveAccessIds('superadmin','role_default',new Map(),new Set()).includes(payment));
