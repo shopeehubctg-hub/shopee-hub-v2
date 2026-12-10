@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 async function load(path){const b=await build({entryPoints:[path],bundle:true,write:false,platform:'node',format:'esm'});return import(`data:text/javascript;base64,${Buffer.from(b.outputFiles[0].text).toString('base64')}`);}
-const {effectiveAccessIds,PORTAL_MODULES}=await load('app/module-permissions.ts');
+const {effectiveAccessIds,PORTAL_MODULES,RELEASABLE_PERMISSION_IDS}=await load('app/module-permissions.ts');
 const {scopeLeaderboard}=await load('app/leaderboard-access-model.ts');
 const basic='overview_leaderboard',all='overview_leaderboard_all_stores',storeSales='overview_store_sales';
 const ids=(mode,custom,tenant=[],additive=[])=>effectiveAccessIds('customer',mode,new Map(tenant),new Set(custom),new Set(additive));
@@ -21,6 +21,17 @@ test('section defaults deny and requires all dependency grants',()=>{
  assert(ids('custom',['overview',storeSales]).includes(storeSales));
  assert(ids('custom',['overview',storeSales],[['overview',false]]).includes(storeSales));
  assert(effectiveAccessIds('superadmin','role_default',new Map(),new Set()).includes(storeSales));
+});
+test('Payment Gateway is an explicit Overview section and excluded from tenant-wide release',()=>{
+ const payment='overview_payment_gateway';
+ assert(!PORTAL_MODULES.some(m=>m.id===payment));
+ assert(!RELEASABLE_PERMISSION_IDS.includes(payment));
+ assert(!ids('role_default',[],[[payment,true]]).includes(payment));
+ assert(!ids('custom',[payment]).includes(payment));
+ assert(!ids('custom',['overview',payment],[['overview',false]]).includes(payment));
+ assert(ids('custom',['overview',payment]).includes(payment));
+ assert(ids('role_default',[],[],[payment]).includes(payment));
+ assert(effectiveAccessIds('superadmin','role_default',new Map(),new Set()).includes(payment));
 });
 test('tenant-wide release is additive without replacing role defaults or custom access',()=>{
  assert(ids('role_default',[],[],['packages']).includes('packages'));

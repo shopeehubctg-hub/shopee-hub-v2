@@ -32,13 +32,17 @@ const data = { month, totalOrders: 3,
   installments: [{ label: "3x", orders: 1 }] };
 const reset = () => {
   const state = { user: { email: "member@example.invalid" }, tenant: "tenant-a", active: true, tenantActive: true,
-    role: "customer", storeMode: "selected", platform: "Shopee MY", environment: "production",
+    role: "customer", modules: ["overview", "overview_payment_gateway"], storeMode: "selected", platform: "Shopee MY", environment: "production",
     stores: new Set([store]), assigned: null, serviceVersion: "3",
     calls: [], row: { report: data, workbook_id: "example-workbook", workbook_sheet_gid: 35 } };
   state.db = (path, options) => {
     state.calls.push(path);
     if (path.startsWith("customer_users?")) return [{ id: 7, tenant_id: state.tenant, active: state.active, role: state.role, store_access_mode: state.storeMode }];
     if (path.startsWith("tenants?")) return [{ active: state.tenantActive }];
+    if (path === "rpc/permission_effective_modules") {
+      assert.deepEqual(JSON.parse(options.body), { p_tenant: state.tenant, p_user_id: 7 });
+      return state.modules;
+    }
     if (path.startsWith("stores?")) return [{ id: store, name: "Allowed Store", platform: state.platform, service_status_version: state.serviceVersion }];
     if (path.startsWith("user_store_access?")) {
       assert.ok(path.includes("user_id=eq.7&store_id=eq." + store + "&enabled=eq.true&service_access_version=eq." + state.serviceVersion));
@@ -68,6 +72,8 @@ test("view and XLSX both reject unauthenticated, cross-store and disabled access
     [state => { state.tenantActive = false; }, store, 403],
     [state => { state.stores.clear(); }, store, 403],
     [state => { state.platform = "Shopee SG"; }, store, 403],
+    [state => { state.modules = ["overview"]; }, store, 403],
+    [state => { state.modules = ["overview_payment_gateway"]; }, store, 403],
   ];
   for (const [configure, storeId, status] of cases) {
     const state = reset();
@@ -77,7 +83,7 @@ test("view and XLSX both reject unauthenticated, cross-store and disabled access
   }
 });
 
-test("store members without module grants get private data and only that store's readable Excel", async () => {
+test("members with both Overview and Payment Gateway grants get private data and only that store's readable Excel", async () => {
   reset();
   const response = await GET(request());
   assert.equal(response.status, 200);
@@ -124,6 +130,17 @@ test("a store assignment removed during a signed-in session immediately blocks t
   assert.equal((await GET(request())).status, 403);
   assert.equal((await GET(request(store, "xlsx"))).status, 403);
   assert.equal(state.calls.filter(path => path.includes("payment_report")).length, before);
+});
+
+test("revoking only Payment Gateway immediately blocks JSON and Excel for the same signed-in viewer", async () => {
+  const state = reset();
+  state.role = "manager";
+  assert.equal((await GET(request())).status, 200);
+  state.modules = ["overview"];
+  state.calls.length = 0;
+  assert.equal((await GET(request())).status, 403);
+  assert.equal((await GET(request(store, "xlsx"))).status, 403);
+  assert.ok(state.calls.every(path => !path.includes("payment_report")));
 });
 
 test("ordinary all-store accounts need a current enabled assignment for each payment report", async () => {
