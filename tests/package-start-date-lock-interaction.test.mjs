@@ -17,7 +17,19 @@ test('Edit keeps started origins read-only, offers End Date, and leaves future/d
  const base=(id,start,status='active',platform='Shopee MY')=>({id,name:id,storeId:'store',storeName:'Test Store',storePlatform:platform,packageSku:id,market:'MY',status,version:1,promotionType:'custom',originalPrice:12000,sellingPrice:9000,effectiveFrom:start,effectiveTo:null,components:[{inventorySku:'ITEM',name:'Item',quantity:1,kind:'product'}],platforms:[{platform:'Shopee',packageSku:id}],sheetSyncStatus:'synced',samePricing:false,priceSchedules:[line('non_campaign',start),line('campaign',start)]});
  const packages=[base('Started','2026-10-01'),base('Future','2026-12-01','scheduled'),base('Draft','2026-10-01','draft'),base('TH boundary','2026-11-02','scheduled','Shopee TH'),base('MY boundary','2026-11-02','active'),{...base('Expired','2026-09-01','expired'),pendingVersion:2}];
  packages.find(p=>p.id==='Future').priceSchedules.forEach(p=>p.effectiveTo='2026-12-31');
- globalThis.fetch=async()=>({ok:true,json:async()=>({source:'database',canCreate:true,canDelete:false,canExportKits:false,packages})});
+ const uniform={...base('Uniform','2026-11-01'),samePricing:true,priceSchedules:[
+  {...line('non_campaign','2026-11-01','2026-11-30'),promotionType:'monthly'},
+  {...line('campaign','2026-11-11','2026-11-11'),promotionType:'monthly'},
+ ]};
+ packages.push(uniform);
+ const submissions=[];
+ globalThis.fetch=async(_url,options)=>{
+  if(options?.method==='POST'){
+   submissions.push(JSON.parse(options.body));
+   return {ok:true,json:async()=>({ok:true,packageId:uniform.id,version:2})};
+  }
+  return {ok:true,json:async()=>({source:'database',canCreate:true,canDelete:false,canExportKits:false,packages})};
+ };
  const {createRoot}=await import('react-dom/client'),root=createRoot(document.getElementById('root')),doc=document;
  const click=async(text,scope=doc)=>{const b=[...scope.querySelectorAll('button')].find(b=>b.textContent===text);assert.ok(b,text);await act(async()=>b.click());};
  const open=async(name)=>{const card=[...doc.querySelectorAll('.package-card')].find(c=>c.querySelector('h3')?.textContent===name);await click(name==='Draft'?'Edit Draft':'Edit / Modify',card);};
@@ -35,10 +47,35 @@ test('Edit keeps started origins read-only, offers End Date, and leaves future/d
   assert.equal(originalInputs().length,2);
   assert.ok(originalInputs().every(input=>input.readOnly&&input.value==='120'));
   assert.ok([...doc.querySelectorAll('.scenario-editor input[type="number"]')].filter(input=>input.closest('label')?.textContent.startsWith('Disc Price')).every(input=>!input.readOnly&&!input.disabled));
+  const [my,sg,th,ph]=doc.querySelectorAll('.market-selector input[type="checkbox"]');
+  assert.ok(my.checked&&my.disabled);
+  assert.ok([sg,th,ph].every(input=>!input.checked&&!input.disabled));
+  await act(async()=>sg.click());
+  assert.ok(sg.checked);
+  assert.deepEqual(originalInputs().map(input=>[input.value,input.readOnly]),[['120',true],['',false],['120',true],['',false]]);
+  await act(async()=>sg.click());
+  assert.equal(originalInputs().length,2);
+  assert.ok(my.checked&&my.disabled);
   const normal=doc.querySelector('.scenario-editor.nonCampaign');await click('Set End Date',normal);
   assert.equal(normal.querySelector('input[type="date"]').disabled,true);assert.equal([...normal.querySelectorAll('input[type="date"]')][1].disabled,false);assert.equal([...normal.querySelectorAll('input[type="date"]')][0].value,'2026-10-01');
   await click('Cancel');await open('Future');assert.equal(starts().length,2);assert.ok(starts().every(x=>!x.disabled));await click('Cancel');
   await open('Draft');assert.ok(starts().every(x=>!x.disabled));assert.ok(originalInputs().every(input=>!input.readOnly));await click('Cancel');
+  await open('Uniform');
+  await act(async()=>doc.querySelectorAll('.market-selector input')[1].click());
+  const sgInputs=doc.querySelectorAll('.nonCampaign .market-price-card')[1].querySelectorAll('input');
+  for(const [input,value] of [[sgInputs[0],'110.00'],[sgInputs[1],'84.25']]){
+   await act(async()=>{
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value').set.call(input,value);
+    input.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+    input.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
+   });
+  }
+  await click('Save Changes');
+  assert.equal(submissions.length,1,doc.querySelector('.package-error-popout')?.textContent);
+  assert.deepEqual(submissions[0].markets,['MY','SG']);
+  assert.deepEqual(submissions[0].priceSchedules.filter(row=>row.market==='SG'),uniform.priceSchedules.map(row=>({
+   ...row,market:'SG',originalPrice:'110.00',sellingPrice:'84.25',
+  })));
   // All Stores uses each row's owning store, even though all price cards are MY.
   await act(async()=>root.render(React.createElement(PackageControl,{storeId:'all',storeName:'All Stores'})));
   await click('List View');

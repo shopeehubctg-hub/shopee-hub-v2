@@ -263,6 +263,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   const [editingStore,setEditingStore] = useState<{id:string;name:string;platform?:string}|null>(null);
   const [savedDateOrigin,setSavedDateOrigin]=useState<{prices:PriceSchedule[];status:string}|null>(null);
   const lockedOriginal = Boolean(savedDateOrigin && originalPriceLocked(savedDateOrigin.status));
+  const lockedMarkets = new Set(lockedOriginal ? savedDateOrigin?.prices.map(line=>line.market) : []);
   const startedDates=startedPackageDates(savedDateOrigin?.prices??[],savedDateOrigin?.status??"draft",marketDate(marketFromPlatform(editingStore?.platform??storePlatform)));
   const lockedStart=(type:PriceType)=>[...startedDates].filter(([key])=>key.endsWith(":"+type)).map(([,start])=>start).sort()[0];
   const normalStart=lockedStart("non_campaign"),campaignStart=lockedStart("campaign");
@@ -633,6 +634,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   }
 
   function toggleMarket(market:MarketName) {
+    if (lockedMarkets.has(market)) return;
     setForm(current=>({...current,markets:current.markets.includes(market)
       ? current.markets.filter(item=>item!==market)
       : [...current.markets,market]}));
@@ -648,7 +650,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       schema:1,startDate:form.campaign.effectiveFrom,endDate:form.campaign.effectiveTo||null,
       events:recurringEvents.filter(event=>form.campaign.campaignEvents.includes(event.id)).map(event=>({
         ...event,prices:Object.fromEntries(form.markets.map(market=>[market,{
-          originalPrice:Number(lockedOriginal
+          originalPrice:Number(lockedMarkets.has(market)
             ? event.prices[market]?.originalPrice || form.prices[market].campaignOriginal
             : form.prices[market].campaignOriginal),
           sellingPrice:Number(form.prices[market].campaignSelling),
@@ -714,7 +716,8 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
 
   function priceSchedules():PriceScheduleInput[] {
     const schedules:PriceScheduleInput[]=[];
-    form.markets.forEach(market=>{
+    const existingMarkets=lockedOriginal ? form.markets.filter(market=>lockedMarkets.has(market)) : form.markets;
+    existingMarkets.forEach(market=>{
       const nonCampaign:PriceScheduleInput={market,priceType:"non_campaign",originalPrice:form.prices[market].nonCampaignOriginal,sellingPrice:form.prices[market].nonCampaignSelling,promotionType:form.nonCampaign.promotionType,effectiveFrom:form.nonCampaign.effectiveFrom,effectiveTo:form.longTerm?null:form.nonCampaign.effectiveTo};
       const normalLines=form.longTerm||form.nonCampaign.promotionType!=="monthly"?[nonCampaign]:nonCampaignMonths.map(month=>({...nonCampaign,promotionType:"monthly" as const,effectiveFrom:monthDates(month).from,effectiveTo:monthDates(month).to}));
       schedules.push(...normalLines);
@@ -755,8 +758,21 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       });
     });
     if (!lockedOriginal || !savedDateOrigin) return schedules;
+    // New selling markets use the existing package's shared dates and their own prices.
+    const sharedPeriods=schedules.filter(line=>line.market===existingMarkets[0]);
+    for (const market of form.markets.filter(market=>!lockedMarkets.has(market))) {
+      const prices=form.prices[market];
+      for (const period of sharedPeriods) {
+        const normal=period.priceType==="non_campaign"||form.samePricing;
+        schedules.push({
+          ...period,market,
+          originalPrice:normal?prices.nonCampaignOriginal:prices.campaignOriginal,
+          sellingPrice:normal?prices.nonCampaignSelling:prices.campaignSelling,
+        });
+      }
+    }
     return schedules.map(line=>{
-      const original=savedOriginalPrice(savedDateOrigin.prices,line);
+      const original=lockedMarkets.has(line.market)?savedOriginalPrice(savedDateOrigin.prices,line):undefined;
       return original===undefined?line:{...line,originalPrice:String(original)};
     });
   }
@@ -768,7 +784,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       const schedules=priceSchedules();
       const changed=changedPackageStart(savedDateOrigin.prices,schedules,savedDateOrigin.status,marketDate(marketFromPlatform(editingStore?.platform??storePlatform)));
       if(changed)addError("Pricing & Promotion",changed);
-      if(lockedOriginal&&schedules.some(line=>Number(line.sellingPrice)>Number(line.originalPrice))){
+      if(schedules.some(line=>lockedMarkets.has(line.market)&&Number(line.sellingPrice)>Number(line.originalPrice))){
         addError("Pricing & Promotion","Disc Price must be at or below the saved Original Price in every period.");
       }
     }
@@ -1350,7 +1366,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       <section className="form-section"><div className="form-section-title"><span>1</span><div><h4>Package Details</h4><p>Name, markets and shared promotion dates</p></div></div>
         <div className="form-grid package-detail-grid">
           <label>Package Name<input value={form.name} onChange={event=>setForm({...form,name:event.target.value})} placeholder="Customer-Facing Package Name"/></label>
-          <fieldset className="market-selector"><legend>Selling Markets</legend>{MARKET_CODES.map(market=><label key={market}><input type="checkbox" checked={form.markets.includes(market)} disabled={lockedOriginal} onChange={()=>toggleMarket(market)}/><b>{market}</b><small>{MARKET_CONFIG[market].symbol}</small></label>)}</fieldset>
+          <fieldset className="market-selector"><legend>Selling Markets</legend>{MARKET_CODES.map(market=><label key={market}><input type="checkbox" checked={form.markets.includes(market)} disabled={lockedMarkets.has(market)} onChange={()=>toggleMarket(market)}/><b>{market}</b><small>{MARKET_CONFIG[market].symbol}</small></label>)}</fieldset>
         </div>
         <div className="inline-platforms">{PLATFORM_NAMES.map(platform=>{
           const selected=platforms.some(item=>item.platform===platform);
@@ -1369,7 +1385,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       </section>
 
       <section className="form-section pricing-section"><div className="form-section-title"><span>2</span><div><h4>Pricing & Promotion Periods</h4><p>{form.samePricing?"Set one price and period for both day types":"Set Non-Campaign and Campaign prices for each market"}</p></div></div>
-        {lockedOriginal&&<p className="package-edit-note" id="package-original-price-lock">{originalPriceLockedMessage}</p>}
+        {lockedOriginal&&<p className="package-edit-note" id="package-original-price-lock">Select another selling market to enter its prices. {originalPriceLockedMessage}</p>}
         <div className="pricing-mode-options" role="group" aria-label="Package Pricing Mode">{PACKAGE_PRICING_MODES.map(mode=><button type="button" key={mode} className={(form.samePricing?'uniform':form.pricingMode)===mode?'active':''} aria-pressed={(form.samePricing?'uniform':form.pricingMode)===mode} disabled={lockedOriginal} onClick={()=>{
           if(mode==='uniform'&&!form.samePricing){setThreePeriodPrices(structuredClone(form.prices));setPriceApplication(undefined);}
           if(mode==='split_normal'){if(threePeriodPrices)setForm(current=>({...current,prices:threePeriodPrices}));setThreePeriodPrices(null);setPriceApplication(undefined);}
@@ -1391,10 +1407,11 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
               const prefix=periodKey==="campaign"?"campaign":"nonCampaign";
               const originalKey=`${prefix}Original` as keyof typeof form.prices.MY;
               const sellingKey=`${prefix}Selling` as keyof typeof form.prices.MY;
+              const marketOriginalLocked=lockedMarkets.has(market);
               const same=Boolean(form.prices[market][originalKey])&&Number(form.prices[market][originalKey])===Number(form.prices[market][sellingKey]);
               return <div className={`market-price-card ${same?"same-price-warning":""}`} key={market}><strong>{market} <small>{MARKET_CONFIG[market].symbol}</small></strong>
                 {periodKey==='nonCampaign'&&form.pricingMode==='split_normal'&&<b className="price-period-row">Normal Day · 1st–15th</b>}
-                <label>Original Price <em>*</em><input required type="number" min="0.01" step="0.01" value={form.prices[market][originalKey]} readOnly={lockedOriginal} aria-describedby={lockedOriginal?"package-original-price-lock":undefined} onChange={event=>updatePrice(market,originalKey,event.target.value)}/></label><label>Disc Price<input required type="number" min="0.01" step="0.01" value={form.prices[market][sellingKey]} onChange={event=>updatePrice(market,sellingKey,event.target.value)}/></label>
+                <label>Original Price <em>*</em><input required type="number" min="0.01" step="0.01" value={form.prices[market][originalKey]} readOnly={marketOriginalLocked} aria-describedby={marketOriginalLocked?"package-original-price-lock":undefined} onChange={event=>updatePrice(market,originalKey,event.target.value)}/></label><label>Disc Price<input required type="number" min="0.01" step="0.01" value={form.prices[market][sellingKey]} onChange={event=>updatePrice(market,sellingKey,event.target.value)}/></label>
                 {periodKey==='nonCampaign'&&form.pricingMode==='split_normal'&&<><b className="price-period-row">Normal Day · 16th–End</b><label>Original Price (Same)<input aria-label={`${market} Late Original Price`} readOnly value={form.prices[market].nonCampaignOriginal}/></label><label>Disc Price<input type="number" min=".01" step=".01" value={form.prices[market].normalLateSelling} onChange={e=>updatePrice(market,'normalLateSelling',e.target.value)}/></label></>}
                 {same&&<div className="same-price-alert">⚠️ Original Price equals Disc Price — please double-check.</div>}</div>;
             })}</div>

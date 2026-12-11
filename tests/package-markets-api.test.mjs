@@ -210,6 +210,90 @@ test('published packages keep Original Price while accepting a discount, invento
  assert(updated.every(line=>line.effectiveTo==='2031-01-31'));
 });
 
+test('a published package can add markets with local prices while keeping previously published markets locked',async()=>{
+ const s=fixture('MY');
+ const original={...payload(['MY']),mode:'publish'};
+ const created=await POST(request(original));
+ assert.equal(created.status,201,await created.clone().text());
+ const {packageId}=await created.json();
+ const initial=structuredClone([s.versions[0],...s.prices]);
+ const sg=original.priceSchedules.map(line=>({...line,market:'SG',originalPrice:'200.00',sellingPrice:'150.50'}));
+ const edit={...original,packageId,expectedVersion:1,markets:['MY','SG'],priceSchedules:[...original.priceSchedules,...sg]};
+ s.members[0].role='customer';
+ s.moduleAllowed=false;
+ assert.equal((await POST(request(edit))).status,403);
+ s.moduleAllowed=true;
+ const invalid=[
+  [{...edit,markets:['SG'],priceSchedules:sg},409],
+  [{...edit,priceSchedules:edit.priceSchedules.map(line=>line.market==='MY'?{...line,originalPrice:'250.00'}:line)},409],
+  [{...edit,priceSchedules:edit.priceSchedules.map(line=>line.market==='SG'?{...line,sellingPrice:'200.01'}:line)},400],
+  [{...edit,priceSchedules:edit.priceSchedules.filter(line=>line.market!=='SG'||line.priceType!=='campaign')},400],
+ ];
+ for(const [body,status] of invalid){
+  const response=await POST(request(body));
+  assert.equal(response.status,status,await response.clone().text());
+  assert.deepEqual([s.versions[0],...s.prices],initial);
+  assert.equal(s.versions.length,1);
+ }
+ const saved=await POST(request(edit));
+ assert.equal(saved.status,201,await saved.clone().text());
+ assert.equal((await saved.json()).version,2);
+ assert.equal(s.packages[0].market,'MY,SG');
+ assert.deepEqual(s.versions[0],initial[0]);
+ assert.deepEqual(s.prices.filter(line=>line.versionId===s.versions[0].id),initial.slice(1));
+ assert.deepEqual(s.prices.filter(line=>line.versionId===s.versions[1].id&&line.market==='SG').map(line=>[line.currency,line.originalPrice,line.sellingPrice]),[
+  ['SGD',20000,15050],['SGD',20000,15050],
+ ]);
+ const read=await GET(new Request('https://test.local/api/packages?storeId=store&packageId='+packageId));
+ const current=(await read.json()).packages[0];
+ assert.equal(current.market,'MY,SG');
+ assert.equal(current.version,2);
+ assert.deepEqual(current.history.map(line=>line.market),['MY,SG','MY']);
+ assert.equal((await POST(request(edit))).status,409);
+ const changeSG={...edit,expectedVersion:2,priceSchedules:edit.priceSchedules.map(line=>line.market==='SG'?{...line,originalPrice:'201.00'}:line)};
+ assert.equal((await POST(request(changeSG))).status,409);
+ const discountSG={...edit,expectedVersion:2,priceSchedules:edit.priceSchedules.map(line=>line.market==='SG'?{...line,sellingPrice:'145.00'}:line)};
+ assert.equal((await POST(request(discountSG))).status,201);
+});
+
+test('published three-period and recurring rules accept new market prices and protect saved originals',async()=>{
+ const s=fixture('MY');
+ const amount=(originalPrice,sellingPrice)=>({originalPrice,sellingPrice});
+ const monthly=(originalPrice,early,late)=>({early:amount(originalPrice,early),late:amount(originalPrice,late)});
+ const make=(markets)=>{
+  const normal={MY:monthly(125,100,95),SG:monthly(210,180,175)};
+  const campaign={MY:amount(125,90),SG:amount(210,170)};
+  const startDate='2026-01-01';
+  const endDate='2030-12-31';
+  const only=(source)=>Object.fromEntries(markets.map(market=>[market,source[market]]));
+  return {
+   ...payload(markets),mode:'publish',pricingMode:'split_normal',campaignLongTerm:true,
+   priceSchedules:markets.flatMap(market=>[
+    {market,priceType:'non_campaign',promotionType:'custom',effectiveFrom:startDate,effectiveTo:endDate,...normal[market].early},
+    {market,priceType:'campaign',promotionType:'custom',effectiveFrom:startDate,effectiveTo:endDate,...campaign[market]},
+   ]),
+   normalMonthlyRule:{schema:1,prices:only(normal)},
+   recurringCampaign:{schema:1,startDate,endDate,events:[{id:'dday',startOffset:-2,endOffset:0,prices:only(campaign)}]},
+  };
+ };
+ const created=await POST(request(make(['MY'])));
+ assert.equal(created.status,201,await created.clone().text());
+ const {packageId}=await created.json();
+ const edit={...make(['MY','SG']),packageId,expectedVersion:1};
+ const saved=await POST(request(edit));
+ assert.equal(saved.status,201,await saved.clone().text());
+ assert.equal(s.versions[1].calculatorSettings._normalMonthlyRule.prices.SG.late.sellingPrice,175);
+ assert.equal(s.versions[1].calculatorSettings._recurringCampaign.events[0].prices.SG.sellingPrice,170);
+
+ const changed=structuredClone({...edit,expectedVersion:2});
+ changed.recurringCampaign.events[0].prices.SG.originalPrice=211;
+ changed.priceSchedules.find(line=>line.market==='SG'&&line.priceType==='campaign').originalPrice=211;
+ const blocked=await POST(request(changed));
+ assert.equal(blocked.status,409,await blocked.clone().text());
+ assert.equal((await blocked.json()).code,'PACKAGE_ORIGINAL_PRICE_LOCKED');
+ assert.equal(s.versions.length,2);
+});
+
 test('Calculator selection keeps expired records distinct from ongoing and upcoming packages', async()=>{
  const state=fixture('MY');
  state.environment='staging';

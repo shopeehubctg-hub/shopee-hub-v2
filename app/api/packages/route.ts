@@ -420,7 +420,11 @@ async function savePackage(request: Request) {
   const [storeInfo]=await accessDb.select({platform:stores.platform}).from(stores).where(and(eq(stores.id,body.storeId),eq(stores.tenantId,membership.tenantId))).limit(1);
   if(!storeInfo)return packageError('Package Details','Store access denied.',403);
   const storeMarket=marketFromPlatform(storeInfo.platform);
-  const schedules=(body.priceSchedules??[]).map(item=>({...item,originalPrice:Math.round(Number(item.originalPrice)*100),sellingPrice:Math.round(Number(item.sellingPrice)*100)}));
+  const schedules=(body.priceSchedules??[]).map(({market,priceType,promotionType,effectiveFrom,effectiveTo,originalPrice,sellingPrice})=>({
+    market,priceType,promotionType,effectiveFrom,effectiveTo,
+    originalPrice:Math.round(Number(originalPrice)*100),
+    sellingPrice:Math.round(Number(sellingPrice)*100),
+  }));
   const markets=[...new Set(body.markets??[])];
   if (markets.some(market=>!isMarket(market)) || schedules.some(item=>!markets.includes(item.market))) {
     return packageError("Pricing & Promotion","The selected markets do not match the price cards. Select MY, SG, TH or PH again.");
