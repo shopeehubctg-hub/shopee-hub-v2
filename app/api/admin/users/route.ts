@@ -114,6 +114,7 @@ async function portalUsers(auth: PermissionContext){
     return [{id:user.id,email:user.email,displayName:user.display_name??"",role:user.role,active:user.active,
       moduleAccessMode:user.module_access_mode,storeAccessMode:user.store_access_mode,createdAt:user.created_at,
       enabledModules,storeIds,canManagePermissions:user.role==="superadmin"||delegated,editable,
+      hasExplicitStoreHealth:rows.some(row=>row.module_id==="health"&&row.enabled&&row.additive_grant),
       canOpenDashboardUpload:user.role==="manager"&&user.can_open_dashboard_upload===true,
       permissionsVersion:user.permissions_version}];
   });
@@ -157,7 +158,12 @@ export async function PATCH(request:Request){
     if (changesShortcut&&!auth.isSuperAdmin) return Response.json({error:"Super Admin access required"},{status:403});
     if (changesShortcut&&(typeof body.canOpenDashboardUpload!=="boolean"||body.role!=="manager"))
       return Response.json({error:"Dashboard Upload access can only be assigned to a Manager"},{status:400});
-    const allowed=["displayName","role","active","moduleAccessMode","enabledModules","storeAccessMode","storeIds","canManagePermissions","expectedVersion","requestId"];
+    if ("storeHealthAccess" in body) {
+      if (!auth.isSuperAdmin) return Response.json({error:"Super Admin access required"},{status:403});
+      if (typeof body.storeHealthAccess !== "boolean" || body.role === "superadmin")
+        return Response.json({error:"Store Health access requires a valid user and selection"},{status:400});
+    }
+    const allowed=["displayName","role","active","moduleAccessMode","enabledModules","storeAccessMode","storeIds","canManagePermissions","expectedVersion","requestId","storeHealthAccess"];
     const payload=Object.fromEntries(allowed.filter(key=>key in body).map(key=>[key,body[key]]));
     if(!auth.isSuperAdmin){payload.role??="customer";payload.canManagePermissions??=false;}
     if(payload.role==="customer"&&payload.moduleAccessMode==="custom"&&Array.isArray(payload.enabledModules)&&payload.enabledModules.includes("live_calendar")&&(payload.storeAccessMode!=="selected"||!Array.isArray(payload.storeIds)||payload.storeIds.length===0))

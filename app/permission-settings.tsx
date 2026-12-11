@@ -71,6 +71,7 @@ type PortalUser = {
   createdAt: string;
   canManagePermissions: boolean;
   canOpenDashboardUpload?: boolean;
+  hasExplicitStoreHealth?: boolean;
   editable: boolean;
   permissionsVersion: number;
 };
@@ -376,14 +377,20 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
     setUserError("");
     setSaving(true);
     try {
+      const originalUser = data?.users.find(user => user.id === editing.id);
+      const storeHealthAccess = editing.enabledModules.includes("health");
+      const previousStoreHealthAccess = originalUser?.role === "superadmin"
+        ? originalUser.hasExplicitStoreHealth === true : originalUser?.enabledModules.includes("health") === true;
       const payload = {
         id: editing.id, displayName: editing.displayName, active: editing.active,
         moduleAccessMode: isSuperAdmin ? editing.moduleAccessMode : "custom",
         enabledModules: (isSuperAdmin ? editing.enabledModules : editing.enabledModules.filter(id => access?.grantableModules.includes(id))).filter(id=>editing.moduleAccessMode==="custom"||!id.startsWith("overview_")),
         storeAccessMode: isSuperAdmin ? editing.storeAccessMode : "selected", storeIds: editing.storeIds,
         ...(isSuperAdmin ? { role: editing.role, canManagePermissions: editing.canManagePermissions } : {}),
+        ...(isSuperAdmin && editing.role !== "superadmin" && originalUser && storeHealthAccess !== previousStoreHealthAccess
+          ? { storeHealthAccess } : {}),
         ...(isSuperAdmin && editing.role==="manager" &&
-          Boolean(editing.canOpenDashboardUpload)!==Boolean(data?.users.find(user=>user.id===editing.id)?.canOpenDashboardUpload)
+          Boolean(editing.canOpenDashboardUpload)!==Boolean(originalUser?.canOpenDashboardUpload)
           ? {canOpenDashboardUpload: Boolean(editing.canOpenDashboardUpload)} : {}),
         expectedVersion: editing.permissionsVersion,
       };
@@ -456,6 +463,9 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
       if(!next.enabledModules.includes("overview"))next.enabledModules=next.enabledModules.filter(id=>id!=="overview_leaderboard"&&id!=="overview_leaderboard_all_stores"&&id!=="overview_store_sales"&&id!==OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id);
       if(!next.enabledModules.includes("overview_leaderboard"))next.enabledModules=next.enabledModules.filter(id=>id!=="overview_leaderboard_all_stores");
       if (next.role === "superadmin") next.canManagePermissions = false;
+      if (current.role === "superadmin" && next.role !== "superadmin" &&
+          data?.users.find(user => user.id === next.id)?.role === "superadmin" && !current.hasExplicitStoreHealth)
+        next.enabledModules = next.enabledModules.filter(id => id !== "health");
       if (next.role !== "manager" || (!next.active && !data?.users.find(user=>user.id===next.id)?.canOpenDashboardUpload))
         next.canOpenDashboardUpload = false;
       if(next.role==="customer"&&patch.enabledModules?.includes("live_calendar")&&next.storeAccessMode==="all")
@@ -463,6 +473,8 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
       return next;
     });
   }
+  const storeHealthChecked = editing?.enabledModules.includes("health") === true;
+  const allowStoreHealthCheck = isSuperAdmin && editing?.role !== "superadmin";
   const dashboardUploadOption=isSuperAdmin&&editing?.role==="manager" ? (
     <label title="Google Drive sharing permissions apply.">
       <input type="checkbox" checked={editing.canOpenDashboardUpload===true}
@@ -1042,8 +1054,17 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                         Custom access
                       </button>
                     </div> : <p className="access-scope-note">Custom access</p>}
-                    {dashboardUploadOption && editing.moduleAccessMode!=="custom" &&
-                      <div className="access-check-grid modules">{dashboardUploadOption}</div>}
+                    {editing.moduleAccessMode !== "custom" && (dashboardUploadOption || allowStoreHealthCheck) &&
+                      <div className="access-check-grid modules">
+                        {allowStoreHealthCheck && <label>
+                          <input type="checkbox" checked={storeHealthChecked}
+                            disabled={saving || (!editing.active && !storeHealthChecked)}
+                            onChange={event => updateEditing({ enabledModules: event.currentTarget.checked
+                              ? [...editing.enabledModules, "health"] : editing.enabledModules.filter(id => id !== "health") })} />
+                          <span>Store Health</span>
+                        </label>}
+                        {dashboardUploadOption}
+                      </div>}
                     {isSuperAdmin && editing.role !== "superadmin" && (
                       <button type="button" className="edit-access" onClick={() => updateEditing({
                         moduleAccessMode: "custom", enabledModules: [...STANDARD_CLIENT_MODULES],
@@ -1088,7 +1109,8 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                           <label key={module.id} style={module.id.startsWith("overview_")?{paddingLeft:24}:undefined}>
                             <input
                               type="checkbox"
-                              disabled={(module.id==="health"&&!editing.enabledModules.includes("health")) || (module.id.startsWith("overview_")&&!editing.enabledModules.includes("overview"))}
+                              disabled={(module.id === "health" && (saving || editing.role === "superadmin" || (!storeHealthChecked && (!allowStoreHealthCheck || !editing.active))))
+                                || (module.id.startsWith("overview_") && !editing.enabledModules.includes("overview"))}
                               checked={editing.enabledModules.includes(
                                 module.id,
                               )}
@@ -1103,7 +1125,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                                 })
                               }
                             />
-                            <span>{module.label}{module.id === "health" && !editing.enabledModules.includes("health") ? " · Grant from Users & roles" : ""}</span>
+                            <span>{module.label}</span>
                           </label>
                         ))}
                         {dashboardUploadOption}
