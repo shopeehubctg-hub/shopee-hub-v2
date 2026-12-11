@@ -16,7 +16,8 @@ await build({
 });
 const { PackageControl } = await import(pathToFileURL(new URL('package-control.mjs', outputDir).pathname));
 
-test('Save Changes refreshes and auto-opens metadata-only history without crashing', async () => {
+test('Save Changes refreshes and auto-opens metadata-only history without crashing', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-05T03:00:00Z') });
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'https://local.test/' });
   const keys = ['window', 'document', 'navigator', 'HTMLElement', 'Event', 'MouseEvent', 'fetch'];
   const previous = Object.fromEntries(keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
@@ -53,9 +54,8 @@ test('Save Changes refreshes and auto-opens metadata-only history without crashi
         ['2026-10-01', '2026-10-31'],
         ['2026-10-14', '2026-10-15'],
       ];
-      if (posts === 2) expectedCampaignPeriods.push(['2026-11-14', '2026-11-15']);
       assert.deepEqual(request.priceSchedules.filter(line => line.priceType === 'campaign').map(line => [line.effectiveFrom, line.effectiveTo]), expectedCampaignPeriods,
-        'editing package details must retain existing Campaign periods and accept an added period');
+        'saving a locked uniform package must retain existing Campaign periods');
       saved = true;
       return { ok: true, status: 200, json: async () => ({ packageId: 'kata-package', version: 2 + posts }) };
     }
@@ -80,14 +80,14 @@ test('Save Changes refreshes and auto-opens metadata-only history without crashi
     };
     await act(async () => click('Edit / Modify'));
     assert.ok(dom.window.document.querySelector('.package-modal'));
-    assert.equal(dom.window.document.querySelector('.same-pricing-toggle input').checked, true);
-    assert.equal(dom.window.document.querySelector('.scenario-editor.campaign'), null, 'same pricing hides the entire Campaign card, including dates');
-    assert.match(dom.window.document.querySelector('.package-modal').textContent, /Previously saved Campaign dates are preserved/);
-    assert.match(dom.window.document.querySelector('.package-modal').textContent, /Campaign date edits will not be saved if you check it again/);
-    await act(async () => dom.window.document.querySelector('.same-pricing-toggle input').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
-    assert.equal(dom.window.document.querySelector('.campaign-custom-periods'), null, 'saved date inputs are removed from the editor');
-    await act(async () => dom.window.document.querySelector('.same-pricing-toggle input').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
-    assert.equal(dom.window.document.querySelector('.scenario-editor.campaign'), null);
+    const pricingMode = [...dom.window.document.querySelectorAll('[aria-label="Package Pricing Mode"] button')]
+      .find(button => button.textContent === 'Same Price All Month');
+    assert.equal(pricingMode?.getAttribute('aria-pressed'), 'true');
+    assert.equal(pricingMode.disabled, true, 'saved pricing mode is locked');
+    assert.equal(dom.window.document.querySelector('.scenario-editor.campaign'), null, 'same pricing hides the Campaign card');
+    const campaignNote = dom.window.document.querySelector('.same-pricing-note');
+    assert.match(campaignNote.textContent, /Previously saved Campaign dates are preserved/);
+    assert.doesNotMatch(campaignNote.textContent, /Uncheck|switch pricing mode/);
     await act(async () => click('Save Changes'));
     assert.equal(posts, 1);
     assert.equal(dom.window.document.querySelector('.package-modal'), null);
@@ -97,16 +97,8 @@ test('Save Changes refreshes and auto-opens metadata-only history without crashi
     assert.equal(dom.window.document.querySelector('.calculator-history'), null);
     await act(async () => click('Edit / Modify'));
     assert.equal(dom.window.document.querySelector('.scenario-editor.campaign'), null);
-    await act(async () => dom.window.document.querySelector('.same-pricing-toggle input').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
-    assert.match(dom.window.document.querySelector('.campaign-month-editor').textContent, /October 2026/);
-    assert.equal(dom.window.document.querySelector('.campaign-custom-periods'), null, 'saved dates stay in the record without showing input fields');
-    await act(async () => click('+ Add Campaign Month'));
-    assert.match(dom.window.document.querySelector('.campaign-month-editor').textContent, /November 2026/);
-    const november = [...dom.window.document.querySelectorAll('.campaign-month-card')].find(card => card.textContent.includes('November 2026'));
-    const midMonth = [...november.querySelectorAll('label')].find(label => label.textContent.includes('Mid Month Madness'));
-    await act(async () => midMonth.querySelector('input').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
     await act(async () => click('Save Changes'));
-    assert.equal(posts, 2, 'extending an existing Campaign period should save a new version');
+    assert.equal(posts, 2, 'reopening and saving the package retains its Campaign dates');
     assert.match(dom.window.document.body.textContent, /Changes saved · Version 4/);
   } finally {
     await act(async () => root.unmount());
@@ -176,7 +168,8 @@ test('View History opens a legacy metadata-only package without editing it', asy
   }
 });
 
-test('adding a Campaign month preserves existing per-market prices', async () => {
+test('adding a Campaign month preserves existing per-market prices', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-05T03:00:00Z') });
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'https://local.test/' });
   const keys = ['window', 'document', 'navigator', 'HTMLElement', 'Event', 'MouseEvent', 'fetch'];
   const previous = Object.fromEntries(keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
@@ -217,7 +210,10 @@ test('adding a Campaign month preserves existing per-market prices', async () =>
       button.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
     };
     await act(async () => click('Edit / Modify'));
-    assert.equal(dom.window.document.querySelector('.same-pricing-toggle input').checked, false);
+    assert.ok(dom.window.document.querySelector('.scenario-editor.campaign'), 'different prices show Campaign editing');
+    const uniformMode = [...dom.window.document.querySelectorAll('[aria-label="Package Pricing Mode"] button')]
+      .find(button => button.textContent === 'Same Price All Month');
+    assert.equal(uniformMode?.getAttribute('aria-pressed'), 'false');
     assert.match(dom.window.document.querySelector('.campaign-month-editor').textContent, /October 2026/);
     await act(async () => click('+ Add Campaign Month'));
     const november = [...dom.window.document.querySelectorAll('.campaign-month-card')].find(card => card.textContent.includes('November 2026'));

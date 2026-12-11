@@ -9,7 +9,8 @@ await mkdir(dir,{recursive:true});
 await build({entryPoints:[new URL('../app/package-control.tsx',import.meta.url).pathname],outfile:new URL('ui.mjs',dir).pathname,bundle:true,format:'esm',platform:'browser',jsx:'automatic',packages:'external',logLevel:'silent'});
 const {PackageControl}=await import(new URL('ui.mjs',dir));
 
-test('four-market creation, draft editing and recurring prices preserve currencies, defaults and filtered List columns',async()=>{
+test('four-market creation, draft editing and recurring prices preserve currencies, defaults and filtered List columns',async(t)=>{
+ t.mock.timers.enable({apis:['Date'],now:new Date('2026-10-05T03:00:00Z')});
  const dom=new JSDOM('<div id="root"></div>',{url:'https://local.test/'});
  const values={window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,Event:dom.window.Event,MouseEvent:dom.window.MouseEvent,IS_REACT_ACT_ENVIRONMENT:true};
  const prior=Object.fromEntries([...Object.keys(values),'fetch'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
@@ -26,8 +27,10 @@ test('four-market creation, draft editing and recurring prices preserve currenci
  try {
  await act(async()=>root.render(React.createElement(PackageControl,{storeId:'store',storeName:'Thailand Store',storePlatform:'Shopee TH'})));
  assert.match(doc.querySelector('.package-card').textContent,/฿ 90.00/);
- assert.deepEqual([...doc.querySelectorAll('.package-hero-actions button')].map(b=>b.textContent),['Create Packages']);
- await click('Create Packages');
+ const createButton=doc.querySelector('button.package-workspace-create');
+ assert.ok(createButton, 'the store workspace offers Create Packages');
+ assert.match(createButton.textContent,/Create Packages$/);
+ await act(async()=>createButton.click());
  assert.equal(doc.querySelector('.batch-grid-tools select').value,'TH');
  assert.equal(doc.querySelector('input[type=file]'),null);
  await click('Back to Packages');

@@ -1406,7 +1406,12 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
         }}>{pricingModeLabels[mode]}</button>)}</div>
         {form.samePricing&&hasCalculatorRecommendations&&threePeriodPrices&&<label className="uniform-price-source">Whole-month Price From<select aria-label="Whole-month Price From" value={priceApplication?.sourcePeriod??''} onChange={e=>{if(!e.target.value)return;const period=e.target.value as PriceSourcePeriod,key=period==='campaign'?'campaignSelling':period==='normal_16_end'?'normalLateSelling':'nonCampaignSelling';setPriceApplication({mode:'uniform',sourcePeriod:period});setForm(current=>({...current,prices:Object.fromEntries(MARKET_CODES.map(m=>[m,{...current.prices[m],nonCampaignSelling:threePeriodPrices[m][key],campaignSelling:threePeriodPrices[m][key],normalLateSelling:threePeriodPrices[m][key]}])) as Record<MarketName,MarketPrices>}));}}><option value="">Select a price</option>{PRICE_SOURCE_PERIODS.map(period=><option key={period} value={period}>{pricingPeriodLabels[period]}</option>)}</select></label>}
 
-        {form.samePricing&&<div className="same-pricing-note">Campaign prices will match Non-Campaign prices. {originalRecurringCampaign.current&&form.samePricing?"The monthly Campaign rules will be removed when you save. ":null}{editingPackageId?"Previously saved Campaign dates are preserved. Uncheck this option to edit or extend them. Campaign date edits will not be saved if you check it again.":"Campaign dates will follow Non-Campaign dates."}</div>}
+        {form.samePricing && <div className="same-pricing-note">
+          Campaign prices will match Non-Campaign prices.{" "}
+          {originalRecurringCampaign.current && "The monthly Campaign rules will be removed when you save. "}
+          {editingPackageId ? "Previously saved Campaign dates are preserved." : "Campaign dates will follow Non-Campaign dates."}
+          {editingPackageId && !lockedOriginal && " Choose Early Month, Campaign & Late Month Prices to edit the Campaign dates."}
+        </div>}
         {([['nonCampaign','Non-Campaign'],['campaign','Campaign']] as const).map(([periodKey,title])=>{
           if (periodKey==="campaign"&&form.samePricing) return null;
           const period=form[periodKey];
