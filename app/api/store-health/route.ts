@@ -21,10 +21,10 @@ export async function GET(request:Request){
   const [tenant]=await supabaseRest<Array<{active:boolean}>>(`tenants?select=active&id=eq.${encodeURIComponent(member.tenant_id)}&limit=1`);if(!tenant?.active)return Response.json({error:'Active tenant access required'},{status:403,headers});
   const userId = member.id;
   if (member.role !== 'superadmin') {
-    const [grant] = await supabaseRest<Array<{enabled:boolean;additive_grant:boolean}>>(
-      `user_module_permissions?select=enabled,additive_grant&user_id=eq.${userId}&module_id=eq.health&limit=1`,
-    );
-    if (grant?.enabled !== true || grant.additive_grant !== true) {
+    const modules = await supabaseRest<string[]>('rpc/permission_effective_modules', {
+      method:'POST',body:JSON.stringify({p_tenant:member.tenant_id,p_user_id:userId}),
+    });
+    if (!modules.includes('health')) {
       return Response.json({error:'Store Health access is unavailable.'},{status:403,headers});
     }
   }

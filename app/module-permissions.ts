@@ -30,10 +30,16 @@ export const SELECTED_PERMISSION_IDS = ALL_PERMISSION_IDS;
 export function isSelectedPermissionId(value: unknown): value is PortalModuleId {
   return typeof value === "string" && SELECTED_PERMISSION_IDS.includes(value as PortalModuleId);
 }
-export function effectiveAccessIds(role:string,mode:string,tenant:Map<string,boolean>,custom:Set<string>,additive:Set<string>=new Set()):PortalModuleId[]{
+export function isClientDefaultEnabled(id: PortalModuleId, tenant: Map<string, boolean>): boolean {
+ return id === "health" || id === "live_calendar" ? tenant.get(id) === true : tenant.get(id) !== false;
+}
+
+export function effectiveAccessIds(role:string,mode:string,tenant:Map<string,boolean>,custom:Set<string>,additive:Set<string>=new Set(),excludeInheritedHealth=false):PortalModuleId[]{
  if(role==="superadmin")return [...ALL_PERMISSION_IDS];
  const granted=(id:string)=>additive.has(id)||(mode==="custom"&&custom.has(id));
- const modules:PortalModuleId[]=ALL_PORTAL_MODULE_IDS.filter(id=>additive.has(id)||(id!=="health"&&(mode==="custom"?custom.has(id):id==="live_calendar"?tenant.get(id)===true:tenant.get(id)!==false)));
+ const modules:PortalModuleId[]=ALL_PORTAL_MODULE_IDS.filter(id=>additive.has(id) || (id === "health"
+  ? role === "customer" && mode === "role_default" && !excludeInheritedHealth && isClientDefaultEnabled(id, tenant)
+  : mode === "custom" ? custom.has(id) : isClientDefaultEnabled(id, tenant)));
  if(modules.includes("overview")&&granted("overview_leaderboard"))modules.push("overview_leaderboard");
  if(modules.includes("overview_leaderboard")&&mode==="custom"&&custom.has("overview_leaderboard_all_stores"))modules.push("overview_leaderboard_all_stores");
  if(modules.includes("overview")&&granted("overview_store_sales"))modules.push("overview_store_sales");
