@@ -55,6 +55,7 @@ export const userModulePermissions = pgTable("user_module_permissions", {
   userId:bigint("user_id", { mode:"number" }).notNull().references(()=>customerUsers.id,{onDelete:"cascade"}),
   moduleId:text("module_id").notNull(), enabled:boolean("enabled").notNull().default(true),
   additiveGrant:boolean("additive_grant").notNull().default(false),
+  excludeInherited:boolean("exclude_inherited").notNull().default(false),
   updatedAt:timestamp("updated_at", { withTimezone:true, mode:"string" }).notNull().defaultNow(),
 }, table=>[uniqueIndex("user_module_permission_idx").on(table.userId,table.moduleId),index("user_module_permissions_user_idx").on(table.userId)]);
 
