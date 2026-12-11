@@ -3,7 +3,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../../../db";
 import { coFundVouchers, customerUsers, dashboardSnapshots, linkDirectoryProjects, linkDirectoryStores, projectProductCatalog, stores, tenantModulePermissions, tenants, userModulePermissions } from "../../../db/schema";
 import { getChatGPTUser } from "../../chatgpt-auth";
-import { ALL_PORTAL_MODULE_IDS, effectiveAccessIds } from "../../module-permissions";
+import { ALL_PORTAL_MODULE_IDS,isClientDefaultEnabled, effectiveAccessIds } from "../../module-permissions";
 import { storeDirectory } from "../../store-directory";
 import { storeSnapshots } from "../../store-snapshots";
 import { readProductCatalogSheet, sourceShopNameFor } from "../../product-catalog";
@@ -238,7 +238,7 @@ export async function GET(request: Request) {
     if(!membership?.active)return Response.json({error:"Portal access is disabled"},{status:403});
     const [tenantModules,userModules,tenantStatus,allowedStoreIds]=await Promise.all([
       supabaseRest<Array<{module_id:string;enabled:boolean}>>(`tenant_module_permissions?select=module_id,enabled&tenant_id=eq.${encodeURIComponent(membership.tenant_id)}`),
-      supabaseRest<Array<{module_id:string;enabled:boolean;additive_grant:boolean}>>(`user_module_permissions?select=module_id,enabled,additive_grant&user_id=eq.${membership.id}`),
+      supabaseRest<Array<{module_id:string;enabled:boolean;additive_grant:boolean;exclude_inherited:boolean}>>(`user_module_permissions?select=module_id,enabled,additive_grant,exclude_inherited&user_id=eq.${membership.id}`),
       supabaseRest<Array<{active:boolean}>>(`tenants?select=active&id=eq.${encodeURIComponent(membership.tenant_id)}&limit=1`),
       restStoreAccessIds(membership),
     ]);
@@ -246,8 +246,8 @@ export async function GET(request: Request) {
     const tenantEnabled=new Map(tenantModules.map(row=>[row.module_id,row.enabled]));
     const customEnabled=new Set(userModules.filter(row=>row.enabled&&!row.additive_grant).map(row=>row.module_id));
     const additiveEnabled=new Set(userModules.filter(row=>row.enabled&&row.additive_grant).map(row=>row.module_id));
-    const clientEnabledModules=ALL_PORTAL_MODULE_IDS.filter(id=>id==="live_calendar"?tenantEnabled.get(id)===true:tenantEnabled.get(id)!==false);
-    const enabledModules=effectiveAccessIds(membership.role,membership.module_access_mode,tenantEnabled,customEnabled,additiveEnabled);
+    const clientEnabledModules=ALL_PORTAL_MODULE_IDS.filter(id=>isClientDefaultEnabled(id, tenantEnabled));
+    const enabledModules=effectiveAccessIds(membership.role,membership.module_access_mode,tenantEnabled,customEnabled,additiveEnabled,userModules.some(row=>row.module_id==="health"&&row.exclude_inherited));
     if(!dashboardSectionAllowed(plan.section,enabledModules,membership.role,membership.role==="superadmin"||membership.can_manage_permissions===true))return Response.json({error:"Module access denied"},{status:403});
 
     const [registry,directory]=await Promise.all([
@@ -338,9 +338,9 @@ export async function GET(request: Request) {
   const tenantStores = canonicalTenantStores.filter(store=>allowedStoreIds.has(store.id)&&store.serviceStatus!=='ended');
   const modulePermissionRows = await db.select().from(tenantModulePermissions).where(eq(tenantModulePermissions.tenantId, tenant.id));
   const configuredModules = new Map(modulePermissionRows.map((row) => [row.moduleId, row.enabled]));
-  const clientEnabledModules = ALL_PORTAL_MODULE_IDS.filter((moduleId) => moduleId === "live_calendar" ? configuredModules.get(moduleId) === true : configuredModules.get(moduleId) !== false);
+  const clientEnabledModules = ALL_PORTAL_MODULE_IDS.filter((moduleId) => isClientDefaultEnabled(moduleId, configuredModules));
   const userModuleRows = await db.select().from(userModulePermissions).where(eq(userModulePermissions.userId,membership.id));
-  const enabledModules = effectiveAccessIds(membership.role,membership.moduleAccessMode,configuredModules,new Set(userModuleRows.filter(row=>row.enabled&&!row.additiveGrant).map(row=>row.moduleId)),new Set(userModuleRows.filter(row=>row.enabled&&row.additiveGrant).map(row=>row.moduleId)));
+  const enabledModules = effectiveAccessIds(membership.role,membership.moduleAccessMode,configuredModules,new Set(userModuleRows.filter(row=>row.enabled&&!row.additiveGrant).map(row=>row.moduleId)),new Set(userModuleRows.filter(row=>row.enabled&&row.additiveGrant).map(row=>row.moduleId)),userModuleRows.some(row=>row.moduleId==="health"&&row.excludeInherited));
   if(!dashboardSectionAllowed(plan.section,enabledModules,membership.role,membership.role==="superadmin"||membership.canManagePermissions===true))return Response.json({error:"Module access denied"},{status:403});
   const [profiles,projects]=await Promise.all([
     db.select().from(linkDirectoryStores).where(eq(linkDirectoryStores.tenantId,tenant.id)),

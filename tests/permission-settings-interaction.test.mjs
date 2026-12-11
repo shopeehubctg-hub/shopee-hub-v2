@@ -69,6 +69,7 @@ for (const mode of ['role_default', 'custom']) {
     const payload = JSON.parse(init.body);
     writes.push(payload);
     member.enabledModules = payload.storeHealthAccess ? ['overview', 'packages', 'health'] : ['overview', 'packages'];
+    member.hasExplicitStoreHealth = payload.storeHealthAccess;
     member.permissionsVersion++;
    }
    return Response.json(response);
@@ -99,6 +100,33 @@ for (const mode of ['role_default', 'custom']) {
   });
  });
 }
+
+test('Store Health in Client module defaults is off until explicitly selected and saved', async () => {
+ const response=data(true);
+ const writes=[];
+ await withApp(async (url, init={}) => {
+  if (url==='/api/admin/permissions' && init.method==='PATCH') {
+   const payload=JSON.parse(init.body);
+   writes.push(payload.enabledModules);
+   response.clientDefaults=payload.enabledModules;
+   return Response.json(payload);
+  }
+  assert.equal(url,'/api/admin/users');
+  return Response.json(response);
+ }, async ({click}) => {
+  const button=label=>[...document.querySelectorAll('button')].find(node=>node.textContent.trim()===label);
+  await click(button('Client module defaults'));
+  const health=document.querySelector('[role="switch"][aria-label="Store Health"]');
+  assert.ok(health);
+  assert.equal(health.getAttribute('aria-checked'),'false');
+  assert.equal(button('Save defaults').disabled,true);
+  await click(health);
+  assert.equal(health.getAttribute('aria-checked'),'true');
+  assert.equal(writes.length,0);
+  await click(button('Save defaults'));
+  assert.deepEqual(writes,[['health']]);
+ });
+});
 
 test('delegate sees only assigned people and grantable modules, with restricted role and scope controls',async()=>{
  const response=data(false);response.users.push(user({id:3,email:'protected@example.test',editable:false}));

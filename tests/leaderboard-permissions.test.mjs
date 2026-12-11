@@ -54,3 +54,16 @@ test('unmapped rows never appear in assigned scope and pending stays unknown',()
  const board={currency:'MYR',status:'pending',updated:null,totalCents:null,pending:[],shops:[{name:'Unknown',storeId:null,salesCents:0,observed:false,rank:0},{name:'Mine',storeId:'m',salesCents:0,observed:false,rank:0}]};
  const scoped=scopeLeaderboard(board,false,new Set(['m']));assert.equal(scoped.shops.length,1);assert.equal(scoped.totalCents,null);assert.equal(scoped.shops[0].rank,0);
 });
+
+test('Store Health defaults are opt-in and scoped to Customers using role defaults', () => {
+ const off = new Map();
+ const on = new Map([['health',true]]);
+ const custom = new Set(['health']);
+ const grant = new Set(['health']);
+ assert.equal(effectiveAccessIds('customer','role_default',off,custom).includes('health'),false);
+ assert.equal(effectiveAccessIds('customer','role_default',on,custom).includes('health'),true);
+ assert.equal(effectiveAccessIds('customer','role_default',on,custom,new Set(),true).includes('health'),false);
+ assert.equal(effectiveAccessIds('customer','custom',on,custom).includes('health'),false);
+ assert.equal(effectiveAccessIds('manager','role_default',on,custom).includes('health'),false);
+ assert.equal(effectiveAccessIds('manager','role_default',off,custom,grant).includes('health'),true);
+});
