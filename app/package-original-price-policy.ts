@@ -11,9 +11,10 @@ type PricePeriod = {
 };
 type OriginalPricePeriod = PricePeriod & {originalPrice: number};
 
-export const originalPriceLockedMessage = 'Original Price is locked for published packages. To use a different Original Price, end the existing package and create a new package with a new Listing SKU.';
+export const originalPriceLockedMessage = 'Original Price is locked for existing markets. To change a saved Original Price, end this package and create a new package with a new Listing SKU.';
 export const originalPriceLocked = (status:string) => status !== 'draft' && status !== 'review';
-const periodKey = (price: PricePeriod) => `${priceMarket(price.market,price.currency)}:${price.priceType}`;
+const marketOf = (price: PricePeriod) => priceMarket(price.market,price.currency);
+const periodKey = (price: PricePeriod) => `${marketOf(price)}:${price.priceType}`;
 const cents = (amount: number) => Math.round(amount*100);
 
 export function savedOriginalPrice<T extends OriginalPricePeriod>(saved:T[], period:PricePeriod) {
@@ -34,9 +35,10 @@ export function changedOriginalPrices(
   monthly:NormalMonthlyRule|null,
   recurring:RecurringCampaignRule|null,
 ):boolean {
+  const savedMarkets = new Set(saved.map(marketOf));
   const groups = new Set(proposed.map(periodKey));
   if (saved.some(line=>!groups.has(periodKey(line)))
-    || proposed.some(line=>savedOriginalPrice(saved,line)!==line.originalPrice)) return true;
+    || proposed.some(line=>savedMarkets.has(marketOf(line))&&savedOriginalPrice(saved,line)!==line.originalPrice)) return true;
 
   const savedMonthly = readNormalMonthlyRule(settings);
   if (Boolean(savedMonthly)!==Boolean(monthly)) return true;
@@ -45,7 +47,7 @@ export function changedOriginalPrices(
     return update?.early.originalPrice!==pair?.early.originalPrice||update?.late.originalPrice!==pair?.late.originalPrice;
   })) return true;
 
-  const markets=[...new Set(saved.map(line=>priceMarket(line.market,line.currency)))];
+  const markets=[...savedMarkets];
   const savedRecurring=readRecurringCampaign(settings?._recurringCampaign,markets);
   if (savedRecurring&&!recurring) return true;
   return recurring?.events.some(event=>markets.some(market=>{
