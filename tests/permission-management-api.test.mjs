@@ -68,6 +68,23 @@ test('User save uses one atomic RPC and authenticated scope; client cannot injec
   const response=await PATCH(request({id:3,displayName:'Client',role:'customer',active:true,moduleAccessMode:'custom',enabledModules:state.modules,storeAccessMode:'selected',storeIds:['store-a'],canManagePermissions:true,expectedVersion:0,requestId:'e6454d2d-fcc2-4ce5-9de2-01e815d2a0ee',tenant:'evil',actor:'evil',email:'evil@test.local'}));
   assert.equal(response.status,200);assert.equal(state.writes.length,1);const write=state.writes[0];assert.equal(write.path,'rpc/save_user_access');assert.equal(write.body.p_tenant,'tenant-a');assert.equal(write.body.p_actor,'owner@test.local');assert.equal(write.body.p_target_id,3);assert.equal(write.body.p_payload.canManagePermissions,true);assert.equal('tenant' in write.body.p_payload,false);assert.equal('email' in write.body.p_payload,false);
 });
+test('Store Health passes through the atomic save only for a Super Admin with a boolean choice', async () => {
+ const payload = {id:3, displayName:'Client', role:'customer', active:true,
+  moduleAccessMode:'role_default', enabledModules:['packages'], storeAccessMode:'selected', storeIds:['store-a'],
+  canManagePermissions:false, expectedVersion:0, requestId:'e6454d2d-fcc2-4ce5-9de2-01e815d2a0ee'};
+ assert.equal((await PATCH(request({...payload, storeHealthAccess:'true'}))).status, 400);
+ assert.equal((await PATCH(request({...payload, storeHealthAccess:true, role:'superadmin'}))).status, 400);
+ globalThis.__permissionActor = {email:'delegate@test.local'};
+ assert.equal((await PATCH(request({...payload, storeHealthAccess:true}))).status, 403);
+ assert.equal(state.writes.length, 0);
+ globalThis.__permissionActor = {email:'owner@test.local'};
+ assert.equal((await PATCH(request({...payload, storeHealthAccess:true}))).status, 200);
+ assert.equal(state.writes.length, 1);
+ assert.equal(state.writes[0].path, 'rpc/save_user_access');
+ assert.equal(state.writes[0].body.p_payload.storeHealthAccess, true);
+ assert.deepEqual(state.writes[0].body.p_payload.enabledModules, ['packages']);
+});
+
 test('Forged requests and malformed identifiers never mutate; RPC errors stay visible and private',async()=>{
   assert.equal((await PATCH(request({id:3},{origin:'https://evil.test'}))).status,403);assert.equal((await PATCH(request({id:'3'}))).status,400);assert.equal(state.writes.length,0);
   state.rpcError='PERMISSION_SCOPE: hidden database details';const response=await PATCH(request({id:3}));assert.equal(response.status,403);assert.doesNotMatch(JSON.stringify(await response.json()),/hidden database/);

@@ -58,6 +58,48 @@ test('Super Admin can independently grant Permission Settings; default is off',a
  });
 });
 
+for (const mode of ['role_default', 'custom']) {
+ test(`Super Admin can grant and revoke Store Health in Manage with ${mode} access`, async () => {
+  const member = user({moduleAccessMode:mode, enabledModules:['overview', 'packages']});
+  const response = {...data(true), users:[member]};
+  const writes = [];
+  await withApp(async (url, init={}) => {
+   assert.equal(url, '/api/admin/users');
+   if (init.method === 'PATCH') {
+    const payload = JSON.parse(init.body);
+    writes.push(payload);
+    member.enabledModules = payload.storeHealthAccess ? ['overview', 'packages', 'health'] : ['overview', 'packages'];
+    member.permissionsVersion++;
+   }
+   return Response.json(response);
+  }, async ({click}) => {
+   const manage = () => document.querySelector('.user-access-row .edit-access');
+   const checkbox = () => [...document.querySelectorAll('.access-modal label')]
+    .find(label => label.textContent.trim() === 'Store Health')?.querySelector('input');
+   const save = () => [...document.querySelectorAll('.access-modal button')]
+    .find(button => button.textContent.trim() === 'Save user access');
+   await click(manage());
+   assert.ok(checkbox());
+   assert.equal(checkbox().disabled, false);
+   assert.equal(checkbox().checked, false);
+   await click(checkbox());
+   assert.equal(checkbox().checked, true);
+   assert.equal(writes.length, 0);
+   await click(save());
+   assert.equal(writes[0].storeHealthAccess, true);
+   assert.equal(writes[0].moduleAccessMode, mode);
+   assert.deepEqual(writes[0].storeIds, ['shopee-one']);
+   await click(manage());
+   assert.equal(checkbox().checked, true);
+   await click(checkbox());
+   await click(save());
+   assert.equal(writes[1].storeHealthAccess, false);
+   assert.equal(writes[1].expectedVersion, 2);
+   assert.deepEqual(writes[1].enabledModules, ['overview', 'packages']);
+  });
+ });
+}
+
 test('delegate sees only assigned people and grantable modules, with restricted role and scope controls',async()=>{
  const response=data(false);response.users.push(user({id:3,email:'protected@example.test',editable:false}));
  let posted=null;
