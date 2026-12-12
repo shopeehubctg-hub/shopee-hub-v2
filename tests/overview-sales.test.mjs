@@ -11,6 +11,47 @@ vm.runInNewContext(bundled.outputFiles[0].text,context);const GET=context.module
 const request=q=>new Request('https://local.test/api/overview/sales'+q);
 test('sales endpoint denies ordinary accounts without Store Daily Sales access',async()=>{calls=[];handler=()=>[];member={id:2,tenant_id:'tenant-a',role:'customer',active:true,module_access_mode:'custom',store_access_mode:'selected'};context.modules=['overview'];assert.equal((await GET(request(''))).status,403);assert.equal(calls.length,2);});
 test('ordinary All Stores sums only server-assigned stores and never reads company totals',async()=>{member={id:2,tenant_id:'tenant-a',role:'customer',active:true,module_access_mode:'custom',store_access_mode:'selected'};context.modules=['overview','overview_store_sales'];calls=[];handler=q=>q.startsWith('user_module_permissions?')||q.startsWith('tenant_module_permissions?')?[]:q==='rpc/permission_effective_stores'?['store-a','store-b']:q.includes('order=report_date.desc')?[{report_date:'2026-10-28'}]:q.startsWith('bigseller_store_daily?')?[{store_id:'store-a',report_date:'2026-10-28',marketplace:'Shopee',currency:'MYR',gross_revenue:'100.00',synced_at:'2026-10-29T01:00:00Z'},{store_id:'store-b',report_date:'2026-10-28',marketplace:'Shopee',currency:'MYR',gross_revenue:'50.00',synced_at:'2026-10-29T02:00:00Z'}]:[];const response=await GET(request(''));assert.equal(response.status,200);const result=await response.json();assert.equal(result.scope,'assigned');assert.equal(result.storeCount,2);assert.equal(result.rows[0].day_all,150);assert.ok(calls.some(q=>q.includes('store_id=in.(store-a,store-b)')));assert.ok(calls.every(q=>!q.startsWith('sales_overview_daily?')&&!q.startsWith('sales_daily?')));});
+test('All Stores regions include only active, authorized Shopee storefronts in enabled markets',async()=>{
+ member={id:2,tenant_id:'tenant-a',role:'customer',active:true,module_access_mode:'custom',store_access_mode:'selected'};
+ const store=(id,serviceStatus='active')=>({id,serviceStatus});
+ const daily=(store_id,gross_revenue)=>({
+  store_id,gross_revenue,report_date:'2026-10-28',marketplace:'Shopee',currency:'MYR',
+  canceled_orders:0,canceled_sales:'0.00',synced_at:'2026-10-29T01:00:00Z',
+ });
+ const facts=[daily('store-my','75.00'),daily('store-sg','25.00')];
+ calls=[];
+ handler=q=>{
+  if(q==='rpc/permission_effective_stores')return ['store-my','store-sg','store-ended','store-disabled','unknown-platform'];
+  if(q==='rpc/read_store_projects')return {
+   projects:[{id:'project-a',markets:[
+    {market:'MY',enabled:true,stores:[store('store-my'),store('store-private')]},
+    {market:'SG',enabled:true,stores:[store('store-ended','ended')]},
+    {market:'TH',enabled:false,stores:[store('store-disabled')]},
+   ]}],
+   ungroupedStores:[{...store('store-sg'),market:'SG'},{...store('unknown-platform'),market:null}],
+  };
+  if(q.includes('order=report_date.desc'))return [{report_date:'2026-10-28'}];
+  if(q.startsWith('bigseller_store_daily?'))return facts.filter(row=>decodeURIComponent(q).includes(row.store_id));
+  return [];
+ };
+ const response=await GET(request('?regions=1&tenant_id=other&storeId=store-private'));
+ assert.equal(response.status,200);
+ const result=await response.json();
+ assert.deepEqual(result.marketBreakdown.map(({market,salesCents,storeCount})=>[market,salesCents,storeCount]),[
+  ['MY',7500,1],['SG',2500,1],
+ ]);
+ const regionalQueries=calls.filter(q=>q.includes('canceled_orders'));
+ assert.equal(regionalQueries.length,2);
+ assert.ok(regionalQueries.every(q=>q.includes('tenant_id=eq.tenant-a')&&q.includes('marketplace=eq.Shopee')));
+ assert.doesNotMatch(regionalQueries.join(' '),/store-private|store-ended|store-disabled|unknown-platform/);
+
+ calls=[];
+ context.modules=['overview'];
+ try{
+  assert.equal((await GET(request('?regions=1'))).status,403);
+  assert.ok(!calls.includes('rpc/read_store_projects'));
+ }finally{context.modules=['overview','overview_store_sales'];}
+});
 test('ordinary sales reads every bounded page and preserves decimal text',async()=>{member={id:2,tenant_id:'tenant-a',role:'customer',active:true,module_access_mode:'custom',store_access_mode:'selected'};context.modules=['overview','overview_store_sales'];calls=[];const stores=Array.from({length:501},(_,i)=>({store_id:`store-${i}`})),page=stores.slice(0,500).map(({store_id})=>({store_id,report_date:'2026-10-28',marketplace:'Shopee',currency:'MYR',gross_revenue:'0.01',synced_at:'2026-10-29T01:00:00Z'}));handler=q=>q.startsWith('user_module_permissions?')||q.startsWith('tenant_module_permissions?')?[]:q==='rpc/permission_effective_stores'?stores.map(store=>store.store_id):q.includes('order=report_date.desc')?[{report_date:'2026-10-28'}]:q.includes('offset=0')?page:q.includes('offset=500')?[{store_id:'store-500',report_date:'2026-10-28',marketplace:'Shopee',currency:'MYR',gross_revenue:'0.01',synced_at:'2026-10-29T01:00:00Z'}]:[];const response=await GET(request(''));assert.equal(response.status,200);const result=await response.json();assert.equal(result.rows[0].day_all,5.01);assert.ok(calls.some(q=>q.includes('gross_revenue::text')));assert.ok(calls.some(q=>q.includes('limit=500&offset=500')));});
 test('sales endpoint bounds queries to authenticated tenant and requested month',async()=>{member={id:1,tenant_id:'tenant-a',role:'superadmin',active:true,module_access_mode:'custom',store_access_mode:'all'};context.modules=['overview','overview_store_sales'];calls=[];handler=q=>q.endsWith('limit=1')&&q.includes('order=')?[{report_date:'2026-10-28'}]:q.includes('select=currency&')?[{currency:'MYR'}]:[];const response=await GET(request('?month=2026-09&tenant_id=tenant-b&storeId=other'));assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'private, no-store');assert.equal((await response.json()).month,'2026-09');assert.ok(calls.every(q=>q.includes('tenant_id=eq.tenant-a')));assert.ok(calls.every(q=>!q.includes('tenant-b')));});
 test('month-by-month sales is opt-in, tenant scoped, and preserves missing months',async()=>{member={id:1,tenant_id:'tenant-a',role:'superadmin',active:true,module_access_mode:'custom',store_access_mode:'all'};calls=[];handler=q=>q.endsWith('limit=1')?[{report_date:'2026-10-28'}]:q.includes('mtd_gross_revenue')?[{report_date:'2026-10-28',platform:'all',currency:'MYR',mtd_gross_revenue:'150.00',synced_at:'2026-10-29T01:00:00Z'},{report_date:'2026-10-28',platform:'Shopee',currency:'MYR',mtd_gross_revenue:'100.00',synced_at:'2026-10-29T01:00:00Z'}]:[];const response=await GET(request('?period=monthly'));assert.equal(response.status,200);const result=await response.json();assert.equal(result.period,'monthly');assert.equal(result.months.length,12);assert.equal(result.months.at(-1).all,150);assert.equal(result.months.at(-2).status,'missing');assert.ok(calls.every(q=>q.includes('tenant_id=eq.tenant-a')));});

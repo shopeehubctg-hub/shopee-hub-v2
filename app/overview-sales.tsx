@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useState,type ReactNode} from 'react';
 import './overview-design.css';
+import type {SalesRegionReport} from './store-sales-model';
 import {chartUpperBound, OverviewChartPresentation} from './overview-chart-presentation';
 type Row={report_date:string;synced_at:string;[key:string]:string|number|null};
 type MonthlyRow={month:string;throughDate:string|null;all:number|null;shopee:number|null;lazada:number|null;tiktok:number|null;status:'complete'|'partial'|'missing'};
@@ -11,14 +12,14 @@ const date=(s:string)=>new Date(`${s}T00:00:00Z`).toLocaleDateString('en-GB',{da
 const monthLabel=(s:string)=>new Date(`${s}-01T00:00:00Z`).toLocaleDateString('en-GB',{month:'short',year:'numeric',timeZone:'UTC'});
 const platforms=[['shopee','Shopee'],['lazada','Lazada'],['tiktok','TikTok']] as const;
 function Lock(){return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-label="Locked" role="img"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v3"/></svg>;}
-export function OverviewSales({refreshKey=0,canView=false,highlights,paymentInsights}:{refreshKey?:number;canView?:boolean;highlights?:ReactNode;paymentInsights?:ReactNode}){
+export function OverviewSales({refreshKey=0,canView=false,highlights,paymentInsights,onRegionSales}:{refreshKey?:number;canView?:boolean;highlights?:ReactNode;paymentInsights?:ReactNode;onRegionSales?:(report:SalesRegionReport|null)=>void}){
  const [platform,setPlatform]=useState<'all'|'shopee'|'lazada'|'tiktok'>('all');
  const [trend,setTrend]=useState<'day'|'month'>('day'),[selectedDate,setSelectedDate]=useState<string|null>(null),[selectedMonth,setSelectedMonth]=useState<string|null>(null);
  const [data,setData]=useState<Sales|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[retry,setRetry]=useState(0);
  const [monthlyRows,setMonthlyRows]=useState<MonthlyRow[]|null>(null),[monthlyLoading,setMonthlyLoading]=useState(false),[monthlyError,setMonthlyError]=useState('');
- useEffect(()=>{if(!canView){setData(null);setLoading(false);return;}const controller=new AbortController();setLoading(true);setError('');
- fetch('/api/overview/sales',{signal:controller.signal,cache:'no-store'}).then(async response=>{const result=await response.json();if(!response.ok)throw Error(result.error||'Unable to load sales.');if(!controller.signal.aborted){setData(result);}}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();
- },[canView,retry,refreshKey]);
+ useEffect(()=>{onRegionSales?.(null);if(!canView){setData(null);setLoading(false);return;}const controller=new AbortController();setLoading(true);setError('');
+ fetch(onRegionSales?'/api/overview/sales?regions=1':'/api/overview/sales',{signal:controller.signal,cache:'no-store'}).then(async response=>{const result=await response.json();if(!response.ok)throw Error(result.error||'Unable to load sales.');if(!controller.signal.aborted){setData(result);onRegionSales?.(result.marketBreakdown?.length?{month:result.month,markets:result.marketBreakdown}:null);}}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();
+ },[canView,retry,refreshKey,onRegionSales]);
  useEffect(()=>{if(!canView||trend!=='month'||!data?.month)return;const controller=new AbortController();setMonthlyLoading(true);setMonthlyError('');fetch(`/api/overview/sales?period=monthly&month=${data.month}`,{signal:controller.signal,cache:'no-store'}).then(async response=>{const result=await response.json();if(!response.ok)throw Error(result.error||'Unable to load monthly sales.');if(!controller.signal.aborted)setMonthlyRows(result.months??[]);}).catch(e=>{if(!controller.signal.aborted)setMonthlyError(e.message);}).finally(()=>{if(!controller.signal.aborted)setMonthlyLoading(false);});return()=>controller.abort();},[canView,trend,data?.month,refreshKey]);
  const rows=data?.rows??[],row=rows.at(-1),report=row?.report_date;
  const monthly=monthlyRows??[],selectedRow=rows.find(r=>r.report_date===selectedDate)??row,selectedMonthlyRow=monthly.find(r=>r.month===selectedMonth)??[...monthly].reverse().find(r=>r.status!=='missing');
