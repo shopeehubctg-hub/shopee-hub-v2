@@ -10,6 +10,12 @@ const {PackageControl}=await import(new URL('ui.mjs',dir));
 
 test('country combines selling markets, status, duration and search while prices narrow and whole-package edits stay complete',async()=>{
  const dom=new JSDOM('<div id="root"></div>',{url:'https://shopee-hub-v2-260731-git-cod-e05b8d-shopeehubctg-5199s-projects.vercel.app/'});
+ let compact=false,onCompactChange;
+ dom.window.matchMedia=()=>({
+  get matches(){return compact;},
+  addEventListener(type,callback){if(type==='change')onCompactChange=callback;},
+  removeEventListener(){},
+ });
  const values={window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,Event:dom.window.Event,MouseEvent:dom.window.MouseEvent,IS_REACT_ACT_ENVIRONMENT:true};const prior=Object.fromEntries([...Object.keys(values),'fetch'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));for(const [key,value] of Object.entries(values))Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});
  const markets=['MY','SG','TH','PH'];const schedule=(market,index,end=null)=>({market,priceType:'non_campaign',originalPrice:150+index*100,sellingPrice:100+index*100,promotionType:'custom',effectiveFrom:'2026-10-01',effectiveTo:end});
  const base=(id,extra={})=>({id,name:id,storeId:'store',storeName:'Malaysia Store',packageSku:id,market:'MY',status:'active',version:1,promotionType:'custom',originalPrice:15000,sellingPrice:10000,effectiveFrom:'2026-10-01',effectiveTo:null,components:[{inventorySku:'INV',name:'Product',quantity:1,kind:'product'}],platforms:[{platform:'Shopee',packageSku:id}],sheetSyncStatus:'synced',...extra});
@@ -29,7 +35,11 @@ test('country combines selling markets, status, duration and search while prices
  await act(async()=>named('Select Four countries for fulfillment sheet').click());await click('List View');assert.equal(named('Select Four countries for fulfillment sheet').checked,true);assert.match(doc.querySelector('.package-workspace-fulfillment').textContent,/1 selected/);
  await act(async()=>named('View details for Four countries').click());await act(async()=>named('View history for Four countries').click());assert.ok(doc.querySelector('.package-sheet-detail'));
  await country('TH');assert.equal(rows().length,3);assert.equal(named('Select Four countries for fulfillment sheet').checked,false);assert.equal(doc.querySelector('.package-workspace-fulfillment button'),null);assert.equal(doc.querySelector('.package-sheet-detail'),null);assert.deepEqual(columns(),['Original Price','Early Month','Campaign','Month End']);assert.match(doc.querySelector('.package-summary-scope').textContent,/Malaysia Store · All selling countries/);assert.match(doc.querySelector('.package-result-count').textContent,/3 matching packages · Thailand/);
- await act(async()=>named('View details for Four countries').click());assert.equal(doc.querySelector('.package-sheet-detail td').colSpan,7);assert.equal(doc.querySelector('.package-sheet-detail .package-catalog-market-detail h4').textContent,'Thailand');
+ await act(async()=>named('View details for Four countries').click());assert.equal(doc.querySelector('.package-sheet-detail td').colSpan,6);assert.equal(doc.querySelector('.package-sheet-detail .package-catalog-market-detail h4').textContent,'Thailand');
+ await act(async()=>{compact=true;onCompactChange();});
+ assert.equal(doc.querySelector('.package-sheet-detail td').colSpan,3);
+ await act(async()=>{compact=false;onCompactChange();});
+ assert.equal(doc.querySelector('.package-sheet-detail td').colSpan,6);
  await select('Package status','active');assert.equal(named('Package country').querySelector('[aria-pressed="true"]').textContent,'Thailand');assert.equal(rows().length,2);await select('Package duration','long-term');assert.equal(rows().length,1);assert.match(rows()[0].textContent,/Four countries/);
  await search('Legacy CSV');assert.equal(rows().length,0);await search('');await select('Package duration','monthly');assert.equal(rows().length,1);assert.match(rows()[0].textContent,/Legacy CSV/);
  await country('PH');await select('Package duration','all');assert.equal(rows().length,2);assert.match(doc.querySelector('.package-sheet').textContent,/Recurring Philippines/);assert.deepEqual(columns(),['Original Price','Early Month','Campaign','Month End']);assert.match(doc.querySelector('.package-sheet').textContent,/₱ 500.00/);

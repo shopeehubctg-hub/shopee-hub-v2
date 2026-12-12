@@ -24,7 +24,7 @@ import {checkPackageImageFolders} from "./package-image-readiness";
 import type {DashboardUploadShortcut} from "./package-folder-shortcut";
 
 import { MARKET_CODES, MARKET_CONFIG, isMarket, marketMoney, marketFromPlatform, marketDate, type MarketCode } from "./markets";
-import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react";
 import "./package-list-view.css";
 import { PackageChangeBadge, usePackageChangeBadges } from "./package-update-badge";
 import { packageSamples } from "./package-samples";
@@ -92,6 +92,16 @@ type Props = { canTrackPackageUpdates?: boolean; canExportActiveListings?: boole
 type StoredBatch = { prefills:PackagePrefill[]; storeId?:string; requestIds?:Record<string,string> };
 
 const PLATFORM_NAMES:PlatformName[] = ["Shopee","Lazada","TikTok Shop"];
+const compactListQuery = "(max-width: 900px)";
+const compactListViewport = () => window.matchMedia?.(compactListQuery).matches ?? false;
+const desktopListViewport = () => false;
+
+function subscribeCompactList(onChange:()=>void){
+  const viewport=window.matchMedia?.(compactListQuery);
+  viewport?.addEventListener("change",onChange);
+  return ()=>viewport?.removeEventListener("change",onChange);
+}
+
 const HISTORY_SHEET_URL = "https://docs.google.com/spreadsheets/d/1mpB7KVCGzP_9IXYVbhJZsLsndM4ladU3cJre5cfALAA/edit#gid=2129880014";
 const blankLine = ():ComponentLine => ({ inventorySku:"", name:"", quantity:1, kind:"product", uiKey:crypto.randomUUID() });
 const blankRecurringEvents = ():RecurringEventDraft[] => recurringEventIds.map(id=>({...defaultRecurringEvent(id),prices:Object.fromEntries(MARKET_CODES.map(market=>[market,{originalPrice:"",sellingPrice:""}]))}));
@@ -243,6 +253,8 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   const [durationFilter,setDurationFilter] = useState("all");
   const [countryFilter,setCountryFilter] = useState<"all"|MarketCode>("all");
   const [view,setView] = useState<"grid"|"list">("grid");
+  const compactList=useSyncExternalStore(subscribeCompactList,compactListViewport,desktopListViewport);
+  const catalogColumnCount=countryFilter==="all"||compactList?3:6;
   const [openDetails,setOpenDetails] = useState<string|null>(null);
   const [closedStoreGroups,setClosedStoreGroups] = useState<Set<string>>(()=>new Set());
   const [displayCount,setDisplayCount] = useState(30);
@@ -1312,7 +1324,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
         <td className={cells?"package-catalog-mobile-price":"package-catalog-list-price"}>{renderFeaturedPrice(item)}</td>
         <td className="package-catalog-state-column">{renderStatus(item)}</td>
       </tr>
-      {opened&&<tr className="package-sheet-detail"><td colSpan={cells?7:3}>{renderDetails(item)}</td></tr>}
+      {opened&&<tr className="package-sheet-detail"><td colSpan={catalogColumnCount}>{renderDetails(item)}</td></tr>}
     </Fragment>;
   }
 
@@ -1487,7 +1499,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
           {[...displayedStoreGroups].map(([groupKey,group])=>{
             const expanded=!closedStoreGroups.has(groupKey);
             return <tbody key={groupKey}>
-              {allStoresSelected&&<tr className="package-catalog-group"><td colSpan={countryFilter==="all"?3:7}>
+              {allStoresSelected&&<tr className="package-catalog-group"><td colSpan={catalogColumnCount}>
                 <button type="button" aria-expanded={expanded} onClick={()=>setClosedStoreGroups(previous=>{
                   const next=new Set(previous);
                   if(next.has(groupKey))next.delete(groupKey);else next.add(groupKey);
