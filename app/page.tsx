@@ -33,6 +33,8 @@ const OverviewStoreSales=lazy(()=>import("./overview-store-sales").then(module=>
 const OverviewSales=lazy(()=>import("./overview-sales").then(module=>({default:module.OverviewSales})));
 const LateShipmentOrders=lazy(()=>import("./late-shipment-orders").then(module=>({default:module.LateShipmentOrders})));
 const PaymentGateway=lazy(()=>import("./payment-gateway").then(module=>({default:module.PaymentGateway})));
+const VoucherPerformancePreview=lazy(()=>import("./voucher-performance-preview").then(module=>({default:module.VoucherPerformancePreview})));
+const VOUCHER_PREVIEW_SECTION = "voucher_performance";
 const SNAPSHOT_SECTIONS=new Set(["overview","advertising","actions","calculator","health","protection"]);
 
 import {StoreProjectSelector} from "./store-project-selector";
@@ -154,7 +156,13 @@ export default function Home() {
     requestedSection === "live_sales_monitor",
   );
   const allowedSections = shellData?.access?.enabledModules ?? [];
-  const section = (requestedSection === "live_sales_monitor" ? castEnvironment : requestedSection === "account" ? shellData?.access?.role === "superadmin" : requestedSection === "permissions" ? shellData?.access?.canManagePermissions : allowedSections.includes(requestedSection as PortalModuleId))
+  const canViewVoucherPreview = shellData?.environment === "staging" && shellData.access?.role === "superadmin";
+  const canViewRequestedSection = requestedSection === VOUCHER_PREVIEW_SECTION ? canViewVoucherPreview
+    : requestedSection === "live_sales_monitor" ? castEnvironment
+    : requestedSection === "account" ? shellData?.access?.role === "superadmin"
+    : requestedSection === "permissions" ? shellData?.access?.canManagePermissions
+    : allowedSections.includes(requestedSection as PortalModuleId);
+  const section = canViewRequestedSection
     ? requestedSection : allowedSections[0] ?? (shellData?.access?.canManagePermissions ? "permissions" : "");
   const [storeId, setStoreId] = useState("");
   const [storeSelectionMade,setStoreSelectionMade] = useState(false);
@@ -233,7 +241,7 @@ export default function Home() {
     setStagingPreview(window.location.hostname==="shopee-hub-v2-260731-git-cod-e05b8d-shopeehubctg-5199s-projects.vercel.app");
     const params = new URLSearchParams(window.location.search);
     const initialSection=params.get("section")==="payment_gateway" ? "overview" : params.get("section");
-    if(initialSection&&(PORTAL_MODULES.some(module=>module.id===initialSection)||["account","permissions","live_sales_monitor"].includes(initialSection)))setSection(initialSection);
+    if(initialSection&&(PORTAL_MODULES.some(module=>module.id===initialSection)||["account","permissions","live_sales_monitor",VOUCHER_PREVIEW_SECTION].includes(initialSection)))setSection(initialSection);
     const draftKey = params.get("packageDraft");
     if (params.get("section") === "packages") setSection("packages");
     const batchId=params.get("calculatorBatch");
@@ -429,10 +437,11 @@ export default function Home() {
     const allowed = new Set(data?.access?.enabledModules ?? []);
     const items: (readonly [string, string])[] = PORTAL_MODULES.filter(({ id }) => allowed.has(id)).map(({ id, label }) => [id, id === "packages" ? "Packages & Pricing" : label] as const);
     if (canWatchCast) items.push(["live_sales_monitor", "Live Sales Monitor"] as const);
+    if (canViewVoucherPreview) items.push([VOUCHER_PREVIEW_SECTION, "Voucher Performance"] as const);
     if (data?.access?.role === "superadmin") items.push(["account", "Account"] as const);
     if (data?.access?.canManagePermissions) items.push(["permissions", "Permission Settings"] as const);
     return items;
-  }, [data?.access, canWatchCast]);
+  }, [data?.access, canWatchCast, canViewVoucherPreview]);
   if (!data && !loadError) return <DashboardLoading />;
   if (!data || !section || loadError) return <main className="login-shell"><section className="login-card" aria-busy={false}>
     <img src="/shopee-hub-logo-transparent.png" alt="ShopeeHub"/>
@@ -454,7 +463,7 @@ export default function Home() {
     </aside>
 
     <section className="workspace">
-      {section!=="permissions"&&<header className="header">
+      {section!=="permissions"&&section!==VOUCHER_PREVIEW_SECTION&&<header className="header">
         <div><p className="kicker">{section==="account"?"SHOPEE HUB":"SHOPEE HUB PERFORMANCE"}{isStaging&&<span data-environment="staging"> · STAGING</span>}</p><h1>{section==="account"?"Account":section==="packages"&&!storeSelectionMade?"No Store Selected":allStoresSelected ? "All Stores" : (store?.name ?? (isStaging?"Selected Store":"J Packaging"))}</h1></div>
         {section!=="account"&&<div className="toolbar">
           <StoreProjectSelector stores={data?.stores??[]} storeId={storeId} onSelect={selectStore} revision={dataRevision} projectEndpoint="/api/store-projects" placeholder={section==="packages"&&!storeSelectionMade}/>
@@ -463,6 +472,7 @@ export default function Home() {
       </header>}
 
       <DashboardModuleBoundary key={section}><Suspense fallback={<ModuleLoading/>}>
+      {section === VOUCHER_PREVIEW_SECTION && canViewVoucherPreview && <VoucherPerformancePreview />}
       {needsModuleData&&!storeId?<div className="card" role="status">No stores are available. Select or add a store to view this module.</div>:!moduleReady?(currentModule?.error?<div className="card" role="alert"><p>{currentModule.error}</p><button type="button" onClick={()=>setModuleRetry(value=>value+1)}>Retry module</button></div>:<ModuleLoading/>):stagingSnapshotUnavailable?<div className="card" role="status"><h2>No data</h2><p>No Staging snapshot is available for this store.</p></div>:<>
       {salesOverview && canTrackPackageUpdates && allowedSections.includes("packages") && <PackageUpdates refreshKey={dataRevision} onOpen={openPackageUpdate} />}
       {salesOverview && (allStoresSelected ? <OverviewSales refreshKey={dataRevision} canView={shellData?.access?.role==="superadmin"||shellData?.access?.enabledModules.includes("overview_store_sales")} canViewLeaderboard={shellData?.access?.role==="superadmin"||shellData?.access?.enabledModules.includes("overview_leaderboard")}/> : <OverviewStoreSales key={storeId} storeId={storeId} refreshKey={dataRevision} canView={shellData?.access?.role==="superadmin"||shellData?.access?.enabledModules.includes("overview_store_sales")}/>)}
