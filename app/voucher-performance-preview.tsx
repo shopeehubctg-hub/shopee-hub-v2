@@ -99,7 +99,7 @@ export function VoucherPerformancePreview() {
             <th scope="row">
               <span>{voucher.name}</span>
               <small>{voucher.code} · {voucher.type}</small>
-              <small className="voucher-preview-mobile-store">{voucher.store}</small>
+              <small className="voucher-preview-mobile-store">{voucher.store} · {voucher.from}–{voucher.to} {monthShortFormatter.format(dateFor(month))}</small>
             </th>
             <td className="voucher-preview-store">{voucher.store}<small>Valid {voucher.from}–{voucher.to} {monthShortFormatter.format(dateFor(month))}</small></td>
             <td>{voucher.orders}</td><td>{sales(voucher.cents)}</td>
