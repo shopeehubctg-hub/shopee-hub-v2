@@ -37,8 +37,11 @@ export function calculateProjectPreview(row:AccountStoreRow,month:string,plan:Fe
  if(plan.rule.type==='fixed')return {...base,status:'ready',calculation:calculateFee(plan.rule,'')};
  if(amount!=='')cents(amount);
  if(base.inputCurrency===outputCurrency){return amount!==''?{...base,status:'ready',calculation:calculateFee(plan.rule,amount)}:{...base,status:'pending_amount'};}
- const mapping=sourceProjectRate(row,month,data);const fxPolicy=bnmStore(row)?'bnm-service-average':row.fxPolicy==='fixed'||row.fxPolicy==='bnm-service-average'?row.fxPolicy:mapping?.fxPolicy??'pending';let fxRate:string|undefined;let fxReference:string|undefined;
- if(fxPolicy==='fixed')fxRate=row.fxRate??mapping?.fxRate;
+ const mapping=sourceProjectRate(row,month,data);
+ const policy=row.fxPolicy??(bnmStore(row)?'bnm-service-average':mapping?.fxPolicy);
+ const fxPolicy=policy==='fixed'||policy==='bnm-service-average'?policy:'pending';
+ let fxRate:string|undefined;let fxReference:string|undefined;
+ if(fxPolicy==='fixed')fxRate=row.fxPolicy?row.fxRate:(row.fxRate??mapping?.fxRate);
  if(fxPolicy==='bnm-service-average'){
   const provided=row.previewServiceFxRate;
   const providedMatches=provided?.policy==='bnm-service-average'&&provided.serviceMonth===base.serviceMonth&&provided.verified===true&&Boolean(provided.reference)&&(bnmStore(row)?provided.currency===base.inputCurrency&&provided.quotationUnit===1:(!provided.currency||provided.currency===base.inputCurrency)&&(!provided.quotationUnit||provided.quotationUnit===1));

@@ -41,3 +41,17 @@ test('audited Internal SG defaults allow SGD sales on a MYR ledger only with mat
  const duplicate={...config,records:[...config.records,verified]};
  assert.equal(monthlyFeePreview(row,'2027-01',plans,{},duplicate).plan,undefined);
 });
+
+test('SG preview honors explicit FX and leaves unsupported or incomplete saved policies pending',()=>{
+ const verified=config.records.find(record=>record.rosterKey==='roster-2026-10-sg-9');
+ const row={...rowFor(verified),currency:'MYR',salesCurrency:'SGD',market:'SG'};
+ const month='2027-01';
+ const amount={'fee-preview-amounts':{[`${month}:${row.rosterKey}`]:'1000'}};
+ assert.equal(monthlyFeePreview(row,month,plans,amount).conversion.convertedAmount,'3200.00');
+ for(const fxPolicy of ['none','fixed','bnm-service-average']){
+  const result=monthlyFeePreview({...row,fxPolicy},month,plans,amount);
+  assert.equal(result.conversion.status,'pending_fx');
+  assert.equal(result.conversion.convertedAmount,undefined);
+ }
+ assert.equal(monthlyFeePreview({...row,fxPolicy:'fixed',fxRate:'3.2'},month,plans,amount).conversion.convertedAmount,'3200.00');
+});
