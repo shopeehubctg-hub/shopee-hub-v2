@@ -270,9 +270,6 @@
   outline-offset: 3px;
 }
 .package-catalog-secondary { color: var(--pkg-supporting-text); font-size: 11px; overflow-wrap: anywhere; }
-.package-catalog-price { display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
-.package-catalog-price strong { color: var(--navy); font-size: 15px; line-height: 1.2; }
-.package-catalog-price small { color: var(--pkg-supporting-text); font-size: 10px; }
 .package-catalog-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .package-catalog-status .package-status { margin: 0; }
 .package-catalog-sync { color: #963333; font-size: 10px; font-weight: 700; }
@@ -285,7 +282,6 @@
 }
 .package-workspace .package-catalog-grid .kit-package-selector input,
 .package-workspace .package-catalog-table .kit-package-selector input { width: 16px; height: 16px; margin: 0; }
-.package-selection-label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
 
 .package-catalog-table-frame {
   max-height: 72vh;
@@ -304,7 +300,7 @@
 .package-workspace .package-catalog-table thead th { white-space: normal; }
 .package-workspace .package-catalog-table .package-sheet-name {
   position: static;
-  width: 36%;
+  width: 31%;
   max-width: none;
   box-shadow: none;
 }
@@ -315,17 +311,46 @@
   font-variant-numeric: tabular-nums;
 }
 .package-workspace .package-catalog-table .package-catalog-price-column { color: var(--navy); overflow-wrap: anywhere; }
-.package-workspace .package-catalog-table :is(.package-catalog-mobile-price) { display: none; }
+.package-workspace .package-catalog-table td.package-catalog-list-price { padding-inline: 0; }
+.package-catalog-list-prices {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  margin: 0;
+}
+.package-catalog-list-prices + .package-catalog-list-prices {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.package-catalog-price-market,
+.package-catalog-list-amount.original { grid-column: 1; grid-row: 1; }
+.package-catalog-price-market {
+  justify-self: start;
+  margin-inline-start: 8px;
+  color: var(--pkg-supporting-text);
+  font-size: 10px;
+  font-weight: 650;
+}
+.package-catalog-list-amount {
+  min-width: 0;
+  margin: 0;
+  padding-inline: 8px 10px;
+  color: var(--navy);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.package-catalog-list-amount.original { padding-inline-start: 27px; }
+.package-catalog-list-amount dt { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+.package-catalog-list-amount dd { display: grid; margin: 0; }
 .package-catalog-identity { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .package-catalog-table tbody tr[data-package-id]:hover > * { background: #f6fafc; }
-.package-workspace .package-catalog-table .package-catalog-group td {
+.package-workspace .package-catalog-table .package-catalog-group th {
   padding: 6px 10px;
-  background: #edf5f8;
+  background: var(--pkg-blue-tint);
 }
-.package-catalog-group button { display: flex; align-items: center; gap: 9px; min-height: 32px; width: 100%; }
-.package-catalog-group button::before { content: "▸"; width: 10px; }
-.package-catalog-group button[aria-expanded=true]::before { content: "▾"; }
-.package-catalog-group button span { color: var(--pkg-supporting-text); font-size: 11px; font-weight: 500; }
+.package-catalog-toggle { display: inline-flex; align-items: baseline; gap: 5px; min-height: 28px; }
+.package-catalog-toggle::before { content: ""; width: 5px; height: 5px; flex: 0 0 5px; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+.package-catalog-toggle[aria-expanded=true]::before { transform: rotate(135deg); }
 
 .package-catalog-detail {
   display: grid;
@@ -358,7 +383,9 @@
 }
 .package-catalog-market-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 8px; padding-bottom: 3px; }
 .package-catalog-market-heading h4,
-.package-catalog-inventory h4 { margin: 0; font-size: 12px; color: var(--navy); font-weight: 720; }
+.package-catalog-inventory h4,
+.package-catalog-periods > h4 { margin: 0; font-size: 12px; color: var(--navy); font-weight: 720; }
+.package-catalog-periods { display: grid; gap: 5px; }
 .package-catalog-market-heading > span { color: var(--pkg-supporting-text); font-size: 10px; }
 .package-catalog-price-band {
   display: grid;
@@ -410,17 +437,32 @@
   .package-workspace .package-catalog-grid { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 900px) {
-  .package-workspace .package-catalog-table .package-catalog-price-column { display: none; }
-  .package-workspace .package-catalog-table .package-catalog-mobile-price { display: table-cell; text-align: right; }
-  .package-workspace .package-catalog-table .package-sheet-name { width: 54%; }
-  .package-workspace .package-catalog-table .package-catalog-state-column { width: 21%; }
+  .package-workspace .package-catalog-table .package-sheet-name { width: 33%; }
+  .package-workspace .package-catalog-table .package-catalog-state-column { width: 22%; }
+  .package-catalog-list-prices { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 2px; text-align: left; }
+  .package-catalog-price-market,
+  .package-catalog-list-amount.original { grid-column: auto; grid-row: auto; }
+  .package-catalog-price-market { grid-column: 1 / -1; margin: 0; }
+  .package-catalog-list-amount,
+  .package-catalog-list-amount.original { padding: 0; }
+  .package-catalog-list-amount dt {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    white-space: normal;
+    color: var(--pkg-supporting-text);
+    font-size: 10px;
+    font-weight: 550;
+    line-height: 1.25;
+  }
 }
 @media (max-width: 560px) {
   .package-workspace .package-catalog-card { padding: 12px; }
   .package-workspace .package-catalog-grid { gap: 8px; }
   .package-catalog-thumbnail { flex-basis: 38px; height: 38px; }
   .package-catalog-card-top { gap: 4px; }
-  .package-catalog-price strong { font-size: 13px; }
+  .package-catalog-list-amount dd { font-size: 11px; }
   .package-catalog-status .package-status { font-size: 9px; }
   .package-workspace .package-catalog-table :is(th,td) { padding: 7px 5px; }
   .package-catalog-identity { gap: 5px; }

@@ -1,6 +1,6 @@
 "use client";
 
-import { catalogDateRange, catalogFeaturedPrice, catalogPriceBands, catalogPrices, catalogPriceText, packagePriceColumns } from "./package-catalog-pricing";
+import { catalogDateRange, catalogPriceBands, catalogPrices, packagePriceColumns } from "./package-catalog-pricing";
 import { PackageCatalogThumb } from "./package-catalog-thumb";
 import { ActiveListingsExport } from "./package-active-listings-export";
 import { PackageImageFields, type PackageImageSelection, type PackageImageValidation } from "./package-image-fields";
@@ -173,9 +173,8 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   const [countryFilter,setCountryFilter] = useState<"all"|MarketCode>("all");
   const [view,setView] = useState<"grid"|"list">("grid");
   const compactList=useSyncExternalStore(subscribeCompactList,compactListViewport,desktopListViewport);
-  const catalogColumnCount=countryFilter==="all"||compactList?3:6;
+  const catalogColumnCount=compactList?3:6;
   const [openDetails,setOpenDetails] = useState<string|null>(null);
-  const [closedStoreGroups,setClosedStoreGroups] = useState<Set<string>>(()=>new Set());
   const [displayCount,setDisplayCount] = useState(30);
   const [showCreate,setShowCreate] = useState(false);
   const [saving,setSaving] = useState(false);
@@ -297,7 +296,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   }
 
   function resetListScope() {
-    setDisplayCount(30);setSelectedKitIds([]);setKitPreview(null);setKitError("");setHistoryOpen(null);setOpenDetails(null);setClosedStoreGroups(new Set());
+    setDisplayCount(30);setSelectedKitIds([]);setKitPreview(null);setKitError("");setHistoryOpen(null);setOpenDetails(null);
   }
 
   async function load(afterSave=false,historyId?:string) {
@@ -369,12 +368,13 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     return fetch("/api/packages/fulfillment-sheet", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ storeId, packageIds: selectedKitIds, expectedSignature }),
+      body: JSON.stringify({ storeId: kitStore?.id, packageIds: selectedKitIds, expectedSignature }),
       cache: "no-store",
     });
   }
 
   async function previewKitExport() {
+    if(!kitStore)return;
     setKitBusy(true); setKitError("");
     try {
       const response = await requestFulfillmentSheet();
@@ -387,7 +387,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   }
 
   async function downloadKitExport() {
-    if (!kitPreview) return;
+    if (!kitPreview || !kitStore) return;
     setKitBusy(true); setKitError("");
     try {
       const response = await requestFulfillmentSheet(kitPreview.signature);
@@ -400,7 +400,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       const url = URL.createObjectURL(file);
       const anchor=document.createElement("a");
       anchor.href=url;
-      anchor.download=`${storeName.replace(/[^a-z0-9_-]+/gi,"-")}-Kit-Products.xls`;
+      anchor.download=`${kitStore.name.replace(/[^a-z0-9_-]+/gi,"-")}-Kit-Products.xls`;
       document.body.append(anchor); anchor.click(); anchor.remove();
       window.setTimeout(()=>URL.revokeObjectURL(url),60_000);
       packageUpdates.refresh();
@@ -478,6 +478,13 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   const listFailed=!sampleMode&&hasPackageScope&&listState.storeId===storeId&&listState.status==="error";
   const listReady=!listLoading&&!listFailed;
   const scopedItems=useMemo(()=>sampleMode?packageSamples(storeId||"all",storeName):(loadedStoreId===storeId?items:[]),[items,loadedStoreId,storeId,storeName,sampleMode]);
+  const firstSelectedPackage = scopedItems.find(item=>item.id===selectedKitIds[0]);
+  const kitStore = firstSelectedPackage && {
+    id:firstSelectedPackage.storeId,
+    name:firstSelectedPackage.storeName ?? (allStoresSelected ? firstSelectedPackage.storeId : storeName),
+  };
+  const canGenerateFulfillment = !sampleMode && canExportKits && hasPackageScope
+    && loadedStoreId === storeId && source === "database";
   const visible = useMemo(()=>scopedItems.filter(item =>
     (filter==="all"||item.status===filter) &&
     (durationFilter==="all"||packageDuration(item)===durationFilter) &&
@@ -490,12 +497,14 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     : visible.slice(0, displayCount);
   const badgeStore = canTrackPackageUpdates && hasSelectedStore && !sampleMode && listReady && loadedStoreId === storeId && source === "database" ? storeId : "";
   const packageUpdates = usePackageChangeBadges(badgeStore, displayed);
-  const displayedStoreGroups = new Map<string, PackageItem[]>();
-  for (const item of displayed) {
-    const groupKey = allStoresSelected ? item.storeProjectId ?? item.storeId : storeId;
-    const group = displayedStoreGroups.get(groupKey);
-    if (group) group.push(item);
-    else displayedStoreGroups.set(groupKey,[item]);
+  const packageGroups = new Map<string, PackageItem[]>();
+  if (view==="list") {
+    for (const item of displayed) {
+      const key=item.name.trim().toLowerCase();
+      const group=packageGroups.get(key);
+      if(group)group.push(item);
+      else packageGroups.set(key,[item]);
+    }
   }
   const active = scopedItems.filter(item=>item.status==="active").length;
   const scheduled = scopedItems.filter(item=>item.status==="scheduled").length;
@@ -1129,7 +1138,26 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     setShowCreate(true);
   }
 
-  function renderSelection(item:PackageItem) { if(sampleMode)return null; return <>{canExportKits&&hasSelectedStore&&source==="database"&&<label className="kit-package-selector"><input type="checkbox" checked={selectedKitIds.includes(item.id)} disabled={kitBusy||item.sheetSyncStatus!=="synced"||Boolean(item.pendingVersion)||["draft","review"].includes(item.status)} onChange={event=>{setKitError("");setKitPreview(null);setSelectedKitIds(current=>event.target.checked?[...current,item.id]:current.filter(id=>id!==item.id));}} aria-label={`Select ${item.name} for fulfillment sheet`}/><span className="package-selection-label">Select for Fulfillment Sheet</span></label>}</>; }
+  function renderSelection(item:PackageItem) {
+    if(!canGenerateFulfillment)return null;
+    const checked=selectedKitIds.includes(item.id);
+    const otherStore=kitStore && item.storeId!==kitStore.id;
+    const unavailable=otherStore ? "Choose packages from one store per sheet"
+      : item.sheetSyncStatus!=="synced"||item.pendingVersion||["draft","review"].includes(item.status)
+        ? "Only published, synced packages can be exported"
+        : !checked&&selectedKitIds.length>=100 ? "A sheet can contain up to 100 packages" : undefined;
+    return <label className="kit-package-selector" title={unavailable}>
+      <input type="checkbox" checked={checked} disabled={kitBusy||(!checked&&Boolean(unavailable))}
+        onChange={event=>{
+          const select=event.currentTarget.checked;
+          setKitError("");
+          setKitPreview(null);
+          setSelectedKitIds(current=>select?[...current,item.id]:current.filter(id=>id!==item.id));
+        }}
+        aria-label={`Select ${item.name} for fulfillment sheet`}/>
+    </label>;
+  }
+
   function renderHistory(item:PackageItem) {
     if(openHistory!==item.id)return null;
     const result=historyResults[historyKey(item)];
@@ -1147,17 +1175,10 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
         </div>
       </details>)}</div>;
   }
-  function renderActions(item:PackageItem) { if(sampleMode)return <div className="package-card-foot"><button type="button" onClick={()=>toggleHistory(item)}>{openHistory===item.id?"Hide History":"View History"}</button></div>; return (<div className="package-card-foot">{item.status==="expired"&&<span className="package-expired-note">{expiredPackageMessage}</span>}<button onClick={()=>toggleHistory(item)} aria-label={`${openHistory===item.id?"Hide":"View"} history for ${item.name}`}>{openHistory===item.id?"Hide History":"View History"}</button>{item.status==="draft"&&source==="database"&&<button onClick={()=>publishDraft(item)} disabled={saving} aria-label={`Create package ${item.name}`}>Create Package</button>}{item.status!=="expired"&&item.pendingVersion&&source==="database"&&<button onClick={()=>retrySheetSync(item)} disabled={saving} aria-label={`Retry Google Sheet sync for ${item.name} version ${item.pendingVersion}`}>Retry Sheet Sync</button>}{item.status!=="expired"&&!(item.pendingVersion&&source==="database")&&<button onClick={()=>startVersion(item)} disabled={saving} aria-label={`${item.status==="draft"?"Edit draft":source==="database"?"Edit package":"Migrate and edit"} ${item.name}`}>{item.status==="draft"&&source==="database"?"Edit Draft":source==="database"?"Edit / Modify":"Migrate & Edit"}</button>}{source==="database"&&item.status==="active"&&<button onClick={()=>endPackage(item)} disabled={saving||Boolean(item.pendingVersion)||item.sheetSyncStatus!=="synced"} className="package-end" aria-label={`End package ${item.name}`}>End Package</button>}{item.status!=="expired"&&canDelete&&source==="database"&&<button onClick={()=>deletePackage(item)} disabled={saving} className="package-delete" aria-label={`Remove package ${item.name}`}>Remove Package</button>}</div>); }
+  function renderActions(item:PackageItem) { if(sampleMode)return <div className="package-card-foot"><button type="button" onClick={()=>toggleHistory(item)}>{openHistory===item.id?"Hide History":"View History"}</button></div>; return (<div className="package-card-foot"><button onClick={()=>toggleHistory(item)} aria-label={`${openHistory===item.id?"Hide":"View"} history for ${item.name}`}>{openHistory===item.id?"Hide History":"View History"}</button>{item.status==="draft"&&source==="database"&&<button onClick={()=>publishDraft(item)} disabled={saving} aria-label={`Create package ${item.name}`}>Create Package</button>}{item.status!=="expired"&&item.pendingVersion&&source==="database"&&<button onClick={()=>retrySheetSync(item)} disabled={saving} aria-label={`Retry Google Sheet sync for ${item.name} version ${item.pendingVersion}`}>Retry Sheet Sync</button>}{item.status!=="expired"&&!(item.pendingVersion&&source==="database")&&<button onClick={()=>startVersion(item)} disabled={saving} aria-label={`${item.status==="draft"?"Edit draft":source==="database"?"Edit package":"Migrate and edit"} ${item.name}`}>{item.status==="draft"&&source==="database"?"Edit Draft":source==="database"?"Edit / Modify":"Migrate & Edit"}</button>}{source==="database"&&item.status==="active"&&<button onClick={()=>endPackage(item)} disabled={saving||Boolean(item.pendingVersion)||item.sheetSyncStatus!=="synced"} className="package-end" aria-label={`End package ${item.name}`}>End Package</button>}{item.status!=="expired"&&canDelete&&source==="database"&&<button onClick={()=>deletePackage(item)} disabled={saving} className="package-delete" aria-label={`Remove package ${item.name}`}>Remove Package</button>}</div>); }
   function selectedMarket(item:PackageItem){
     const markets=sellingMarkets(item);
     return countryFilter==="all"?markets[0]:countryFilter;
-  }
-
-  function renderFeaturedPrice(item:PackageItem){
-    const price=catalogFeaturedPrice(item,selectedMarket(item));
-    return price?<div className="package-catalog-price">
-      <strong>{marketMoney(price.value,price.market)}</strong><small>{price.market} · {price.label}</small>
-    </div>:<span className="package-catalog-secondary">Price unavailable</span>;
   }
 
   function renderStatus(item:PackageItem){
@@ -1167,11 +1188,14 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     </div>;
   }
 
-  function toggleDetails(item:PackageItem){
-    if(openDetails===item.id||openHistory===item.id){
-      setOpenDetails(null);
-      if(openHistory===item.id)setHistoryOpen(null);
-    }else setOpenDetails(item.id);
+  function toggleDetails(groupKey:string, group:PackageItem[]) {
+    const opened=openDetails===groupKey||group.some(item=>item.id===openHistory);
+    setOpenDetails(opened?null:groupKey);
+    if(opened&&group.some(item=>item.id===openHistory))setHistoryOpen(null);
+  }
+
+  function visibleMarkets(item:PackageItem) {
+    return countryFilter==="all"?sellingMarkets(item):[countryFilter];
   }
 
   function renderListings(item:PackageItem, extraOnly:boolean){
@@ -1190,7 +1214,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   }
 
   function renderCatalogPrices(item:PackageItem, columnsVisible:boolean){
-    const markets=sellingMarkets(item).filter(market=>countryFilter==="all"||countryFilter===market);
+    const markets=visibleMarkets(item);
     return <div className="package-catalog-market-detail">
       {markets.map(market=>{
         const bands=catalogPriceBands(item,market);
@@ -1205,8 +1229,8 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
           </header>
           {!bands.length&&<p className="package-catalog-secondary">Price details unavailable</p>}
           {bands.map(band=>{
-            const needsPrice=!columnsVisible||band.terms.some(term=>term.periods.some(period=>totals[period]!==band.selling));
-            const needsOriginal=sharedOriginal===null&&(!columnsVisible||totals.original!==band.original)&&band.original!==band.selling;
+            const needsPrice=!columnsVisible||band.terms.some(term=>term.periods.some(period=>totals[period].length!==1||totals[period][0]!==band.selling));
+            const needsOriginal=(!columnsVisible&&sharedOriginal===null||columnsVisible&&totals.original.length>1)&&band.original!==band.selling;
             return <div className="package-catalog-price-band" key={`${band.original}:${band.selling}`}>
               <div className="package-catalog-terms">
                 {[...new Set(band.terms.map(term=>term.window))].map(window=><div key={window}>
@@ -1241,20 +1265,36 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     </section>;
   }
 
-  function renderDetails(item:PackageItem, columnsVisible:boolean){
+  function renderDetails(item:PackageItem){
     return <div className="package-catalog-detail">
-      {renderCatalogPrices(item,columnsVisible)}
-      {renderListings(item,true)}
       {renderInventory(item)}
+      <section className="package-catalog-periods">
+        <h4>Campaign Periods</h4>
+        {renderCatalogPrices(item,true)}
+      </section>
+      {renderListings(item,true)}
       {renderActions(item)}
       {renderHistory(item)}
     </div>;
   }
 
-  function renderListRow(item:PackageItem){
-    const opened=openDetails===item.id||openHistory===item.id;
-    const cells=countryFilter==="all"?null:catalogPrices(item,countryFilter);
-    const markets=countryFilter==="all"?sellingMarkets(item).join(" / "):"";
+  function renderListPrices(item:PackageItem){
+    const markets=visibleMarkets(item);
+    if(!markets.length)return <span className="package-catalog-secondary">Prices unavailable</span>;
+    return markets.map(market=>{
+      const prices=catalogPrices(item,market);
+      return <div className="package-catalog-list-prices" key={market} role="group" aria-label={`${MARKET_CONFIG[market].name} prices`}>
+        <div className="package-catalog-price-market" aria-hidden="true">{market}</div>
+        {packagePriceColumns.map(({key,label})=><dl key={key} className={`package-catalog-list-amount ${key}`}>
+          <dt>{label}</dt>
+          <dd>{prices[key].length?prices[key].map(value=><span key={value}>{marketMoney(value,market)}</span>):"—"}</dd>
+        </dl>)}
+      </div>;
+    });
+  }
+
+  function renderListRow(item:PackageItem, groupKey:string, group:PackageItem[], opened:boolean){
+    const itemOpened=opened||openHistory===item.id;
     const primaryPlatforms=[...new Set(item.platforms?.filter(line=>line.packageSku===item.packageSku).map(line=>line.platform))].join(" / ");
     return <Fragment key={item.id}>
       <tr data-package-id={item.id} className={highlightedIds.includes(item.id)?"package-reprice-highlight":""}>
@@ -1263,27 +1303,27 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
             {renderSelection(item)}
             <div className="package-catalog-title">
               <div className="package-change-name">
-                <button type="button" onClick={()=>toggleDetails(item)} aria-expanded={opened} aria-label={`View details for ${item.name}`}>{item.name}</button>
+                {group.length===1
+                  ? <button type="button" className="package-catalog-toggle" onClick={()=>toggleDetails(groupKey,group)}
+                      aria-expanded={itemOpened} aria-label={`View details for ${item.name}`}>{item.name}</button>
+                  : <strong>{item.packageSku||item.storeName||"No listing SKU"}</strong>}
                 <PackageChangeBadge update={packageUpdates.entries.get(item.id)}/>
               </div>
-              <span className="package-catalog-secondary">{[item.packageSku,primaryPlatforms,markets,durationLabel(item),allStoresSelected&&item.storeProjectId&&item.storeName].filter(Boolean).join(" · ")}</span>
+              <span className="package-catalog-secondary">
+                {[group.length===1&&item.packageSku,primaryPlatforms,durationLabel(item),allStoresSelected&&(item.storeName??item.storeId)].filter(Boolean).join(" · ")}
+              </span>
             </div>
           </div>
         </th>
-        {cells&&packagePriceColumns.map(({key})=><td key={key} className="package-catalog-price-column">
-          {catalogPriceText(cells[key],countryFilter as MarketCode)}
-        </td>)}
-        <td className={cells?"package-catalog-mobile-price":"package-catalog-list-price"}>{!opened&&renderFeaturedPrice(item)}</td>
+        <td className="package-catalog-list-price" colSpan={compactList?1:4}>{renderListPrices(item)}</td>
         <td className="package-catalog-state-column">{renderStatus(item)}</td>
       </tr>
-      {opened&&<tr className="package-sheet-detail"><td colSpan={catalogColumnCount}>{renderDetails(item,Boolean(cells)&&!compactList)}</td></tr>}
+      {itemOpened&&<tr className="package-sheet-detail"><td colSpan={catalogColumnCount}>{renderDetails(item)}</td></tr>}
     </Fragment>;
   }
 
   const canBulkUpload = imageUploadsEnabled && !sampleMode && canCreate && hasSelectedStore
     && loadedStoreId === storeId && source === "database" && bulkImageTargets.length > 0;
-  const canGenerateFulfillment = !sampleMode && canExportKits && hasSelectedStore
-    && loadedStoreId === storeId && source === "database";
   const folderShortcuts = !sampleMode && hasSelectedStore && loadedStoreId === storeId ? uploadFolderShortcuts : [];
   const availableDrafts = localDrafts.filter(draft => draft.key === packageDraftKey || draft.key === calculatorDraftKey);
   const canExportListings = canExportActiveListings && !sampleMode && hasPackageScope;
@@ -1443,21 +1483,18 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
           <caption>Packages & Pricing · {visible.length} package{visible.length===1?"":"s"} · Showing {displayed.length}</caption>
           <thead><tr>
             <th scope="col" className="package-sheet-name">Package</th>
-            {countryFilter!=="all"&&packagePriceColumns.map(({key,label})=><th scope="col" className="package-catalog-price-column" key={key}>{label}</th>)}
-            <th scope="col" className={countryFilter==="all"?"package-catalog-list-price":"package-catalog-mobile-price"}>Price</th>
+            {!compactList&&packagePriceColumns.map(({key,label})=><th scope="col" className="package-catalog-price-column" key={key}>{label}</th>)}
+            {compactList&&<th scope="col">Prices</th>}
             <th scope="col" className="package-catalog-state-column">Status</th>
           </tr></thead>
-          {[...displayedStoreGroups].map(([groupKey,group])=>{
-            const expanded=!closedStoreGroups.has(groupKey);
+          {[...packageGroups].map(([groupKey,group])=>{
+            const opened=openDetails===groupKey;
             return <tbody key={groupKey}>
-              {allStoresSelected&&<tr className="package-catalog-group"><td colSpan={catalogColumnCount}>
-                <button type="button" aria-expanded={expanded} onClick={()=>setClosedStoreGroups(previous=>{
-                  const next=new Set(previous);
-                  if(next.has(groupKey))next.delete(groupKey);else next.add(groupKey);
-                  return next;
-                })}><strong>{group[0].storeProjectName??group[0].storeName??groupKey}</strong><span>{group.length} {group.length===1?"package":"packages"}</span></button>
-              </td></tr>}
-              {expanded&&group.map(renderListRow)}
+              {group.length>1&&<tr className="package-catalog-group"><th scope="rowgroup" colSpan={catalogColumnCount}>
+                <button type="button" className="package-catalog-toggle" aria-expanded={opened||group.some(item=>item.id===openHistory)}
+                  onClick={()=>toggleDetails(groupKey,group)}>{group[0].name}</button>
+              </th></tr>}
+              {group.map(item=>renderListRow(item,groupKey,group,opened))}
             </tbody>;
           })}
         </table>
@@ -1467,12 +1504,12 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     {listReady&&visible.length>displayCount&&<button type="button" className="package-load-more" onClick={()=>setDisplayCount(count=>count+30)}>Show more packages ({visible.length-displayCount} remaining)</button>}
     {listReady&&!visible.length&&<div className="package-empty"><strong>{!hasPackageScope?"Select a Store":allStoresSelected?"No Packages In Accessible Stores":"No Packages In This View"}</strong><span>{!hasPackageScope?"Package information will appear after you choose a store.":allStoresSelected?"Only packages from stores you have permission to access appear here.":"Choose another filter or create the first package."}</span></div>}
 
-      {canGenerateFulfillment && selectedKitIds.length > 0 &&
+      {canGenerateFulfillment && kitStore &&
         <div className="package-workspace-fulfillment package-catalog-fulfillment">
-          <span role="status">{selectedKitIds.length} selected</span>
+          <span role="status">{selectedKitIds.length} selected{allStoresSelected&&` · ${kitStore.name}`}</span>
           <button type="button" onClick={previewKitExport} disabled={kitBusy}>Generate Fulfillment Sheet</button>
         </div>}
-    {kitPreview&&<div className="package-modal" role="dialog" aria-modal="true" aria-labelledby="kit-export-title"><div className="package-form kit-export-dialog"><div className="package-form-head"><div><p className="kicker">ANCHANTO KIT PRODUCTS</p><h3 id="kit-export-title">Generate Fulfillment Sheet</h3><span>{storeName}</span></div><button type="button" onClick={()=>{setKitPreview(null);setKitError("");}} aria-label="Close" disabled={kitBusy}>×</button></div><p>{kitPreview.packageCount} selected package{kitPreview.packageCount===1?"":"s"} will generate <strong>{kitPreview.rowCount} {kitPreview.rowCount === 1 ? "row" : "rows"}</strong> in the Kit Products sheet. Price is 1 for every row.</p><p>Downloading marks the selected package versions as processed. The file is ready for you to upload to Anchanto.</p>{kitError&&<div className="package-message error" role="alert">{kitError}</div>}<div className="form-actions"><button type="button" className="secondary" onClick={()=>{setKitPreview(null);setKitError("");}} disabled={kitBusy}>Cancel</button><button type="button" onClick={downloadKitExport} disabled={kitBusy}>{kitBusy?"Generating…":"Download .xls"}</button></div></div></div>}
+    {kitPreview&&<div className="package-modal" role="dialog" aria-modal="true" aria-labelledby="kit-export-title"><div className="package-form kit-export-dialog"><div className="package-form-head"><div><p className="kicker">ANCHANTO KIT PRODUCTS</p><h3 id="kit-export-title">Generate Fulfillment Sheet</h3><span>{kitStore?.name}</span></div><button type="button" onClick={()=>{setKitPreview(null);setKitError("");}} aria-label="Close" disabled={kitBusy}>×</button></div><p>{kitPreview.packageCount} selected package{kitPreview.packageCount===1?"":"s"} will generate <strong>{kitPreview.rowCount} {kitPreview.rowCount === 1 ? "row" : "rows"}</strong> in the Kit Products sheet. Price is 1 for every row.</p><p>Downloading marks the selected package versions as processed. The file is ready for you to upload to Anchanto.</p>{kitError&&<div className="package-message error" role="alert">{kitError}</div>}<div className="form-actions"><button type="button" className="secondary" onClick={()=>{setKitPreview(null);setKitError("");}} disabled={kitBusy}>Cancel</button><button type="button" onClick={downloadKitExport} disabled={kitBusy}>{kitBusy?"Generating…":"Download .xls"}</button></div></div></div>}
 
     {showCreate&&<div className={`package-modal${standaloneCreate?" standalone":""}`} role={standaloneCreate?undefined:"dialog"} aria-modal={standaloneCreate?undefined:"true"} aria-labelledby={standaloneCreate?undefined:"package-form-title"}><div className={`package-form${editingPackageId&&!editingDraft?" package-form-with-sticky-footer":""}`}>
       <div className="package-form-head"><div><p className="kicker">{editingDraft?"EDIT DRAFT":editingPackageId?"EDIT PACKAGE":"NEW PACKAGE"}</p><h3 id="package-form-title">{editingDraft?"Edit Draft":editingPackageId?"Edit / Modify Package":"Create A Package"}</h3><span>{editingStore?.name??storeName}{prefillQueue.length?` · ${prefillQueue.length} Ready Package${prefillQueue.length===1?"":"s"} Remaining`:""}</span></div><button onClick={closeCreate} disabled={saving} aria-label="Close">×</button></div>

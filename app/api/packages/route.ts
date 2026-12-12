@@ -33,6 +33,7 @@ import { versionChangeSummary } from "./version-change-summary";
 import { syncHistoryToGoogleSheet } from "./history-sync";
 import { endPackage } from "./end-package";
 import { packageHistoryAction } from "../../package-ending";
+import { canUsePackageUpdates } from "../../package-updates-model";
 import { boundCampaignPeriods } from "../../package-period-bounds";
 import { readCompactPackageRows } from "./compact-read";
 import { duplicateInventory, MAX_INVENTORY_ITEMS, inventoryLinesUnchanged, newInventoryMappings } from "../../inventory-items";
@@ -229,6 +230,7 @@ export async function GET(request: Request) {
     }))
     : [];
   const scopedStoreIds = scopedStores.map(store => store.id);
+  const canExportKits=canUsePackageUpdates(membership.role);
   const storesById = new Map(scopedStores.map(store => [store.id, store]));
   const storeDisplayName=(id:string)=>storesById.get(id)?.displayName ?? storesById.get(id)?.name ?? "Accessible Store";
   const storeMarkets=new Map(scopedStores.map(store=>[store.id,marketFromPlatform(store.platform)]));
@@ -241,8 +243,8 @@ export async function GET(request: Request) {
   if (!rows.length) {
     if(packageId)return Response.json({error:"Package not found"},{status:404,headers:{"Cache-Control":"private, no-store"}});
     if(calculatorReprice)return Response.json({packages:[]},{headers:{"Cache-Control":"private, no-store"}});
-    if(deploymentTarget()==="staging")return Response.json({packages:[],source:"database",environment:"staging",uploadFolderShortcuts,canCreate:storeId!=="all",canDelete:membership.role==="superadmin",canExportKits:membership.role!=="customer"&&storeId!=="all"},{headers:{"Cache-Control":"private, no-store"}});
-    if(allRows.length)return Response.json({packages:[],source:"database",uploadFolderShortcuts,canCreate:storeId!=="all",canDelete:membership.role==="superadmin",canExportKits:membership.role!=="customer"&&storeId!=="all"},{headers:{"Cache-Control":"private, no-store"}});
+    if(deploymentTarget()==="staging")return Response.json({packages:[],source:"database",environment:"staging",uploadFolderShortcuts,canCreate:storeId!=="all",canDelete:membership.role==="superadmin",canExportKits},{headers:{"Cache-Control":"private, no-store"}});
+    if(allRows.length)return Response.json({packages:[],source:"database",uploadFolderShortcuts,canCreate:storeId!=="all",canDelete:membership.role==="superadmin",canExportKits},{headers:{"Cache-Control":"private, no-store"}});
     const sample = seedPackages
       .filter(item => scopedStoreIds.includes(item.storeId))
       .map(item => ({ ...item, storeName:storeDisplayName(item.storeId) }));
@@ -370,7 +372,7 @@ export async function GET(request: Request) {
     source:"database",
     canCreate:storeId !== "all",
     canDelete:membership.role === "superadmin",
-    canExportKits:membership.role !== "customer" && storeId !== "all",
+    canExportKits,
   });
 }
 

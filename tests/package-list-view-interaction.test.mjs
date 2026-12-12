@@ -18,7 +18,11 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  const base=(id,extra={})=>({id,name:id,storeId:'store',storeName:'Test Store',packageSku:`SKU-${id}`,market:'MY',status:'active',version:1,promotionType:'custom',originalPrice:10000,sellingPrice:9000,effectiveFrom:'2026-10-01',effectiveTo:'2026-10-31',components:[{inventorySku:'INV',name:'Product',quantity:2,kind:'product'}],platforms:[{platform:'Shopee',packageSku:`SKU-${id}`}],sheetSyncStatus:'synced',...extra});
  const packages=[base('Long',{priceSchedules:[schedule('MY','non_campaign',null),schedule('SG','non_campaign',null)]}),base('Monthly',{priceSchedules:[schedule('SG','campaign',null),schedule('MY','campaign',null),schedule('PH','campaign',null),schedule('TH','campaign',null),schedule('PH','non_campaign','2026-10-31'),schedule('MY','non_campaign','2026-10-31'),schedule('TH','non_campaign','2026-10-31'),schedule('SG','non_campaign','2026-10-31')]}),base('Campaign only',{priceSchedules:[schedule('MY','campaign',null)]}),base('Legacy',{effectiveTo:null}),base('Unknown',{effectiveTo:undefined}),base('Pending',{pendingVersion:2}),base('Draft',{status:'draft'}),base('Scheduled',{status:'scheduled'}),...Array.from({length:30},(_,i)=>base(`Extra ${i}`))];
  const writes=[];
- globalThis.fetch=async(url,options={})=>{if(options.method){writes.push({url,body:JSON.parse(options.body)});return {ok:true,json:async()=>({packageCount:1,rowCount:1,signature:'s'})};}return {ok:true,json:async()=>({source:'database',canExportKits:true,canDelete:true,packages})};};
+ globalThis.fetch=async(url,options={})=>{if(options.method){writes.push({url,body:JSON.parse(options.body)});return {ok:true,json:async()=>({packageCount:1,rowCount:1,signature:'s'})};}const all=new URL(url,'https://local.test').searchParams.get('storeId')==='all';return {ok:true,json:async()=>({source:'database',canExportKits:true,canDelete:true,packages:all?[
+  base('s1',{name:'Shared Package',storeId:'first',storeName:'First Store',priceSchedules:[schedule('MY','non_campaign',null),schedule('MY','campaign',null),{...schedule('MY','campaign',null),sellingPrice:70}]}),
+  base('s2',{name:'Shared Package',storeId:'second',storeName:'Second Store',status:'expired'}),
+  base('s3',{name:'Another Package',storeId:'first',storeName:'First Store'}),
+ ]:packages})};};
  dom.window.confirm=()=>false;
  const {createRoot}=await import('react-dom/client');const root=createRoot(dom.window.document.getElementById('root'));
  const doc=dom.window.document;
@@ -38,14 +42,16 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  assert.equal(doc.querySelectorAll('.package-sheet tbody>tr').length,30);
  assert.equal(named('Select Long for fulfillment sheet').checked,true);
  assert.match(doc.querySelector('.package-sheet').textContent,/RM 90.00/);
- assert.deepEqual([...doc.querySelectorAll('.package-sheet thead th')].map(n=>n.textContent),['Package','Price','Status']);
+ assert.deepEqual([...doc.querySelectorAll('.package-sheet thead th')].map(n=>n.textContent),['Package','Original Price','Early Month','Campaign','Month End','Status']);
  // Database insertion order must not decide the Normal/Campaign display order.
  await act(async()=>named('View details for Monthly').click());
  const monthlyDetails=doc.querySelector('.package-sheet-detail');
- assert.match(monthlyDetails.textContent,/S\$ 30.00/);
+ assert.match(doc.querySelector('tr[data-package-id=Monthly]').textContent,/S\$ 30.00/);
+ assert.match(monthlyDetails.textContent,/Campaign Periods/);
+ assert.doesNotMatch(monthlyDetails.textContent,/S\$ 30.00/);
  for(const cell of monthlyDetails.querySelectorAll('.package-catalog-market-detail section')){
   assert.deepEqual([...cell.querySelectorAll('.package-catalog-terms span')].map(n=>n.textContent),['Normal','Campaign']);
-  assert.equal(cell.querySelectorAll('.package-catalog-band-amount strong').length,1);
+  assert.equal(cell.querySelectorAll('.package-catalog-band-amount strong').length,0);
  }
  assert.deepEqual([...monthlyDetails.querySelectorAll('.package-catalog-market-heading h4')].map(n=>n.textContent),['Malaysia','Singapore','Thailand','Philippines']);
  assert.equal(monthlyDetails.querySelector('[aria-label="Listing SKUs"]'),null,'primary Listing SKU stays in the row only');
@@ -71,8 +77,29 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  assert.equal(doc.querySelectorAll('.package-card').length,1);assert.ok(card('Long'));
  await act(async()=>named('Select Long for fulfillment sheet').click());await click('List View');assert.equal(named('Select Long for fulfillment sheet').checked,true);
  await act(async()=>root.render(React.createElement(PackageControl,{storeId:'all',storeName:'All Stores'})));
- assert.equal(doc.querySelector('button.kit-export-button'),null);const storeGroup=doc.querySelector('.package-catalog-group button');assert.ok(storeGroup);await act(async()=>storeGroup.click());assert.equal(storeGroup.getAttribute('aria-expanded'),'false');assert.equal(doc.querySelector('.package-catalog-table tr[data-package-id]'),null);
+ await act(async()=>{Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value').set.call(input,'');input.dispatchEvent(new dom.window.Event('input',{bubbles:true}));});
  assert.equal(writes.length,0);
+ const group=doc.querySelector('.package-catalog-group button');
+ const row=id=>doc.querySelector(`tr[data-package-id="${id}"]`);
+ const box=id=>row(id).querySelector('input[type=checkbox]');
+ assert.equal(group.textContent,'Shared Package');
+ assert.equal(group.getAttribute('aria-expanded'),'false');
+ assert.equal(doc.querySelectorAll('.package-catalog-group').length,1);
+ assert.match(row('s1').querySelector('.campaign dd').textContent,/RM 70.00.*RM 90.00/);
+ assert.match(row('s2').textContent,/Second Store/);
+ assert.equal(doc.querySelector('.package-sheet-detail'),null);
+ await act(async()=>group.click());
+ assert.equal(group.getAttribute('aria-expanded'),'true');
+ assert.equal(doc.querySelectorAll('.package-sheet-detail').length,2);
+ assert.match(doc.querySelector('.package-sheet-detail').textContent,/Inventory SKUs.*Campaign Periods/);
+ assert.doesNotMatch(doc.body.textContent,/This package has expired or ended/);
+ await act(async()=>box('s1').click());
+ assert.equal(box('s2').disabled,true);
+ await click('Grid View');assert.equal(doc.querySelector('[data-package-id="s1"] input').checked,true);
+ await click('List View');await act(async()=>box('s3').click());
+ await click('Generate Fulfillment Sheet');
+ assert.deepEqual(writes,[{url:'/api/packages/fulfillment-sheet',body:{storeId:'first',packageIds:['s1','s3']}}]);
+ assert.match(doc.querySelector('.kit-export-dialog').textContent,/First Store/);
  } finally {await act(async()=>root.unmount());dom.window.close();for(const [key,desc] of Object.entries(prior)){if(desc)Object.defineProperty(globalThis,key,desc);else delete globalThis[key];}}
 });
 
@@ -90,7 +117,7 @@ test('Staging samples stay separate from real packages and expose no mutation or
   assert.equal(doc.querySelectorAll('.package-card').length,10);assert.match(doc.body.textContent,/Sample data · Read only/);assert.doesNotMatch(doc.body.textContent,/Real saved package/);
   for(const label of ['+ New Package','Create Package','Edit Draft','Edit / Modify','Migrate & Edit','End Package','Remove Package','Retry Sheet Sync'])assert.equal([...doc.querySelectorAll('button')].find(b=>b.textContent===label),undefined,label);
   assert.equal(doc.querySelector('.kit-export-button'),null);assert.equal(doc.querySelector('.kit-package-selector'),null);
-  await click('List View');await act(async()=>doc.querySelector('[aria-label="View details for October Beauty Bundle"]').click());assert.match(doc.querySelector('.package-sheet-detail').textContent,/S\$ 49.90/);
+  await click('List View');await act(async()=>doc.querySelector('[aria-label="View details for October Beauty Bundle"]').click());assert.match(doc.querySelector('[aria-label="View details for October Beauty Bundle"]').closest('tr').textContent,/S\$ 49.90/);
   await act(async()=>doc.querySelector('[aria-label="View details for Daily Wellness · 日常保健套装"]').click());assert.match(doc.querySelector('.package-sheet-detail').textContent,/DEMO-GIFT/);
   assert.equal(doc.querySelector('.package-sheet-detail .package-delete'),null);
   await click('Long Term');assert.equal(doc.querySelectorAll('.package-sheet tbody>tr').length,3);
