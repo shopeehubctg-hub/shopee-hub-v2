@@ -119,7 +119,7 @@ export function PackageUpdates({ refreshKey, onOpen }: { refreshKey: number; onO
         dialog.current?.close();
         setQueue({revision: refreshKey, denied:true});
       } else if (response.status === 409) {
-        setMarkMessage("New updates arrived. Review the latest list.");
+        setMarkMessage("The notification list changed. Review the latest list.");
         await load();
       } else if (!response.ok) {
         setMarkMessage("Could not mark notifications as read. Try again.");
