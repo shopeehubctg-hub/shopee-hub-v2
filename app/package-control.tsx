@@ -1265,7 +1265,16 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
         <span>{lines.map(line=>`${line.platform} · ${line.packageSku}`).join("  /  ")}</span>
       </div>
       <div className="package-catalog-market-detail">
-        {markets.map(market=><section key={market}><h4>{MARKET_CONFIG[market].name}</h4>{renderListPrices(item,market)}</section>)}
+        {markets.map(market=>{
+          const prices=catalogPrices(item,market);
+          return <section key={market}>
+            <h4>{MARKET_CONFIG[market].name}</h4>
+            <dl className="package-catalog-detail-prices">
+              {packagePriceColumns.map(({key,label})=><div key={key}><dt>{label}</dt><dd>{catalogPriceText(prices[key],market)}</dd></div>)}
+            </dl>
+            {renderListPrices(item,market)}
+          </section>;
+        })}
       </div>
       <div className="package-sheet-dates">{renderListDates(item)}</div>
       <div className="component-list">
