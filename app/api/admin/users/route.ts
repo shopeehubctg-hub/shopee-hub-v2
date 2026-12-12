@@ -40,11 +40,11 @@ async function readUserAccessRows<Row extends { id: string }>(path: string, ids:
 
 async function portalUsers(auth: PermissionContext){
   const tenantId=auth.member.tenant_id;
-  const accountReadable=await accountAccessGranted();
-  const [users,tenantModules,tenantStoreRows,directory,accountStatus,storeSetupAvailable,registeredNamesAvailable]=await Promise.all([
+  const accountReadable=auth.isSuperAdmin&&await accountAccessGranted();
+  const [users,tenantModules,tenantStoreRows,directory,accountStatus,storeSetupAvailable,registeredNamesAvailable,pendingBillingIds]=await Promise.all([
     readAllRows<Member>(`customer_users?select=*&tenant_id=eq.${encodeURIComponent(tenantId)}`),
     supabaseRest<Array<{module_id:string;enabled:boolean}>>(`tenant_module_permissions?select=module_id,enabled&tenant_id=eq.${encodeURIComponent(tenantId)}`),
-    readAllRows<{id:string;name:string;display_name:string|null;platform:string;bigseller_name:string;service_status:"active"|"inactive"|"ended";service_status_version:string}>(`stores?select=id,name,display_name,platform,bigseller_name,service_status,service_status_version::text&tenant_id=eq.${encodeURIComponent(tenantId)}`),
+    readAllRows<{id:string;name:string;display_name:string|null;platform:string;bigseller_name:string;service_status:"active"|"inactive"|"ended";service_status_version:string;project_id:string|null;store_projects:{version:string}|null}>(`stores?select=id,name,display_name,platform,bigseller_name,service_status,service_status_version::text,project_id,store_projects!stores_project_tenant_fk(version::text)&tenant_id=eq.${encodeURIComponent(tenantId)}`),
     storeDirectory(tenantId),
     (accountReadable?supabaseRest<Array<{roster_key:string;legal_entity:string;billing_registered_name?:string|null;change_action?:string;version:string;store_id:string|null;effective_month:string}>>(`account_billing_unit_versions?select=roster_key,legal_entity,billing_registered_name,change_action,version::text,store_id,effective_month&tenant_id=eq.${encodeURIComponent(tenantId)}&order=version.desc`):Promise.resolve([]))
       .catch(error=>{if(accountReadable&&error instanceof Error&&/"code":"(PGRST204|42703)"/.test(error.message))return supabaseRest<Array<{roster_key:string;legal_entity:string;billing_registered_name?:string|null;change_action?:string;version:string;store_id:string|null;effective_month:string}>>(`account_billing_unit_versions?select=roster_key,legal_entity,change_action,version::text,store_id,effective_month&tenant_id=eq.${encodeURIComponent(tenantId)}&order=version.desc`);throw error;})
@@ -54,7 +54,10 @@ async function portalUsers(auth: PermissionContext){
       .catch(error=>{if(error instanceof Error&&/"code":"(PGRST202|PGRST205|42883)"/.test(error.message))return false;throw error;}),
     (accountReadable?supabaseRest<boolean>("rpc/account_registered_names_available",{method:"POST"}):Promise.resolve(false))
       .catch(error=>{if(error instanceof Error&&/"code":"(PGRST202|PGRST205|42883)"/.test(error.message))return false;throw error;}),
+    (auth.isSuperAdmin ? supabaseRest<string[]>("rpc/deferred_billing_store_ids", {method:"POST",body:JSON.stringify({p_tenant:tenantId,p_actor:auth.actor})}) : Promise.resolve([]))
+      .catch(error=>{if(error instanceof Error&&/"code":"(PGRST202|42883)"/.test(error.message))return [];throw error;}),
   ]);
+  const billingPending = new Set(pendingBillingIds);
   const accountVersions=accountStatus.rows;
   const latestByKey=new Map<string,typeof accountVersions[number]>();
   const currentByKey=new Map<string,typeof accountVersions[number]>();
@@ -88,7 +91,8 @@ async function portalUsers(auth: PermissionContext){
   }
   const tenantStores=tenantStoreRows.filter(store=>canonicalStoreId(store.id)===store.id).map(store=>{
     const units=unitsByStore.get(store.id)??[];
-    return {...store,serviceStatus:store.service_status,serviceStatusVersion:store.service_status_version,name:store.display_name??store.name,...storeDetails(directory,store.id),...(accountReadable?{accountUnit:units.length===1?units[0]:null,accountUnitCount:units.length}:{})};
+    const {project_id,store_projects,...identity}=store;
+    return {...identity,projectId:project_id??null,projectVersion:store_projects?.version??"0",serviceStatus:store.service_status,serviceStatusVersion:store.service_status_version,name:store.display_name??store.name,...storeDetails(directory,store.id),...(billingPending.has(store.id)?{billingSetupPending:true}:{}),...(accountReadable?{accountUnit:units.length===1?units[0]:null,accountUnitCount:units.length}:{})};
   });
   users.sort((a, b) => a.email.localeCompare(b.email));
   tenantStores.sort((a, b) => a.name.localeCompare(b.name));
@@ -122,7 +126,7 @@ async function portalUsers(auth: PermissionContext){
   });
   return{stores:allowedStores,accountRegisteredNamesAvailable:accountReadable&&registeredNamesAvailable===true,accountSettingsAvailable:accountReadable&&accountStatus.available&&storeSetupAvailable===true,
     clientDefaults,users:exposedUsers,access:{isSuperAdmin:auth.isSuperAdmin,canManageStores:true,
-      canManageDefaults:auth.isSuperAdmin,grantableModules:auth.grantableModules}};
+      canRegisterStorefronts:auth.isSuperAdmin||auth.member.role==="manager",canManageDefaults:auth.isSuperAdmin,grantableModules:auth.grantableModules}};
 }
 
 export async function GET(){

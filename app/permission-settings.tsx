@@ -6,9 +6,9 @@ import "./permission-settings-refined.css";
 import { StoreStatusControl } from "./store-status-control";
 import { StoreExchangeRateField } from "./store-exchange-rate-field";
 import { MARKET_CODES, MARKET_CONFIG, marketFromPlatform, type MarketCode } from "./markets";
-import { useFeePlans } from "./fee-plan-context";
 import { PORTAL_MODULES, CLIENT_DEFAULT_MODULES, OVERVIEW_LEADERBOARD_PERMISSION, OVERVIEW_STORE_SALES_PERMISSION, OVERVIEW_PAYMENT_GATEWAY_PERMISSION, OVERVIEW_SECTION_MODULES, RELEASABLE_PERMISSION_IDS, type OverviewSectionChanges, type PortalModuleId } from "./module-permissions";
-import { AccountSetupFields, accountSetupError, emptyAccountSetup, accountSetupPayload, resetAccountSetupSelection, malaysiaMonth, type AccountSetupDraft } from "./store-account-setup-fields";
+import { malaysiaMonth } from "./store-account-setup-fields";
+import { DeferredStoreBilling } from "./deferred-store-billing";
 
 type Props = { staging?:boolean; accountSetupPreview?:boolean; initialEnabledModules: PortalModuleId[]; onStoreChanged?: () => void };
 type Role = "customer" | "manager" | "superadmin";
@@ -21,7 +21,7 @@ type StoreLinks = {
   adsTopUpOwner: AdsTopUpOwner | "";
 };
 type StoreDraft = StoreLinks & { name: string; market: MarketCode };
-type Store = { id: string; name: string; serviceStatus?: "active"|"inactive"|"ended"; platform: string; bigseller_name?: string; accountUnit?: { rosterKey: string; legalEntity: string; billingEntity?: string | null; latestVersion: string } | null; accountUnitCount?: number } & Partial<StoreLinks>;
+type Store = { id: string; name: string; serviceStatus?: "active"|"inactive"|"ended"; platform: string; bigseller_name?: string; accountUnit?: { rosterKey: string; legalEntity: string; billingEntity?: string | null; latestVersion: string } | null; accountUnitCount?: number; billingSetupPending?: boolean; projectId?: string | null; projectVersion?: string } & Partial<StoreLinks>;
 const emptyStoreDraft = (): StoreDraft => ({ name: "", market: "MY", projectLinks: [], storeGroupLink: "", googleDriveLink: "", adsTopUpOwner: "" });
 
 function projectLinkError(link: ProjectLink) {
@@ -88,7 +88,7 @@ const ACCESS_MODULES = [...PORTAL_MODULES, OVERVIEW_LEADERBOARD_PERMISSION, OVER
 const BULK_FEATURES = [...ACCESS_MODULES, ...SEPARATE_MODULES];
 const OVERVIEW_SECTION_IDS = new Set<PortalModuleId>(["health", ...OVERVIEW_SECTION_MODULES.map(section => section.id)]);
 
-type PermissionAccess = { isSuperAdmin: boolean; canManageStores: boolean; canManageDefaults: boolean; grantableModules: PortalModuleId[] };
+type PermissionAccess = { isSuperAdmin: boolean; canManageStores: boolean; canRegisterStorefronts?: boolean; canManageDefaults: boolean; grantableModules: PortalModuleId[] };
 type UserData = {
   users: PortalUser[];
   stores: Store[];
@@ -99,7 +99,6 @@ type UserData = {
 };
 
 export function PermissionSettings({ staging=false, initialEnabledModules, onStoreChanged, accountSetupPreview=false }: Props) {
-  const { plans } = useFeePlans();
   const [tab, setTab] = useState<"users" | "stores" | "modules">("users");
   const [enabled, setEnabled] = useState(new Set(initialEnabledModules));
   const [saved, setSaved] = useState(new Set(initialEnabledModules));
@@ -125,12 +124,13 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
   const [storeCountry,setStoreCountry]=useState<"all"|MarketCode>("all");
   const [storeService,setStoreService]=useState("all");
   const [adding, setAdding] = useState(false);
-  const [addingStore, setAddingStore] = useState(false);
+  const [addingStore, setAddingStore] = useState<{anchor?: Pick<Store, "id" | "name" | "projectId" | "projectVersion">} | null>(null);
+  const [newProjectName, setNewProjectName] = useState("");
+  const [billingStore, setBillingStore] = useState<Store | null>(null);
   const [projectEditor,setProjectEditor]=useState<{storeId?:string}|null>(null);
   const [editingStore, setEditingStore] = useState<Store | null>(null);
   const [storeDraft, setStoreDraft] = useState<StoreDraft>(emptyStoreDraft);
   const [newStore, setNewStore] = useState<StoreDraft>(emptyStoreDraft);
-  const [newAccount, setNewAccount] = useState<AccountSetupDraft>(emptyAccountSetup);
   const [editLegalEntity, setEditLegalEntity] = useState("");
   const [editBillingEntity, setEditBillingEntity] = useState("");
   const [editEntityMonth, setEditEntityMonth] = useState(malaysiaMonth);
@@ -142,9 +142,8 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
   const storeReturnFocusRef = useRef<HTMLElement | null>(null);
   const updateNewStore = (patch: Partial<StoreDraft>) => { setStoreError(""); setNewStore(current => ({ ...current, ...patch })); };
   const updateStoreDraft = (patch: Partial<StoreDraft>) => { setStoreError(""); setStoreDraft(current => ({ ...current, ...patch })); };
-  const updateNewAccount = (patch: Partial<AccountSetupDraft>) => { setStoreError(""); setNewAccount(current => ({ ...current, ...patch })); };
   function closeStoreModal() {
-    setAddingStore(false);
+    setAddingStore(null);
     setEditingStore(null);
     setStoreError("");
     requestAnimationFrame(() => {
@@ -294,51 +293,55 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
       setSaving(false);
     }
   }
-  const accountMarket = newStore.market;
   const accountSetupAvailable = accountSetupPreview && data?.accountSettingsAvailable === true;
-  const newAccountPreview = accountSetupAvailable;
   const editAccountPreview = accountSetupAvailable && !!editingStore;
+  const canRegisterStorefronts = access?.canRegisterStorefronts ?? isSuperAdmin;
+
+  function beginAddStore(trigger: HTMLElement, anchor?: Pick<Store, "id" | "name" | "projectId" | "projectVersion">, market?: MarketCode) {
+    const menu = trigger.closest("details");
+    const summary = menu?.querySelector("summary");
+    if (menu) menu.open = false;
+    storeReturnFocusRef.current = summary ?? trigger;
+    setMessage("");
+    setStoreError("");
+    setNewProjectName("");
+    setNewStore({ ...emptyStoreDraft(), market: market ?? "MY" });
+    setAddingStore({ anchor });
+  }
+
   async function addStore() {
-    if (accountSetupPreview && !accountSetupAvailable) { setStoreError("Unlock Account to add a Store with its billing setup."); return; }
-    if (newStore.projectLinks.some(projectLinkError)) return;
-    const visibleMonth = storeModalRef.current?.querySelector<HTMLInputElement>('[name="accountEffectiveInvoiceMonth"]')?.value;
-    if (visibleMonth !== undefined && visibleMonth !== newAccount.effectiveMonth) {
-      setNewAccount(current => ({ ...current, effectiveMonth: visibleMonth }));
-      setStoreError("Invoice month changed. Review the Rate Card before adding this store.");
-      return;
-    }
-    const setupError = newAccountPreview ? accountSetupError(newAccount, accountMarket, plans) : null;
-    if (setupError) { setStoreError(setupError); return; }
+    if (!addingStore || newStore.projectLinks.some(projectLinkError)) return;
+    const { name, market, ...links } = newStore;
+    const payload = {
+      ...(addingStore.anchor ? { anchorId: addingStore.anchor.id } : { projectName: newProjectName.trim() }),
+      name: name.trim(),
+      market,
+      expectedProjectId: addingStore.anchor?.projectId ?? null,
+      expectedProjectVersion: addingStore.anchor?.projectVersion ?? "0",
+      details: { ...links, adsTopUpOwner: links.adsTopUpOwner || null },
+    };
+    const payloadText = JSON.stringify(payload);
+    if (storeRequest.current?.payload !== payloadText) storeRequest.current = { payload: payloadText, id: crypto.randomUUID() };
     setStoreError("");
     setSaving(true);
     try {
-      const accountSetup = newAccountPreview ? accountSetupPayload(newAccount, accountMarket, plans) : undefined;
-      const payload = { ...newStore, adsTopUpOwner: newStore.adsTopUpOwner || null, accountSetup };
-      const payloadText = JSON.stringify(payload);
-      if (storeRequest.current?.payload !== payloadText) storeRequest.current = { payload: payloadText, id: crypto.randomUUID() };
-      const response = await fetch("/api/admin/stores", {
+      const response = await fetch("/api/admin/storefronts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...payload, requestId: storeRequest.current.id }),
       });
-      const result = await response.json().catch(() => ({ error: "The server returned an invalid response" }));
-      if (!response.ok) {
-        setStoreError(result.error ?? "Unable to add store");
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.store?.id) {
+        setStoreError(result?.error ?? "The store could not be confirmed. Try again.");
         return;
       }
-      setData(current => current ? {
-        ...current,
-        stores: [...current.stores, result.store].sort((a, b) => a.name.localeCompare(b.name)),
-      } : current);
       await loadUsers();
       onStoreChanged?.();
       closeStoreModal();
-      setNewStore(emptyStoreDraft());
-      setNewAccount(emptyAccountSetup());
       storeRequest.current = null;
-      setMessage("Store added. Customer access can be assigned under Users & roles.");
+      setMessage("Store created. Billing can be set up later.");
     } catch {
-      setStoreError("Unable to add store. Please try again.");
+      setStoreError("The store could not be confirmed. Try again.");
     } finally {
       setSaving(false);
     }
@@ -791,7 +794,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
       {tab === "stores" && access?.canManageStores && (
         <>
           <section className="store-directory card" aria-labelledby="store-directory-title">
-            <div className="directory-heading"><div><h3 id="store-directory-title">Stores <span>{data.stores.length}</span></h3></div><button type="button" className="directory-add" onClick={event=>{storeReturnFocusRef.current=event.currentTarget;setMessage("");setStoreError("");if(isSuperAdmin)setProjectEditor({});else setAddingStore(true);}}><span aria-hidden="true">＋</span> Add store</button></div>
+            <div className="directory-heading"><div><h3 id="store-directory-title">Stores <span>{data.stores.length}</span></h3></div>{canRegisterStorefronts && <button type="button" className="directory-add" onClick={event=>beginAddStore(event.currentTarget)}><span aria-hidden="true">＋</span> Add store</button>}</div>
             <div className="directory-filters">
               <label className="directory-search"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input type="search" aria-label="Search stores" placeholder="Search stores…" value={storeSearch} onInput={event=>setStoreSearch(event.currentTarget.value)} onChange={event=>setStoreSearch(event.target.value)}/></label>
               <select aria-label="Filter stores by country" value={storeCountry} onChange={event=>setStoreCountry(event.target.value as "all"|MarketCode)}><option value="all">All countries</option>{MARKET_CODES.map(market=><option key={market} value={market}>{MARKET_CONFIG[market].name}</option>)}</select>
@@ -804,8 +807,12 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                 <td className="directory-country"><span className="directory-country-code">{marketFromPlatform(store.platform)}</span></td><td className="directory-platform">Shopee</td>
                 <td><span className={`directory-status ${store.serviceStatus??"active"}`}><i aria-hidden="true"/>{store.serviceStatus==="ended"?"Ended":store.serviceStatus==="inactive"?"Paused":"Active"}</span></td>
                 <td className="directory-actions"><div className="directory-row-actions">
-                {isSuperAdmin&&<button type="button" className="directory-manage" aria-label={`Manage ${store.name}`} onClick={()=>setProjectEditor({storeId:store.id})}>Manage</button>}{!isSuperAdmin&&<button type="button" className="directory-manage" onClick={event=>beginStoreEdit(store,event.currentTarget)}>Edit</button>}
+                {isSuperAdmin&&<button type="button" className="directory-manage" aria-label={`Manage ${store.name}`} onClick={event=>{storeReturnFocusRef.current=event.currentTarget;setProjectEditor({storeId:store.id});}}>Manage</button>}{!isSuperAdmin&&<button type="button" className="directory-manage" onClick={event=>beginStoreEdit(store,event.currentTarget)}>Edit</button>}
                 <details className="directory-menu" onToggle={event=>{if(event.currentTarget.open)document.querySelectorAll<HTMLDetailsElement>('.directory-menu[open]').forEach(menu=>{if(menu!==event.currentTarget)menu.open=false;});}} onKeyDown={event=>{if(event.key==='Escape'&&!(event.target as Element).closest('dialog')){event.currentTarget.open=false;event.currentTarget.querySelector('summary')?.focus();}}}><summary aria-label={`More actions for ${store.name}`}><span aria-hidden="true">⋯</span></summary><div className="directory-menu-panel">
+                {canRegisterStorefronts && (store.serviceStatus??"active")==="active" && /^Shopee(?: (?:MY|SG|TH|PH))?$/.test(store.platform) &&
+                  <button type="button" className="directory-menu-item" aria-label={`Add market to ${store.name}`} onClick={event=>beginAddStore(event.currentTarget,store)}>Add market</button>}
+                {isSuperAdmin && store.billingSetupPending &&
+                  <button type="button" className="directory-menu-item" aria-label={`Set up billing for ${store.name}`} onClick={event=>{const menu=event.currentTarget.closest("details");if(menu)menu.open=false;setBillingStore(store);}}>Set up billing</button>}
                 <button type="button" className="directory-menu-item" aria-label={`Edit details for ${store.name}`} onClick={event=>beginStoreEdit(store,event.currentTarget)}>Edit details</button>
                 {isSuperAdmin&&<StoreStatusControl storeId={store.id} storeName={store.name} status={store.serviceStatus} triggerLabel="Change service status" onSaved={()=>{void loadUsers();onStoreChanged?.();}}/>}
                 </div></details></div></td>
@@ -818,30 +825,43 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
         </>
       )}
 
-      {projectEditor&&<StoreProjectEditor initialStoreId={projectEditor.storeId} onClose={()=>setProjectEditor(null)} onSaved={()=>{void loadUsers();onStoreChanged?.();}}/>}
+      {projectEditor&&<StoreProjectEditor initialStoreId={projectEditor.storeId} onClose={()=>setProjectEditor(null)}
+        onAddStorefront={market=>{
+          const anchor=data?.stores.find(store=>store.id===projectEditor.storeId);
+          if(!anchor)return;
+          const trigger=storeReturnFocusRef.current;
+          if(!trigger)return;
+          setProjectEditor(null);
+          beginAddStore(trigger,anchor,market);
+        }}
+        onSaved={()=>{void loadUsers();onStoreChanged?.();}}/>}
+      {billingStore&&<DeferredStoreBilling store={billingStore} onClose={()=>setBillingStore(null)} onSaved={()=>{void loadUsers();setMessage("Billing setup saved.");}}/>}
       {addingStore && (
-        <div className="access-modal" role="dialog" aria-modal="true" aria-label="Add store" onKeyDown={handleStoreModalKeyDown}>
+        <div className="access-modal" role="dialog" aria-modal="true" aria-labelledby="add-store-title" onKeyDown={handleStoreModalKeyDown}>
           <div className="access-editor card" ref={storeModalRef}>
             <div className="access-editor-head">
-              <div><p className="kicker">NEW STORE</p><h3>Add store</h3></div>
+              <h3 id="add-store-title">{addingStore.anchor ? "Add market" : "Add store"}</h3>
               <button aria-label="Close" disabled={saving} onClick={closeStoreModal}>×</button>
             </div>
-            <div className="access-form" aria-busy={saving}>
-              <label>Store name<input ref={storeNameInputRef} maxLength={120} required value={newStore.name} onChange={event => updateNewStore({ name: event.target.value })} /></label>
-              <label>Market<select value={newStore.market} onChange={event => {
-                const market = event.target.value as MarketCode;
-                if (market === newStore.market) return;
-                updateNewStore({ market });
-                setNewAccount(current => resetAccountSetupSelection(current, market));
-              }}>{MARKET_CODES.map(market=><option key={market} value={market}>{MARKET_CONFIG[market].name} ({market})</option>)}</select></label>
-              {newAccountPreview && <AccountSetupFields draft={newAccount} registeredNamesAvailable={data?.accountRegisteredNamesAvailable===true} market={accountMarket} update={updateNewAccount} />}
-              <StoreExchangeRateField market={newStore.market} invoiceMonth={newAccount.effectiveMonth} onInvoiceMonthChange={month=>setNewAccount(current=>({...current,effectiveMonth:month}))} showInvoiceMonth={!newAccountPreview} />
-              {newAccountPreview && accountSetupError(newAccount, accountMarket, plans) && <p className="store-field-error" role="status">{accountSetupError(newAccount, accountMarket, plans)}</p>}
-              <StoreLinkFields draft={newStore} update={updateNewStore} idPrefix="add-store" />
-              {accountSetupPreview && !accountSetupAvailable && <p className="store-access-note" role="status">Unlock Account to add a Store with its billing setup.</p>}
+            <form className="access-form" aria-busy={saving} onSubmit={event=>{event.preventDefault();void addStore();}}>
+              {addingStore.anchor
+                ? <p className="store-access-note">Add a storefront to the project for <strong>{addingStore.anchor.name}</strong>.</p>
+                : <label>Project name<input maxLength={120} required value={newProjectName} onChange={event=>setNewProjectName(event.target.value)} /></label>}
+              <label>Market<select value={newStore.market} onChange={event=>updateNewStore({ market: event.target.value as MarketCode })}>
+                {MARKET_CODES.map(market=><option key={market} value={market}>{MARKET_CONFIG[market].name} ({market})</option>)}
+              </select></label>
+              <label>Storefront name<input ref={storeNameInputRef} maxLength={120} required
+                placeholder={addingStore.anchor ? `${addingStore.anchor.name} ${newStore.market}` : undefined}
+                value={newStore.name} onChange={event=>updateNewStore({ name: event.target.value })} /></label>
+              <details><summary>Links &amp; top-up owner</summary>
+                <StoreLinkFields draft={newStore} update={updateNewStore} idPrefix="add-store" />
+              </details>
+              <p className="store-access-note">Billing can be set up later by a Super Admin.</p>
               {storeError && <p id="add-store-error" className="store-form-error" role="alert">{storeError}</p>}
-              <button className="primary" disabled={saving || (accountSetupPreview && !accountSetupAvailable) || !newStore.name.trim() || (newAccountPreview && !!accountSetupError(newAccount, accountMarket, plans)) || newStore.projectLinks.some(projectLinkError)} aria-describedby={storeError ? "add-store-error" : undefined} onClick={addStore}>{saving ? "Adding…" : "Add store"}</button>
-            </div>
+              <button type="submit" className="primary" disabled={saving || !newStore.name.trim() ||
+                (!addingStore.anchor && !newProjectName.trim()) || newStore.projectLinks.some(projectLinkError)}
+                aria-describedby={storeError ? "add-store-error" : undefined}>{saving ? "Creating…" : "Create store"}</button>
+            </form>
           </div>
         </div>
       )}
