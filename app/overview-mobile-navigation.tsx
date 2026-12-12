@@ -39,12 +39,3 @@ export function OverviewMobileNavigation({sales, leaderboard, health, payments}:
     </a>)}
   </nav>;
 }
-
-export function OverviewSalesBars({values}: {values: Array<number | null>}) {
-  const recent = values.slice(-14);
-  const highest = Math.max(...recent.map(value => value ?? 0));
-  if (highest <= 0) return null;
-  return <span className="overview-sales-bars" aria-hidden="true">
-    {recent.map((value, index) => <i key={index} style={{height: value && value > 0 ? Math.max(8, 100 * value / highest) + "%" : "4%"}}/>)}
-  </span>;
-}
