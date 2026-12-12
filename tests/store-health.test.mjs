@@ -28,6 +28,8 @@ test('ordinary members need the feature and see only currently authorized stores
  state.member.role='manager';
  assert.equal((await api.GET(request())).status,403);
  state.healthGranted=true;
+ assert.equal((await api.GET(request())).status,403);
+ state.overviewGranted=true;
  state.registry.push({id:'other',tenant_id:'j-packaging',name:'other source',platform:'Shopee MY'});
  state.health.push(metricRow({store_name:'other source'}));
  const result=await api.GET(request());
@@ -74,7 +76,7 @@ test('Overview health checks both modules and includes only active authorized Sh
  assert.equal(missing.latestCheckDate,null);
 });
 
-test('full Overview health preserves Health-only access and returns six scoped metrics or an explicit missing check', async () => {
+test('full Overview health denies Health-only access and returns six scoped metrics or an explicit missing check', async () => {
  const req=(storeId='all')=>new Request('https://stage.test/api/store-health?view=overview&details=1&storeId='+storeId);
  state.member.role='manager';
  state.overviewGranted=true;
@@ -82,6 +84,9 @@ test('full Overview health preserves Health-only access and returns six scoped m
  assert.ok(!state.reads.some(path=>path.startsWith('store_health_snapshots?')));
  state.healthGranted=true;
  state.overviewGranted=false;
+ assert.equal((await api.GET(req())).status,403);
+ assert.ok(!state.reads.some(path=>path.startsWith('store_health_snapshots?')));
+ state.overviewGranted=true;
  state.registry=[{...registry[0],service_status:'active'},...['missing','foreign'].map(id=>({
    id,tenant_id:'j-packaging',name:id,platform:'Shopee MY',service_status:'active',
  }))];
