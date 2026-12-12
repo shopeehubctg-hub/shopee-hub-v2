@@ -28,6 +28,11 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  try {
  await act(async()=>root.render(React.createElement(PackageControl,{storeId:'store',storeName:'Store'})));
  assert.equal(doc.querySelectorAll('.package-card').length,30);
+ assert.equal(card('Long').querySelector('.package-catalog-inventory li b').textContent,'INV');
+ assert.match(card('Long').querySelector('.package-catalog-inventory li').textContent,/×2/);
+ assert.equal(card('Long').querySelectorAll('[aria-label="Listing SKUs"] b').length,1);
+ assert.equal(card('Long').querySelector('[aria-label="View details for Long"]'),null);
+ assert.equal(card('Long').querySelector('.version-history'),null);
  await act(async()=>named('Select Long for fulfillment sheet').click());
  await click('List View');
  assert.equal(doc.querySelectorAll('.package-sheet tbody>tr').length,30);
@@ -39,9 +44,11 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  const monthlyDetails=doc.querySelector('.package-sheet-detail');
  assert.match(monthlyDetails.textContent,/S\$ 30.00/);
  for(const cell of monthlyDetails.querySelectorAll('.package-catalog-market-detail section')){
-  assert.deepEqual([...cell.querySelectorAll('.package-sheet-price>span')].map(n=>n.textContent),['Normal','Campaign']);
+  assert.deepEqual([...cell.querySelectorAll('.package-catalog-terms span')].map(n=>n.textContent),['Normal','Campaign']);
+  assert.equal(cell.querySelectorAll('.package-catalog-band-amount strong').length,1);
  }
- assert.deepEqual([...monthlyDetails.querySelectorAll('.package-sheet-dates b')].map(n=>n.textContent),['MY Normal','MY Campaign','SG Normal','SG Campaign','TH Normal','TH Campaign','PH Normal','PH Campaign']);
+ assert.deepEqual([...monthlyDetails.querySelectorAll('.package-catalog-market-heading h4')].map(n=>n.textContent),['Malaysia','Singapore','Thailand','Philippines']);
+ assert.equal(monthlyDetails.querySelector('[aria-label="Listing SKUs"]'),null,'primary Listing SKU stays in the row only');
  assert.equal(packages[1].priceSchedules[0].market,'SG');
  assert.equal(packages[1].priceSchedules[0].priceType,'campaign','rendering must not mutate saved schedules');
 
@@ -116,11 +123,11 @@ test('compact packages load real history only on demand, retry errors locally an
  const named=label=>doc.querySelector(`[aria-label="${label}"]`);const clickText=async text=>act(async()=>[...doc.querySelectorAll('button')].find(b=>b.textContent===text).click());
  try{
   await act(async()=>root.render(React.createElement(PackageControl,{storeId:'a',storeName:'A'})));assert.equal(calls.length,1);assert.match(calls[0].url,/compact=1/);assert.equal(doc.querySelector('.version-history'),null);
-  await act(async()=>named('View details for Package a').click());await act(async()=>named('View history for Package a').click());assert.match(doc.body.textContent,/History could not be loaded/);assert.match(doc.body.textContent,/Package a/);assert.equal(calls.length,2);
+  await act(async()=>named('View history for Package a').click());assert.match(doc.body.textContent,/History could not be loaded/);assert.match(doc.body.textContent,/Package a/);assert.equal(calls.length,2);
   await clickText('Retry history');assert.match(doc.body.textContent,/Loading history/);
   await act(async()=>root.render(React.createElement(PackageControl,{storeId:'b',storeName:'B'})));assert.equal(lateSignal.aborted,true);assert.match(doc.body.textContent,/Package b/);
   await act(async()=>lateResolve(Response.json({environment:'local',storeId:'a',packageId:'package-a',history:[{version:9,changeNote:'STALE A HISTORY',components:[]}]})));assert.doesNotMatch(doc.body.textContent,/STALE A HISTORY/);
-  await act(async()=>named('View details for Package b').click());await act(async()=>named('View history for Package b').click());assert.match(doc.body.textContent,/Real B history/);assert.doesNotMatch(doc.body.textContent,/STALE A HISTORY/);
+  await act(async()=>named('View history for Package b').click());assert.match(doc.body.textContent,/Real B history/);assert.doesNotMatch(doc.body.textContent,/STALE A HISTORY/);
  }finally{await act(async()=>root.unmount());dom.window.close();for(const [key,desc] of Object.entries(prior)){if(desc)Object.defineProperty(globalThis,key,desc);else delete globalThis[key];}}
 });
 

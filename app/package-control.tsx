@@ -1,13 +1,13 @@
 "use client";
 
-import { catalogFeaturedPrice, catalogPrices, catalogPriceText, packagePriceColumns } from "./package-catalog-pricing";
+import { catalogDateRange, catalogFeaturedPrice, catalogPriceBands, catalogPrices, catalogPriceText, packagePriceColumns } from "./package-catalog-pricing";
 import { PackageCatalogThumb } from "./package-catalog-thumb";
 import { ActiveListingsExport } from "./package-active-listings-export";
 import { PackageImageFields, type PackageImageSelection, type PackageImageValidation } from "./package-image-fields";
 import { packageImageDestination } from "./package-image-destination";
 import { PACKAGE_IMAGE_SLOTS, packageImageMarkets, packageImageSlotTarget, type PackageImageSlot } from "./package-image-markets";
 import "./pricing-periods.css";
-import {PACKAGE_PRICING_MODES,PRICE_SOURCE_PERIODS,type PriceApplication,type PriceSourcePeriod,pricingMode,pricingModeLabels,readNormalMonthlyRule,normalPeriodAmounts,pricingPeriodLabels,snapshotPeriod,type PricingMode} from "./pricing-periods";
+import {PACKAGE_PRICING_MODES,PRICE_SOURCE_PERIODS,type PriceApplication,type PriceSourcePeriod,pricingMode,pricingModeLabels,readNormalMonthlyRule,pricingPeriodLabels,snapshotPeriod,type PricingMode} from "./pricing-periods";
 import "./package-repricing.css";
 import {changedPackageStart,startedPackageDates} from "./package-start-date-policy";
 import {expiredPackageMessage} from "./package-lifecycle";
@@ -44,13 +44,6 @@ type PriceSchedule = {
   market:MarketName; priceType:PriceType; originalPrice:number; sellingPrice:number;
   promotionType:"monthly"|"custom"; effectiveFrom:string; effectiveTo:string|null;
 };
-// Display order is independent of database insertion order; never reorder saved data.
-function orderedPriceSchedules(schedules:PriceSchedule[]):PriceSchedule[] {
-  return [...schedules].sort((a,b)=>MARKET_CODES.indexOf(a.market)-MARKET_CODES.indexOf(b.market)
-    || Number(a.priceType==="campaign")-Number(b.priceType==="campaign")
-    || a.effectiveFrom.localeCompare(b.effectiveFrom)
-    || (a.effectiveTo??"9999-12-31").localeCompare(b.effectiveTo??"9999-12-31"));
-}
 type PriceScheduleInput = Omit<PriceSchedule,"originalPrice"|"sellingPrice"> & { originalPrice:string; sellingPrice:string };
 type CampaignPeriod = { effectiveFrom:string; effectiveTo:string; originalFrom?:string; originalTo?:string };
 type RecurringEventDraft = Omit<RecurringCampaignEvent,"prices"> & {prices:Partial<Record<MarketName,{originalPrice:string;sellingPrice:string}>>};
@@ -151,80 +144,6 @@ function shortMonthLabel(month:string) {
   const parsed=/^\d{4}-\d{2}$/.test(month)?new Date(month+"-01T00:00:00Z"):null;
   return parsed&&!Number.isNaN(parsed.getTime())?parsed.toLocaleString("en-US",{month:"short",year:"numeric",timeZone:"UTC"}):month;
 }
-function displayDate(date:string) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(date)?`${date.slice(8,10)}/${date.slice(5,7)}/${date.slice(0,4)}`:date;
-}
-function normalPeriodLabel(lines:PriceSchedule[]) {
-  const months=lines.filter(line=>line.promotionType==="monthly"&&line.effectiveFrom===monthDates(line.effectiveFrom.slice(0,7)).from&&line.effectiveTo===monthDates(line.effectiveFrom.slice(0,7)).to).map(line=>line.effectiveFrom.slice(0,7));
-  if(months.length===lines.length) return [...new Set(months)].sort().map(shortMonthLabel).join(" | ");
-  return lines.map(line=>`${displayDate(line.effectiveFrom)}–${line.effectiveTo?displayDate(line.effectiveTo):"Ongoing"}`).join(" | ");
-}
-
-function packageCampaignMonths(from:string,to:string|null) {
-  const event=campaignEventForDates(from,to??"");
-  const label=event?recurringEventLabels[event]:"Campaign Day";
-  if(!to)return [{month:"Every month",label}];
-  const first=from.slice(0,7),last=to.slice(0,7);
-  if(!/^\d{4}-\d{2}$/.test(first)||!/^\d{4}-\d{2}$/.test(last)||last<first)return [{month:first,label}];
-  const months:{month:string;label:string}[]=[];
-  let year=Number(first.slice(0,4)),month=Number(first.slice(5));
-  for(let count=0;count<36;count++){
-    const key=`${year}-${String(month).padStart(2,"0")}`;
-    if(key>last)break;
-    months.push({month:key,label});
-    if(key===last)break;
-    if(++month===13){year++;month=1;}
-  }
-  if(months.at(-1)?.month!==last)months.push({month:"Every month",label});
-  return months;
-}
-
-function PackagePriceSummary({item,country="all"}:{item:PackageItem;country?:"all"|MarketCode}) {
-  const schedules=item.priceSchedules??[];
-  const markets=MARKET_CODES.filter(market=>(country==="all"||country===market)&&(schedules.some(line=>line.market===market)||item.recurringCampaign?.events.some(event=>event.prices[market])));
-  return <div className="package-market-prices">{markets.map(market=>{
-    const marketSchedules=schedules.filter(line=>line.market===market);
-    const halves=normalPeriodAmounts(readNormalMonthlyRule(item.calculatorSettings),market);
-
-    const campaign=item.recurringCampaign
-      ? item.recurringCampaign.events.flatMap(event=>event.prices[market]?[{...event.prices[market]!,months:[{month:"Every month",label:recurringEventLabels[event.id]}]}]:[])
-      : marketSchedules.filter(line=>line.priceType==="campaign").map(line=>({...line,months:packageCampaignMonths(line.effectiveFrom,line.effectiveTo)}));
-    const groups=new Map<string,{originalPrice:number;sellingPrice:number;normal:boolean;normalLines:PriceSchedule[];campaignMonths:Map<string,Set<string>>}>();
-    const add=(originalPrice:number,sellingPrice:number,isNormal:boolean,months:{month:string;label:string}[]=[],normalLine?:PriceSchedule)=>{
-      if(!Number.isFinite(originalPrice)||!Number.isFinite(sellingPrice))return;
-      const key=`${Math.round(originalPrice*100)}:${Math.round(sellingPrice*100)}`;
-      const group=groups.get(key)??{originalPrice,sellingPrice,normal:false,normalLines:[],campaignMonths:new Map<string,Set<string>>()};
-      if(isNormal)group.normal=true;
-      if(normalLine)group.normalLines.push(normalLine);
-      for(const {month,label} of months){
-        const labels=group.campaignMonths.get(month)??new Set<string>();
-        labels.add(label);
-        group.campaignMonths.set(month,labels);
-      }
-      groups.set(key,group);
-    };
-    marketSchedules.filter(line=>line.priceType==="non_campaign").forEach(line=>add(line.originalPrice,line.sellingPrice,true,[],line));
-    campaign.forEach(line=>add(line.originalPrice,line.sellingPrice,false,line.months));
-    const sharedPrice=groups.size===1?[...groups.values()][0]:undefined;
-    // Check every saved price, including both Normal halves, before collapsing the display.
-    const oneSharedPrice=Boolean(sharedPrice)&&campaign.length>0&&marketSchedules.some(line=>line.priceType==="non_campaign")
-      &&halves.every(line=>Math.round(line.originalPrice*100)===Math.round(sharedPrice!.originalPrice*100)
-        &&Math.round(line.sellingPrice*100)===Math.round(sharedPrice!.sellingPrice*100));
-    if(halves.length&&!oneSharedPrice)return <div className="package-market-column" key={market}><h4>{market} <small>{MARKET_CONFIG[market].symbol}</small></h4>{[halves[0],{period:'campaign' as const,...(item.recurringCampaign?.events[0]?.prices[market]??marketSchedules.find(s=>s.priceType==='campaign'))},halves[1]].map(p=><div className="package-market-price-row" key={p.period}><div className="package-market-price-head"><span>{pricingPeriodLabels[p.period]}</span><div className="package-market-price-values"><small>Original Price <del>{money(p.originalPrice??0,market)}</del></small><strong>{money(p.sellingPrice??0,market)}</strong></div></div><div className="package-normal-period">{p.period==='campaign'?(item.recurringCampaign?'Every month · '+item.recurringCampaign.events.map(e=>recurringEventLabels[e.id]).join(' | '):marketSchedules.filter(s=>s.priceType==='campaign').map(s=>shortMonthLabel(s.effectiveFrom.slice(0,7))+' · '+packageCampaignMonths(s.effectiveFrom,s.effectiveTo).map(v=>v.label).join(' | ')).join(' · ')):'Period: '+normalPeriodLabel(marketSchedules.filter(s=>s.priceType==='non_campaign'))}</div></div>)}</div>;
-    return <div className="package-market-column" key={market}>
-      <h4>{market} <small>{MARKET_CONFIG[market].symbol}</small></h4>
-      {[...groups.entries()].map(([key,group])=><div className="package-market-price-row" key={key}>
-        <div className="package-market-price-head">
-          <span>{oneSharedPrice?"Campaign Day & Normal Day Same Price":group.normal?"Normal Day Price":"Campaign Day Price"}</span>
-          <div className="package-market-price-values"><small>Original Price <del>{money(group.originalPrice,market)}</del></small><strong>{money(group.sellingPrice,market)}</strong></div>
-        </div>
-        {group.normalLines.length>0&&<div className="package-normal-period">Period: {normalPeriodLabel(group.normalLines)}</div>}
-        {!oneSharedPrice&&group.campaignMonths.size>0&&<div className="package-campaign-months">{[...group.campaignMonths.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([month,labels])=><div className="package-campaign-month" key={month}><b>{month==="Every month"?month:shortMonthLabel(month)}</b><span>{[...labels].sort((a,b)=>["Double Day","Mid Month Madness","Payday","Campaign Day"].indexOf(a)-["Double Day","Mid Month Madness","Payday","Campaign Day"].indexOf(b)).join(" | ")}</span></div>)}</div>}
-      </div>)}
-    </div>;
-  })}</div>;
-}
-
 export function PackageControl({ canTrackPackageUpdates = false, canExportActiveListings = false, initialHistoryId, draftOwner,calculatorBatch,onCalculatorExit,highlightedIds=[],storeId, storeName, storePlatform, canCreate=true, allowSamplePreview=false, staging=false, prefills=[], standaloneCreate:initialStandaloneCreate=false, draftStorageKey, onPrefillsAccepted }:Props) {
   const [batchStore,setBatchStore] = useState<string|null>(null);
   const [resumeDraft,setResumeDraft] = useState<CreateDraft|null>(null);
@@ -1228,20 +1147,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
         </div>
       </details>)}</div>;
   }
-  function renderActions(item:PackageItem) { if(sampleMode)return <div className="package-card-foot"><button type="button" onClick={()=>toggleHistory(item)}>{openHistory===item.id?"Hide History":"View History"}</button></div>; return (<div className="package-card-foot"><span>{item.components.length} Inventory SKU Lines</span>{item.status==="expired"&&<span className="package-expired-note">{expiredPackageMessage}</span>}<button onClick={()=>toggleHistory(item)} aria-label={`${openHistory===item.id?"Hide":"View"} history for ${item.name}`}>{openHistory===item.id?"Hide History":"View History"}</button>{item.status==="draft"&&source==="database"&&<button onClick={()=>publishDraft(item)} disabled={saving} aria-label={`Create package ${item.name}`}>Create Package</button>}{item.status!=="expired"&&item.pendingVersion&&source==="database"&&<button onClick={()=>retrySheetSync(item)} disabled={saving} aria-label={`Retry Google Sheet sync for ${item.name} version ${item.pendingVersion}`}>Retry Sheet Sync</button>}{item.status!=="expired"&&!(item.pendingVersion&&source==="database")&&<button onClick={()=>startVersion(item)} disabled={saving} aria-label={`${item.status==="draft"?"Edit draft":source==="database"?"Edit package":"Migrate and edit"} ${item.name}`}>{item.status==="draft"&&source==="database"?"Edit Draft":source==="database"?"Edit / Modify":"Migrate & Edit"}</button>}{source==="database"&&item.status==="active"&&<button onClick={()=>endPackage(item)} disabled={saving||Boolean(item.pendingVersion)||item.sheetSyncStatus!=="synced"} className="package-end" aria-label={`End package ${item.name}`}>End Package</button>}{item.status!=="expired"&&canDelete&&source==="database"&&<button onClick={()=>deletePackage(item)} disabled={saving} className="package-delete" aria-label={`Remove package ${item.name}`}>Remove Package</button>}</div>); }
-  function renderListPrices(item:PackageItem,market:MarketName) {
-    const schedules=orderedPriceSchedules(item.priceSchedules?.filter(line=>line.market===market)??[]);
-    if(readNormalMonthlyRule(item.calculatorSettings))return <PackagePriceSummary item={item} country={market}/>;
-    const hasRecurringPrice=Boolean(item.recurringCampaign?.events.some(event=>event.prices[market]));
-    return <>{schedules.length?schedules.map((line,index)=><div className="package-sheet-price" key={`${line.priceType}-${index}`}><span>{line.priceType==="non_campaign"?"Normal":"Campaign"}</span><strong>{money(line.sellingPrice,market)}</strong><small>Original {money(line.originalPrice,market)}</small><small>{displayDate(line.effectiveFrom)} → {line.effectiveTo?displayDate(line.effectiveTo):"Ongoing"}</small></div>):!item.priceSchedules?.length&&!hasRecurringPrice&&item.market===market?<div className="package-sheet-price"><span>{item.currentPriceLabel??"Price"}</span><strong>{money(item.sellingPrice,market,source==="database")}</strong><small>Original {money(item.originalPrice,market,source==="database")}</small></div>:hasRecurringPrice?null:"—"}
-    {item.recurringCampaign?.events.map(event=>{const price=event.prices[market];return price?<div className="package-sheet-price" key={event.id}><span>{recurringEventLabels[event.id]} · Every month</span><strong>{money(price.sellingPrice,market)}</strong><small>Original {money(price.originalPrice,market)}</small></div>:null;})}</>;
-  }
-  function renderListDates(item:PackageItem) {
-    return <>{item.priceSchedules?.length?orderedPriceSchedules(item.priceSchedules.filter(line=>countryFilter==="all"||line.market===countryFilter)).map((line,index)=><div key={index}><b>{line.market} {line.priceType==="non_campaign"?"Normal":"Campaign"}</b><span>{displayDate(line.effectiveFrom)} → {line.effectiveTo?displayDate(line.effectiveTo):"Ongoing"}</span></div>):<div>{displayDate(item.effectiveFrom)} → {item.effectiveTo===null?"Ongoing":item.effectiveTo?displayDate(item.effectiveTo):"Not recorded"}</div>}
-      {item.recurringCampaign&&<div><b>Monthly campaign</b><span>{displayDate(item.recurringCampaign.startDate)} → {item.recurringCampaign.endDate?displayDate(item.recurringCampaign.endDate):"Ongoing"}</span></div>}</>;
-  }
-
-
+  function renderActions(item:PackageItem) { if(sampleMode)return <div className="package-card-foot"><button type="button" onClick={()=>toggleHistory(item)}>{openHistory===item.id?"Hide History":"View History"}</button></div>; return (<div className="package-card-foot">{item.status==="expired"&&<span className="package-expired-note">{expiredPackageMessage}</span>}<button onClick={()=>toggleHistory(item)} aria-label={`${openHistory===item.id?"Hide":"View"} history for ${item.name}`}>{openHistory===item.id?"Hide History":"View History"}</button>{item.status==="draft"&&source==="database"&&<button onClick={()=>publishDraft(item)} disabled={saving} aria-label={`Create package ${item.name}`}>Create Package</button>}{item.status!=="expired"&&item.pendingVersion&&source==="database"&&<button onClick={()=>retrySheetSync(item)} disabled={saving} aria-label={`Retry Google Sheet sync for ${item.name} version ${item.pendingVersion}`}>Retry Sheet Sync</button>}{item.status!=="expired"&&!(item.pendingVersion&&source==="database")&&<button onClick={()=>startVersion(item)} disabled={saving} aria-label={`${item.status==="draft"?"Edit draft":source==="database"?"Edit package":"Migrate and edit"} ${item.name}`}>{item.status==="draft"&&source==="database"?"Edit Draft":source==="database"?"Edit / Modify":"Migrate & Edit"}</button>}{source==="database"&&item.status==="active"&&<button onClick={()=>endPackage(item)} disabled={saving||Boolean(item.pendingVersion)||item.sheetSyncStatus!=="synced"} className="package-end" aria-label={`End package ${item.name}`}>End Package</button>}{item.status!=="expired"&&canDelete&&source==="database"&&<button onClick={()=>deletePackage(item)} disabled={saving} className="package-delete" aria-label={`Remove package ${item.name}`}>Remove Package</button>}</div>); }
   function selectedMarket(item:PackageItem){
     const markets=sellingMarkets(item);
     return countryFilter==="all"?markets[0]:countryFilter;
@@ -1268,33 +1174,78 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     }else setOpenDetails(item.id);
   }
 
-  function renderDetails(item:PackageItem){
+  function renderListings(item:PackageItem, extraOnly:boolean){
+    const platforms=item.platforms?.length?item.platforms:[{platform:"Shopee",packageSku:item.packageSku}];
+    const lines=new Map<string,Set<string>>();
+    for(const {platform,packageSku} of platforms){
+      if(!packageSku||extraOnly&&packageSku===item.packageSku)continue;
+      const channels=lines.get(packageSku)??new Set<string>();
+      channels.add(platform);
+      lines.set(packageSku,channels);
+    }
+    if(!lines.size)return null;
+    return <div className="package-catalog-listings" aria-label="Listing SKUs">
+      {[...lines].map(([sku,channels])=><div key={sku}><span>{[...channels].join(" / ")}</span><b>{sku}</b></div>)}
+    </div>;
+  }
+
+  function renderCatalogPrices(item:PackageItem, columnsVisible:boolean){
     const markets=sellingMarkets(item).filter(market=>countryFilter==="all"||countryFilter===market);
-    const lines=item.platforms?.length?item.platforms:[{platform:"Shopee",packageSku:item.packageSku}];
-    return <div className="package-catalog-detail">
-      <div className="package-catalog-detail-meta">
-        <span>{durationLabel(item)} · Version {item.version}</span>
-        <span>{lines.map(line=>`${line.platform} · ${line.packageSku}`).join("  /  ")}</span>
-      </div>
-      <div className="package-catalog-market-detail">
-        {markets.map(market=>{
-          const prices=catalogPrices(item,market);
-          return <section key={market}>
+    return <div className="package-catalog-market-detail">
+      {markets.map(market=>{
+        const bands=catalogPriceBands(item,market);
+        const totals=catalogPrices(item,market);
+        const originals=new Set(bands.map(band=>band.original));
+        const sharedOriginal=originals.size===1?[...originals][0]:null;
+        return <section key={market} aria-label={`${MARKET_CONFIG[market].name} pricing`}>
+          <header className="package-catalog-market-heading">
             <h4>{MARKET_CONFIG[market].name}</h4>
-            <dl className="package-catalog-detail-prices">
-              {packagePriceColumns.map(({key,label})=><div key={key}><dt>{label}</dt><dd>{catalogPriceText(prices[key],market)}</dd></div>)}
-            </dl>
-            {renderListPrices(item,market)}
-          </section>;
-        })}
-      </div>
-      <div className="package-sheet-dates">{renderListDates(item)}</div>
-      <div className="component-list">
-        {item.components.map((line,index)=><div key={`${line.inventorySku}-${index}`}>
-          <span className={`component-kind ${line.kind}`}>{line.kind}</span><b>{line.inventorySku}</b>
-          <span>{line.name}</span><strong>× {line.quantity}</strong>
-        </div>)}
-      </div>
+            {sharedOriginal!==null && !columnsVisible && bands.some(band=>band.selling!==sharedOriginal) &&
+              <span>Original {marketMoney(sharedOriginal,market)}</span>}
+          </header>
+          {!bands.length&&<p className="package-catalog-secondary">Price details unavailable</p>}
+          {bands.map(band=>{
+            const needsPrice=!columnsVisible||band.terms.some(term=>term.periods.some(period=>totals[period]!==band.selling));
+            const needsOriginal=sharedOriginal===null&&(!columnsVisible||totals.original!==band.original)&&band.original!==band.selling;
+            return <div className="package-catalog-price-band" key={`${band.original}:${band.selling}`}>
+              <div className="package-catalog-terms">
+                {[...new Set(band.terms.map(term=>term.window))].map(window=><div key={window}>
+                  <span>{band.terms.filter(term=>term.window===window).map(term=>term.label).join(" / ")}</span>
+                  <small>{window}</small>
+                </div>)}
+              </div>
+              {(needsPrice||needsOriginal)&&<div className="package-catalog-band-amount">
+                {needsPrice&&<strong>{marketMoney(band.selling,market)}</strong>}
+                {needsOriginal&&<small>Original {marketMoney(band.original,market)}</small>}
+              </div>}
+            </div>;
+          })}
+          {item.recurringCampaign?.events.some(event=>event.prices[market])&&
+            <p className="package-catalog-secondary">Recurring Campaign · {catalogDateRange(item.recurringCampaign.startDate,item.recurringCampaign.endDate)}</p>}
+        </section>;
+      })}
+      {!markets.length&&<p className="package-catalog-secondary">{catalogDateRange(item.effectiveFrom,item.effectiveTo)}</p>}
+    </div>;
+  }
+
+  function renderInventory(item:PackageItem){
+    return <section className="package-catalog-inventory" aria-label="Inventory SKUs">
+      <h4>Inventory SKUs</h4>
+      {item.components.length ? <ul>
+        {item.components.map((line,index)=><li key={`${line.inventorySku}-${index}`}>
+          <div><b>{line.inventorySku}</b>{line.name&&line.name!==line.inventorySku&&<span>{line.name}</span>}</div>
+          <strong>×{line.quantity}</strong>
+          {line.kind==="gift"&&<span className="package-inventory-gift">Gift</span>}
+        </li>)}
+      </ul>:<p className="package-catalog-secondary">No inventory SKUs recorded</p>}
+    </section>;
+  }
+
+  function renderDetails(item:PackageItem, columnsVisible:boolean){
+    return <div className="package-catalog-detail">
+      {renderCatalogPrices(item,columnsVisible)}
+      {renderListings(item,true)}
+      {renderInventory(item)}
       {renderActions(item)}
       {renderHistory(item)}
     </div>;
@@ -1303,7 +1254,8 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   function renderListRow(item:PackageItem){
     const opened=openDetails===item.id||openHistory===item.id;
     const cells=countryFilter==="all"?null:catalogPrices(item,countryFilter);
-    const markets=sellingMarkets(item).join(" / ");
+    const markets=countryFilter==="all"?sellingMarkets(item).join(" / "):"";
+    const primaryPlatforms=[...new Set(item.platforms?.filter(line=>line.packageSku===item.packageSku).map(line=>line.platform))].join(" / ");
     return <Fragment key={item.id}>
       <tr data-package-id={item.id} className={highlightedIds.includes(item.id)?"package-reprice-highlight":""}>
         <th scope="row" className="package-sheet-name">
@@ -1314,17 +1266,17 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
                 <button type="button" onClick={()=>toggleDetails(item)} aria-expanded={opened} aria-label={`View details for ${item.name}`}>{item.name}</button>
                 <PackageChangeBadge update={packageUpdates.entries.get(item.id)}/>
               </div>
-              <span className="package-catalog-secondary">{[item.packageSku,markets,durationLabel(item),allStoresSelected&&item.storeProjectId&&item.storeName].filter(Boolean).join(" · ")}</span>
+              <span className="package-catalog-secondary">{[item.packageSku,primaryPlatforms,markets,durationLabel(item),allStoresSelected&&item.storeProjectId&&item.storeName].filter(Boolean).join(" · ")}</span>
             </div>
           </div>
         </th>
         {cells&&packagePriceColumns.map(({key})=><td key={key} className="package-catalog-price-column">
           {catalogPriceText(cells[key],countryFilter as MarketCode)}
         </td>)}
-        <td className={cells?"package-catalog-mobile-price":"package-catalog-list-price"}>{renderFeaturedPrice(item)}</td>
+        <td className={cells?"package-catalog-mobile-price":"package-catalog-list-price"}>{!opened&&renderFeaturedPrice(item)}</td>
         <td className="package-catalog-state-column">{renderStatus(item)}</td>
       </tr>
-      {opened&&<tr className="package-sheet-detail"><td colSpan={catalogColumnCount}>{renderDetails(item)}</td></tr>}
+      {opened&&<tr className="package-sheet-detail"><td colSpan={catalogColumnCount}>{renderDetails(item,Boolean(cells)&&!compactList)}</td></tr>}
     </Fragment>;
   }
 
@@ -1466,26 +1418,25 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     {listFailed&&<div className="package-message error" role="alert">{listState.error} <button type="button" onClick={()=>void load()}>Retry</button></div>}
     {listReady&&visible.length>0&&(view==="grid"?
       <div className="package-list package-catalog-grid">
-        {displayed.map(item=>{
-          const opened=openDetails===item.id||openHistory===item.id;
-          return <article key={item.id} className={`package-card package-catalog-card${highlightedIds.includes(item.id)?" package-reprice-highlight":""}`} data-package-id={item.id}>
-            <div className="package-catalog-card-top">
-              <PackageCatalogThumb packageId={!sampleMode&&source==="database"&&imageUploadsEnabled?item.id:undefined} version={item.version} market={selectedMarket(item)}/>
-              <div className="package-catalog-card-labels">
-                {renderStatus(item)}
-                <PackageChangeBadge update={packageUpdates.entries.get(item.id)}/>
-              </div>
+        {displayed.map(item=><article key={item.id} className={`package-card package-catalog-card${highlightedIds.includes(item.id)?" package-reprice-highlight":""}`} data-package-id={item.id}>
+          <div className="package-catalog-card-top">
+            <PackageCatalogThumb packageId={!sampleMode&&source==="database"&&imageUploadsEnabled?item.id:undefined} version={item.version} market={selectedMarket(item)}/>
+            <div className="package-catalog-card-identification">
+              <h3>{item.name}</h3>
+              <span className="package-catalog-secondary">{[allStoresSelected&&(item.storeName??item.storeId),durationLabel(item),`v${item.version}`].filter(Boolean).join(" · ")}</span>
+            </div>
+            <div className="package-catalog-card-labels">
+              <PackageChangeBadge update={packageUpdates.entries.get(item.id)}/>
+              {renderStatus(item)}
               {renderSelection(item)}
             </div>
-            <div className="package-catalog-card-identification">
-              <h3><button type="button" aria-expanded={opened} aria-label={`View details for ${item.name}`} onClick={()=>toggleDetails(item)}>{item.name}</button></h3>
-              <span className="package-catalog-secondary">{item.packageSku}</span>
-              <span className="package-catalog-secondary">{[allStoresSelected&&(item.storeName??item.storeId),sellingMarkets(item).join(" / ")].filter(Boolean).join(" · ")}</span>
-            </div>
-            <div className="package-catalog-card-price">{renderFeaturedPrice(item)}</div>
-            {opened&&renderDetails(item)}
-          </article>;
-        })}
+          </div>
+          {renderListings(item,false)}
+          {renderCatalogPrices(item,false)}
+          {renderInventory(item)}
+          {renderActions(item)}
+          {renderHistory(item)}
+        </article>)}
       </div>
       :<div className="package-catalog-table-frame">
         <table className="package-sheet package-catalog-table">

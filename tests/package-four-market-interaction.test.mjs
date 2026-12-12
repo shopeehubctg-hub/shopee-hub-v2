@@ -23,7 +23,6 @@ test('four-market creation, draft editing and recurring prices preserve currenci
  const {createRoot}=await import('react-dom/client');const root=createRoot(dom.window.document.getElementById('root'));const doc=dom.window.document;
  const click=async(text,scope=doc)=>{const button=[...scope.querySelectorAll('button')].find(b=>b.textContent===text);assert.ok(button,`button ${text}`);await act(async()=>button.click());};
  const set=async(input,value)=>{assert.ok(input);await act(async()=>{Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new dom.window.Event('input',{bubbles:true}));input.dispatchEvent(new dom.window.Event('change',{bubbles:true}));});};
- const open=async name=>{const button=doc.querySelector(`[aria-label="View details for ${name}"]`);if(button.getAttribute('aria-expanded')==='false')await act(async()=>button.click());};
  const marketChecks=()=>[...doc.querySelectorAll('.market-selector label')].map(label=>[label.querySelector('b').textContent,label.querySelector('input')]);
  try {
  await act(async()=>root.render(React.createElement(PackageControl,{storeId:'store',storeName:'Thailand Store',storePlatform:'Shopee TH'})));
@@ -35,7 +34,7 @@ test('four-market creation, draft editing and recurring prices preserve currenci
  assert.equal(doc.querySelector('.batch-grid-tools select').value,'TH');
  assert.equal(doc.querySelector('input[type=file]'),null);
  await click('Back to Packages');
- await open('Four Markets');await click('Edit Draft');assert.deepEqual(marketChecks().filter(([,input])=>input.checked).map(([code])=>code),['TH']);
+ await click('Edit Draft');assert.deepEqual(marketChecks().filter(([,input])=>input.checked).map(([code])=>code),['TH']);
  for(const [,input] of marketChecks())if(!input.checked)await act(async()=>input.click());
  await set(doc.querySelector('input[placeholder="e.g. Golden Package 肾心健康"]')??doc.querySelector('.package-detail-grid input'),'Four Markets');
  await set(doc.querySelector('.listing-skus input'),'FOUR-SKU');
@@ -47,7 +46,7 @@ test('four-market creation, draft editing and recurring prices preserve currenci
  assert.deepEqual([...submitted[0].markets].sort(),markets.slice().sort());
  assert.equal(submitted[0].mode,'draft');assert.equal(submitted[0].priceSchedules.length,8);
  for(const market of markets){const normal=submitted[0].priceSchedules.find(line=>line.market===market&&line.priceType==='non_campaign');const campaign=submitted[0].priceSchedules.find(line=>line.market===market&&line.priceType==='campaign');assert.equal(campaign.sellingPrice,normal.sellingPrice);}
- await open('Four Markets');await click('Edit Draft');assert.deepEqual(marketChecks().filter(([,input])=>input.checked).map(([code])=>code),markets);
+ await click('Edit Draft');assert.deepEqual(marketChecks().filter(([,input])=>input.checked).map(([code])=>code),markets);
  assert.equal([...doc.querySelectorAll('.nonCampaign .market-price-card')].find(card=>card.querySelector('strong').textContent.startsWith('TH')).querySelectorAll('input')[1].value,'90');
  await click('Early Month, Campaign & Late Month Prices',doc.querySelector('.pricing-mode-options'));
  for(const card of doc.querySelectorAll('.nonCampaign .market-price-card')){const inputs=card.querySelectorAll('input');await set(inputs[3],inputs[1].value);}
@@ -56,7 +55,7 @@ test('four-market creation, draft editing and recurring prices preserve currenci
  await click('Create Package',doc.querySelector('.form-actions'));assert.equal(submitted.length,2,doc.querySelector('.package-error-popout')?.textContent);
  assert.equal(submitted[1].mode,'publish');assert.equal(submitted[1].campaignLongTerm,true);
  for(const event of submitted[1].recurringCampaign.events){assert.deepEqual(Object.keys(event.prices),markets);assert.equal(event.prices.PH.sellingPrice,350);assert.equal(event.prices.TH.sellingPrice,400);}
- await open('Four Markets');const four=[...doc.querySelectorAll('.package-card')].find(card=>card.querySelector('h3')?.textContent==='Four Markets');assert.match(four.textContent,/฿/);assert.match(four.textContent,/₱ 350.00/);assert.match(four.textContent,/S\$/);assert.match(four.textContent,/RM/);
+ const four=[...doc.querySelectorAll('.package-card')].find(card=>card.querySelector('h3')?.textContent==='Four Markets');assert.match(four.textContent,/฿/);assert.match(four.textContent,/₱ 350.00/);assert.match(four.textContent,/S\$/);assert.match(four.textContent,/RM/);
  await click('Edit / Modify',four);const ph=[...doc.querySelectorAll('.campaign .market-price-card')].find(card=>card.querySelector('strong').textContent.startsWith('PH'));assert.equal(ph.querySelectorAll('input')[1].value,'350');await set(ph.querySelectorAll('input')[1],'330');await click('Long-term Package',doc.querySelector('.nonCampaign .promotion-toggle'));await click('Save Changes');assert.equal(submitted[2].recurringCampaign.events[0].prices.PH.sellingPrice,330);assert.equal(submitted[2].longTerm,true);assert.ok(submitted[2].priceSchedules.filter(line=>line.priceType==='non_campaign').every(line=>line.effectiveTo===null));
  await click('List View');assert.deepEqual([...doc.querySelectorAll('.package-sheet thead th')].map(n=>n.textContent),['Package','Price','Status']);
  await set(doc.querySelector('[aria-label="Search package or platform SKU"]'),'Legacy Thailand');assert.equal(doc.querySelectorAll('.package-sheet tr[data-package-id]').length,1);assert.match(doc.querySelector('.package-sheet').textContent,/฿ 90.00/);
