@@ -397,7 +397,6 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
         .filter(id => editing.moduleAccessMode === "custom" || !id.startsWith("overview_"));
       if (isSuperAdmin && editing.role !== "superadmin") {
         enabledModules = enabledModules.filter(id => id !== "health");
-        if (storeHealthAccess) enabledModules.push("health");
       }
       const overviewSections: OverviewSectionChanges = {};
       if (isSuperAdmin && originalUser) {
@@ -407,7 +406,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
             if (changed !== undefined && changed !== originalUser.enabledModules.includes(id)) overviewSections[id] = changed;
           }
         }
-        if (editing.role === "manager" && editing.canViewNotificationCenter !== undefined &&
+        if (editing.role === "manager" && originalUser.role === "manager" && editing.canViewNotificationCenter !== undefined &&
             editing.canViewNotificationCenter !== originalUser.canViewNotificationCenter) {
           overviewSections.notificationCenter = editing.canViewNotificationCenter;
         }
@@ -505,7 +504,9 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
     });
   }
   const editingHasOverview = editing?.enabledModules.includes("overview") === true;
-  const storeHealthChecked = editingHasOverview && (editing && isSuperAdmin
+  const originalEditingUser = data?.users.find(user => user.id === editing?.id);
+  const canEditOverviewSections = editingHasOverview && originalEditingUser?.enabledModules.includes("overview") === true;
+  const storeHealthChecked = canEditOverviewSections && (editing && isSuperAdmin
     ? editing.storeHealthSelection ?? hasStoreHealthGrant(editing) : editing?.enabledModules.includes("health") === true);
   const dashboardUploadOption=isSuperAdmin&&editing?.role==="manager" ? (
     <label title="Google Drive sharing permissions apply.">
@@ -767,6 +768,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
           {bulkAction === "revoke" && bulkModule !== "health" && <p>Users who inherit this feature switch to Custom access. They keep their other current modules and stop following future role defaults.
             {bulkModule === "overview" && " Overview sections also become unavailable."}</p>}
           {bulkAction === "grant" && needsOverview && <p>Users without Overview access will be skipped.</p>}
+          {bulkAction === "grant" && bulkModule === "overview" && <p>Grant each Overview section separately.</p>}
           {bulkModule === "overview_leaderboard_all_stores" && <p>{bulkAction === "grant"
             ? "This applies to users with Custom access and Leaderboard enabled. It lets them see all participating stores on the Leaderboard."
             : "Users with Leaderboard access will return to their assigned stores on the board."}</p>}
@@ -1105,7 +1107,8 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                               type="button"
                               onClick={() =>
                                 updateEditing({
-                                  enabledModules: grantableModules.filter(module => !["health", OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id].includes(module.id) || editing.enabledModules.includes(module.id)).map(
+                                  enabledModules: grantableModules.filter(module =>
+                                    !OVERVIEW_SECTION_IDS.has(module.id) || editing.enabledModules.includes(module.id)).map(
                                     (module) => module.id,
                                   ),
                                   ...(dashboardUploadOption && editing.active ? {canOpenDashboardUpload:true} : {}),
@@ -1140,16 +1143,17 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                     )}
                     <fieldset className="overview-access-sections">
                       <legend>Overview sections</legend>
+                      {editingHasOverview && !canEditOverviewSections && <p className="access-scope-note">Save Overview access first, then grant the sections this user needs.</p>}
                       <div className="access-check-grid modules">
                         {OVERVIEW_SECTION_MODULES.map(module => {
                           if (!isSuperAdmin && !grantableModules.some(option => option.id === module.id)) return null;
                           const id = module.id;
                           const custom = editing.moduleAccessMode === "custom";
-                          const checked = (custom ? undefined : editing.overviewSectionChanges?.[id]) ?? editing.enabledModules.includes(id);
+                          const checked = canEditOverviewSections && ((custom ? undefined : editing.overviewSectionChanges?.[id]) ?? editing.enabledModules.includes(id));
                           return <label key={id}>
                             <input type="checkbox" checked={checked}
                               disabled={saving || editing.role === "superadmin" || (!custom && !isSuperAdmin) ||
-                                (!checked && (!editing.active || !editing.enabledModules.includes("overview")))}
+                                !canEditOverviewSections || (!checked && !editing.active)}
                               onChange={event => {
                                 const enabled = event.currentTarget.checked;
                                 updateEditing(custom ? {enabledModules: enabled ? [...editing.enabledModules, id] : editing.enabledModules.filter(moduleId => moduleId !== id)} :
@@ -1160,7 +1164,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                         })}
                         {(isSuperAdmin || grantableModules.some(module => module.id === "health")) && <label>
                           <input type="checkbox" checked={storeHealthChecked}
-                            disabled={saving || editing.role === "superadmin" || !editingHasOverview || !editing.active ||
+                            disabled={saving || editing.role === "superadmin" || !canEditOverviewSections || !editing.active ||
                               (!isSuperAdmin && !editing.hasExplicitStoreHealth)}
                             onChange={event => isSuperAdmin ? updateEditing({storeHealthSelection: event.currentTarget.checked}) :
                               updateEditing({enabledModules: event.currentTarget.checked ? [...editing.enabledModules, "health"] : editing.enabledModules.filter(id => id !== "health")})}/>
@@ -1168,9 +1172,11 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                         </label>}
                         {isSuperAdmin && (editing.role === "manager" || editing.role === "superadmin") &&
                           editing.canViewNotificationCenter !== undefined && <label>
-                          <input type="checkbox" checked={editing.role === "superadmin" || editing.canViewNotificationCenter}
-                            disabled={saving || editing.role === "superadmin" || (!editing.canViewNotificationCenter &&
-                              (!editing.active || !editing.enabledModules.includes("overview") || !editing.enabledModules.includes("packages")))}
+                          <input type="checkbox" checked={editing.role === "superadmin" ||
+                              (canEditOverviewSections && originalEditingUser?.role === "manager" && editing.canViewNotificationCenter)}
+                            disabled={saving || editing.role === "superadmin" || !canEditOverviewSections ||
+                              originalEditingUser?.role !== "manager" || (!editing.canViewNotificationCenter &&
+                                (!editing.active || !editing.enabledModules.includes("packages")))}
                             onChange={event => updateEditing({canViewNotificationCenter:event.currentTarget.checked})}/>
                           <span>Notification Center</span>
                         </label>}

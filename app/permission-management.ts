@@ -56,6 +56,8 @@ export function manageablePermissionUser(auth: PermissionContext, target: Permis
 export function permissionSaveError(error: unknown) {
   const message = error instanceof Error ? error.message : "";
   if(/STORE_SERVICE_INACTIVE|STORE_ACCESS_REGRANT_REQUIRED/.test(message))return Response.json({error:"This store is inactive or requires explicit access approval. Refresh the store selection."},{status:409});
+  if (/PERMISSION_OVERVIEW_GRANT_FIRST/.test(message)) return Response.json({error:"Save Overview access first, then grant its sections."}, {status:400});
+  if (/PERMISSION_NOTIFICATION_MANAGER_FIRST/.test(message)) return Response.json({error:"Save the Manager role first, then grant Notification Center."}, {status:400});
   if (/PERMISSION_OVERVIEW_REQUIRED/.test(message)) return Response.json({error:"Enable Overview before granting Store Health."}, {status:400});
   if (/PERMISSION_INHERITED_HEALTH/.test(message)) return Response.json({error:"Ask a Super Admin to edit this user’s inherited Store Health access."}, {status:403});
   if (/PERMISSION_ACCESS_DENIED|PERMISSION_SCOPE|PERMISSION_PROTECTED/.test(message)) return Response.json({error: "This change is outside your authorized access. Refresh Permission Settings."}, {status: 403});

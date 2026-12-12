@@ -301,3 +301,36 @@ test('Overview sections are selectable for a Manager without changing role defau
   assert.deepEqual(response.clientDefaults,['overview','packages']);
  });
 });
+
+test('saving new Overview access leaves every subsection off until a later edit', async () => {
+ const member=user({role:'manager',enabledModules:['packages'],canViewNotificationCenter:true,hasExplicitStoreHealth:true});
+ const response={...data(true),users:[member]};
+ const writes=[];
+ await withApp(async (url,init={}) => {
+  assert.equal(url,'/api/admin/users');
+  if(init.method==='PATCH'){
+   writes.push(JSON.parse(init.body));
+   member.enabledModules=['packages','overview'];
+   member.hasExplicitStoreHealth=false;
+   member.canViewNotificationCenter=false;
+   member.permissionsVersion++;
+  }
+  return Response.json(response);
+ },async ({click}) => {
+  const manage=()=>document.querySelector('.user-access-row .edit-access');
+  const section=()=>document.querySelector('.overview-access-sections');
+  const button=label=>[...document.querySelectorAll('.access-modal button')].find(node=>node.textContent.trim()===label);
+  await click(manage());
+  const overview=[...document.querySelectorAll('.access-modal label')].find(node=>node.textContent.trim()==='Overview').querySelector('input');
+  await click(overview);
+  assert.equal(overview.checked,true);
+  assert.match(section().textContent,/Save Overview access first/);
+  assert.deepEqual([...section().querySelectorAll('input')].map(input=>[input.checked,input.disabled]),Array(5).fill([false,true]));
+  await click(button('Save user access'));
+  assert.deepEqual(writes[0].enabledModules,['packages','overview']);
+  assert.equal(writes[0].overviewSections,undefined);
+  assert.equal(writes[0].storeHealthAccess,undefined);
+  await click(manage());
+  assert.deepEqual([...section().querySelectorAll('input')].map(input=>[input.checked,input.disabled]),Array(5).fill([false,false]));
+ });
+});
