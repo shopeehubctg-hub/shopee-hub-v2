@@ -247,7 +247,7 @@ export async function GET(request: Request) {
     const customEnabled=new Set(userModules.filter(row=>row.enabled&&!row.additive_grant).map(row=>row.module_id));
     const additiveEnabled=new Set(userModules.filter(row=>row.enabled&&row.additive_grant).map(row=>row.module_id));
     const clientEnabledModules=ALL_PORTAL_MODULE_IDS.filter(id=>isClientDefaultEnabled(id, tenantEnabled));
-    const enabledModules=effectiveAccessIds(membership.role,membership.module_access_mode,tenantEnabled,customEnabled,additiveEnabled,userModules.some(row=>row.module_id==="health"&&row.exclude_inherited));
+    const enabledModules=effectiveAccessIds(membership.role,membership.module_access_mode,tenantEnabled,customEnabled,additiveEnabled);
     if(!dashboardSectionAllowed(plan.section,enabledModules,membership.role,membership.role==="superadmin"||membership.can_manage_permissions===true))return Response.json({error:"Module access denied"},{status:403});
 
     const [registry,directory]=await Promise.all([
@@ -340,7 +340,7 @@ export async function GET(request: Request) {
   const configuredModules = new Map(modulePermissionRows.map((row) => [row.moduleId, row.enabled]));
   const clientEnabledModules = ALL_PORTAL_MODULE_IDS.filter((moduleId) => isClientDefaultEnabled(moduleId, configuredModules));
   const userModuleRows = await db.select().from(userModulePermissions).where(eq(userModulePermissions.userId,membership.id));
-  const enabledModules = effectiveAccessIds(membership.role,membership.moduleAccessMode,configuredModules,new Set(userModuleRows.filter(row=>row.enabled&&!row.additiveGrant).map(row=>row.moduleId)),new Set(userModuleRows.filter(row=>row.enabled&&row.additiveGrant).map(row=>row.moduleId)),userModuleRows.some(row=>row.moduleId==="health"&&row.excludeInherited));
+  const enabledModules = effectiveAccessIds(membership.role,membership.moduleAccessMode,configuredModules,new Set(userModuleRows.filter(row=>row.enabled&&!row.additiveGrant).map(row=>row.moduleId)),new Set(userModuleRows.filter(row=>row.enabled&&row.additiveGrant).map(row=>row.moduleId)));
   if(!dashboardSectionAllowed(plan.section,enabledModules,membership.role,membership.role==="superadmin"||membership.canManagePermissions===true))return Response.json({error:"Module access denied"},{status:403});
   const [profiles,projects]=await Promise.all([
     db.select().from(linkDirectoryStores).where(eq(linkDirectoryStores.tenantId,tenant.id)),

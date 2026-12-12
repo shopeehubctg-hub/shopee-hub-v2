@@ -19,6 +19,10 @@ import { projectDriveFolders } from "./project-drive-folders";
 import { DashboardModuleBoundary, ModuleLoading } from "./dashboard-module-boundary";
 import { PackageUpdates } from "./package-updates";
 import { canUsePackageUpdates, type PackageUpdate } from "./package-updates-model";
+import { OverviewStoreHealth, type OverviewHealthHighlight } from "./overview-store-health";
+import { OverviewLiveLeaderboard, type OverviewRankingHighlight } from "./overview-live-leaderboard";
+import { OverviewMobileNavigation } from "./overview-mobile-navigation";
+import "./overview-mobile.css";
 import { FeatureAnnouncementDialog } from "./feature-announcement-dialog";
 const PackageControl=lazy(()=>import("./package-control").then(module=>({default:module.PackageControl})));
 const PriceCalculator=lazy(()=>import("./price-calculator").then(module=>({default:module.PriceCalculator})));
@@ -27,7 +31,6 @@ const FakeSellerReport=lazy(()=>import("./fake-seller-report").then(module=>({de
 const PermissionSettings=lazy(()=>import("./permission-settings").then(module=>({default:module.PermissionSettings})));
 const LiveCalendar=lazy(()=>import("./live-calendar").then(module=>({default:module.LiveCalendar})));
 const AccountPanel=lazy(()=>import("./account-panel").then(module=>({default:module.AccountPanel})));
-const StoreHealth=lazy(()=>import("./store-health").then(module=>({default:module.StoreHealth})));
 const OverviewStoreSales=lazy(()=>import("./overview-store-sales").then(module=>({default:module.OverviewStoreSales})));
 const OverviewSales=lazy(()=>import("./overview-sales").then(module=>({default:module.OverviewSales})));
 const LateShipmentOrders=lazy(()=>import("./late-shipment-orders").then(module=>({default:module.LateShipmentOrders})));
@@ -44,17 +47,8 @@ type ClientAction = { title: string; client: string; due: string; type: string; 
 type DailyAd = { date:string; store:string; storeIds?:string[]; spend:number; sales:number; roas:number; views:number; clicks:number; ctr:number; conversion:number; sold:number; acos:number };
 type AdTopUpOverview = { totalStoreCount:number; assessedStoreCount:number; needsTopUp:{storeId:string;storeName:string;recommendedTopUp:number|null;actionLabel:string;ownerGroup:"shopee_hub"|"client";balance:number;runwayDays:number|null;reasons:string[];balanceDate:string;performanceDate:string}[]; needsAttention:{storeId:string;storeName:string;balance:number;balanceDate:string;performanceDate:string|null;ownerGroup:"shopee_hub"|"client"}[] };
 
-const overviewFallback = [
-  ["Valid Order Sales", "RM 18,711.82", "+21.4%"], ["Valid Orders", "654", "+20.7%"],
-  ["Customers", "527", "+14.2%"], ["Sales per Customer", "RM 35.51", "+6.3%"],
-];
 const unavailableAdvertising = { balance:null, averageDailySpend30d:null, syncStatus:"delayed", spend:"—", sales:"—", roas:"—", views:"—", clicks:"—", conversion:"—", sold:"—", cpc:"—", costPerConversion:"—", acos:"—", ctr:"—", conversionRate:"—" };
 const emptyAdMetrics = { spend:"—", sales:"—", roas:"—", views:"—", clicks:"—", conversion:"—", sold:"—", cpc:"—", costPerConversion:"—", acos:"—", ctr:"—", conversionRate:"—" };
-const ordersFallback = [
-  { id:"260717K3M8Q1", buyer:"mi***88", product:"Pizza Box 20 × 12 × 7cm", time:"09:18", value:"RM 86.40", expire:"16:30", left:"2h 14m", status:"Urgent" },
-  { id:"260717F9A2J7", buyer:"jo***tan", product:"Corrugated Tray 60 × 35 × 10cm", time:"08:42", value:"RM 124.00", expire:"14:00", left:"Expired", status:"Expired" },
-  { id:"260717P5X4B2", buyer:"nur***ah", product:"Pizza Box A4", time:"10:06", value:"RM 45.60", expire:"18:00", left:"3h 44m", status:"Urgent" },
-];
 const actionFallback = [
   { title:"待提供配套图片", client:"J Packaging", due:"Today", type:"Content", action:"Upload" },
   { title:"新配套价格更新 - Fulfilment Sheet", client:"J Packaging", due:"18 Jul", type:"Pricing", action:"Open Sheet", href:"https://docs.google.com/spreadsheets/d/1mpB7KVCGzP_9IXYVbhJZsLsndM4ladU3cJre5cfALAA/edit?usp=drive_link" },
@@ -138,6 +132,8 @@ export default function Home() {
   const [sidebarCollapsed,setSidebarCollapsed] = useState(false);
   const [shellData, setShellData] = useState<(DashboardResponse & { user: { email:string } }) | null>(null);
   const [dataRevision,setDataRevision]=useState(0);
+  const [healthHighlight,setHealthHighlight]=useState<OverviewHealthHighlight>();
+  const [rankingHighlight,setRankingHighlight]=useState<OverviewRankingHighlight>();
   const revisionCounter=useRef(0);
   const forceModuleRefresh=useRef<{revision:number;scope?:string}|null>(null);
   const [moduleRetry,setModuleRetry]=useState(0);
@@ -153,8 +149,10 @@ export default function Home() {
     requestedSection === "live_sales_monitor",
   );
   const allowedSections = shellData?.access?.enabledModules ?? [];
-  const section = (requestedSection === "live_sales_monitor" ? castEnvironment : requestedSection === "account" ? shellData?.access?.role === "superadmin" : requestedSection === "permissions" ? shellData?.access?.canManagePermissions : allowedSections.includes(requestedSection as PortalModuleId))
-    ? requestedSection : allowedSections[0] ?? (shellData?.access?.canManagePermissions ? "permissions" : "");
+  const canOpenOverview = allowedSections.includes("overview");
+  const fallbackSection = allowedSections[0];
+  const section = (requestedSection === "live_sales_monitor" ? castEnvironment : requestedSection === "account" ? shellData?.access?.role === "superadmin" : requestedSection === "permissions" ? shellData?.access?.canManagePermissions : requestedSection === "overview" ? canOpenOverview : allowedSections.includes(requestedSection as PortalModuleId))
+    ? requestedSection : fallbackSection ?? (shellData?.access?.canManagePermissions ? "permissions" : "");
   const [storeId, setStoreId] = useState("");
   const [storeSelectionMade,setStoreSelectionMade] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -185,9 +183,9 @@ export default function Home() {
   },[standalonePackageCreate,requestedSection]);
 
   const moduleKey=`${section}:${storeId}:${dataRevision}:${moduleRetry}`;
-  const salesOverview=section==="overview";
+  const salesOverview=section==="overview" && allowedSections.includes("overview");
   const canTrackPackageUpdates = canUsePackageUpdates(shellData?.access?.role);
-  const needsModuleData=SNAPSHOT_SECTIONS.has(section)&&!salesOverview&&section!=="health";
+  const needsModuleData=SNAPSHOT_SECTIONS.has(section)&&section!=="overview"&&section!=="health";
   const currentModule=moduleResult?.key===moduleKey?moduleResult:null;
   const moduleReady=!needsModuleData||Boolean(currentModule?.data);
   const data=shellData?(currentModule?.data?{...shellData,...currentModule.data}:shellData):null;
@@ -231,7 +229,8 @@ export default function Home() {
   useEffect(() => {
     setStagingPreview(window.location.hostname==="shopee-hub-v2-260731-git-cod-e05b8d-shopeehubctg-5199s-projects.vercel.app");
     const params = new URLSearchParams(window.location.search);
-    const initialSection=params.get("section")==="payment_gateway" ? "overview" : params.get("section");
+    const sectionFromUrl=params.get("section");
+    const initialSection=sectionFromUrl==="payment_gateway" || sectionFromUrl==="health" ? "overview" : sectionFromUrl;
     if(initialSection&&(PORTAL_MODULES.some(module=>module.id===initialSection)||["account","permissions","live_sales_monitor"].includes(initialSection)))setSection(initialSection);
     const draftKey = params.get("packageDraft");
     if (params.get("section") === "packages") setSection("packages");
@@ -363,9 +362,7 @@ export default function Home() {
   const isStaging=stagingPreview||shellData?.environment==="staging";
   const staticSnapshot = !isStaging&&store ? storeSnapshots[store.sourceName ?? store.name] : null;
   const live = data?.snapshot?.payload ?? staticSnapshot ?? {};
-  const noSample = isStaging||Boolean(live.noSample);
-  const stagingSnapshotUnavailable=section!=="health"&&!salesOverview&&isStaging&&((!data?.snapshot&&["overview","health","protection"].includes(section))||(section==="protection"&&(!Array.isArray(live.fakeSellerCases)||!live.fakeSellerCases.length)));
-  const overview = Array.isArray(live.overview) ? live.overview : isStaging?overviewFallback.map(([label])=>[label,"暂无数据",""]):overviewFallback;
+  const stagingSnapshotUnavailable=isStaging&&section==="protection"&&(!data?.snapshot||!Array.isArray(live.fakeSellerCases)||!live.fakeSellerCases.length);
   const adsBase = data?.adPerformance?.length ? { ...unavailableAdvertising, ...(live.advertising ?? {}) } : unavailableAdvertising;
   const relevantDailyAds = data?.adPerformance ?? [];
   const availableAdDates = [...new Set(relevantDailyAds.map(row=>row.date))].sort((a,b)=>b.localeCompare(a));
@@ -411,7 +408,6 @@ export default function Home() {
   const topUpRows = [...(data?.adTopUpOverview?.needsTopUp ?? []),...(data?.adTopUpOverview?.needsAttention ?? [])];
   const topUpBalanceDates = formatAdDateSpan(topUpRows.map(item=>item.balanceDate));
   const topUpPerformanceDates = formatAdDateSpan(topUpRows.map(item=>item.performanceDate));
-  const orders = Array.isArray(live.orders) ? live.orders : (noSample ? [] : ordersFallback);
   const driveActions = driveActionsForStore(store,!isStaging);
   const importedClientActions = data?.actions?.map(action=>managementActionToClientAction(action, store?.name ?? "Selected store")) ?? [];
   const clientActions = Array.isArray(live.clientActions) ? live.clientActions : importedClientActions;
@@ -419,14 +415,24 @@ export default function Home() {
   const generatedTopUpAction = buildTopUpAction(adFunds, store?.name ?? "Selected store", { projectGroupHref:store?.contacts[0]?.href });
   const visibleClientActionsBase = [...driveActions, ...clientActions];
   const visibleClientActions = generatedTopUpAction ? [generatedTopUpAction, ...visibleClientActionsBase.filter((action:ClientAction)=>action.type !== "Top-up" || !action.generated)] : visibleClientActionsBase;
-  const warningOrders = orders.filter((order:any) => order.status === "Expired" || order.status === "Urgent");
-  const importantWarningCount = warningOrders.length + (adFunds.needsTopUp ? 1 : 0);
-  const target = live.target;
-  const losses = live.losses;
   const fakeSellerCases = Array.isArray(live.fakeSellerCases) ? live.fakeSellerCases as FakeSellerCase[] : isStaging?[]:undefined;
+  const showStoreHealth = section === "overview" && canOpenOverview && Boolean(storeId) && allowedSections.includes("health");
+  const canViewLeaderboard = salesOverview && allowedSections.includes("overview_leaderboard");
+  const showPaymentInsights = salesOverview && allowedSections.includes("overview_payment_gateway");
+  const canViewSales = salesOverview && allowedSections.includes("overview_store_sales");
+  const currentHealthHighlight = healthHighlight?.storeId === storeId && healthHighlight.revision === dataRevision ? healthHighlight : undefined;
+  const currentRankingHighlight = rankingHighlight?.revision === dataRevision ? rankingHighlight : undefined;
+  const overviewHighlights = (showStoreHealth || canViewLeaderboard) && <div className="overview-mobile-highlights">
+    {showStoreHealth && <a href="#store-health" className={currentHealthHighlight?.attention ? "needs-attention" : undefined}>
+      <span>Store Health</span><strong>{currentHealthHighlight?.text ?? "View checks"}</strong>
+    </a>}
+    {canViewLeaderboard && <a href="#overview-leaderboard">
+      <span>Live Leaderboard</span><strong>{currentRankingHighlight?.text ?? "View ranks"}</strong>
+    </a>}
+  </div>;
   const nav = useMemo(() => {
     const allowed = new Set(data?.access?.enabledModules ?? []);
-    const items: (readonly [string, string])[] = PORTAL_MODULES.filter(({ id }) => allowed.has(id)).map(({ id, label }) => [id, id === "packages" ? "Packages & Pricing" : label] as const);
+    const items: (readonly [string, string])[] = PORTAL_MODULES.filter(({ id }) => id !== "health" && allowed.has(id)).map(({ id, label }) => [id, id === "packages" ? "Packages & Pricing" : label] as const);
     if (canWatchCast) items.push(["live_sales_monitor", "Live Sales Monitor"] as const);
     if (data?.access?.role === "superadmin") items.push(["account", "Account"] as const);
     if (data?.access?.canManagePermissions) items.push(["permissions", "Permission Settings"] as const);
@@ -440,7 +446,7 @@ export default function Home() {
     {loadError && <button onClick={()=>load()} disabled={loading}>Try again</button>}
     {(loadError || data) && <a href="/login">Back to sign in</a>}
   </section></main>;
-  return <main className={`app-shell${sidebarCollapsed?" sidebar-collapsed":""}${section==="advertising"&&allStoresSelected?" advertising-all-shell":""}`}>
+  return <main className={`app-shell${sidebarCollapsed?" sidebar-collapsed":""}${section==="overview"?" overview-shell":""}${section==="advertising"&&allStoresSelected?" advertising-all-shell":""}`}>
     <FeatureAnnouncementDialog />
     <aside className="side">
       <div className="logo"><img src="/shopee-hub-logo-transparent.png" alt="ShopeeHub"/><small>STORE COMMAND CENTER</small></div>
@@ -452,31 +458,37 @@ export default function Home() {
 
     <section className="workspace">
       {section!=="permissions"&&<header className="header">
-        <div><p className="kicker">{section==="account"?"SHOPEE HUB":"SHOPEE HUB PERFORMANCE"}{isStaging&&<span data-environment="staging"> · STAGING</span>}</p><h1>{section==="account"?"Account":section==="packages"&&!storeSelectionMade?"No Store Selected":allStoresSelected ? "All Stores" : (store?.name ?? (isStaging?"Selected Store":"J Packaging"))}</h1></div>
+        <div>{section==="overview" ? <><h1>Overview</h1><p className="overview-context">{allStoresSelected ? "All Stores" : store?.name ?? "Selected Store"}{isStaging && <span data-environment="staging"> · STAGING</span>}</p></> : <><p className="kicker">{section==="account"?"SHOPEE HUB":"SHOPEE HUB PERFORMANCE"}{isStaging&&<span data-environment="staging"> · STAGING</span>}</p><h1>{section==="account"?"Account":section==="packages"&&!storeSelectionMade?"No Store Selected":allStoresSelected ? "All Stores" : (store?.name ?? (isStaging?"Selected Store":"J Packaging"))}</h1></>}</div>
         {section!=="account"&&<div className="toolbar">
           <StoreProjectSelector stores={data?.stores??[]} storeId={storeId} onSelect={selectStore} revision={dataRevision} projectEndpoint="/api/store-projects" placeholder={section==="packages"&&!storeSelectionMade}/>
           <button onClick={()=>load(storeId,true)} disabled={loading}>{loading?"Updating…":"Update data"}</button>
+          {salesOverview && canTrackPackageUpdates && allowedSections.includes("packages") &&
+            <PackageUpdates key={data.user.email} refreshKey={dataRevision} onOpen={openPackageUpdate}/>}
         </div>}
       </header>}
 
       <DashboardModuleBoundary key={section}><Suspense fallback={<ModuleLoading/>}>
       {needsModuleData&&!storeId?<div className="card" role="status">No stores are available. Select or add a store to view this module.</div>:!moduleReady?(currentModule?.error?<div className="card" role="alert"><p>{currentModule.error}</p><button type="button" onClick={()=>setModuleRetry(value=>value+1)}>Retry module</button></div>:<ModuleLoading/>):stagingSnapshotUnavailable?<div className="card" role="status"><h2>No data</h2><p>No Staging snapshot is available for this store.</p></div>:<>
-      {salesOverview && canTrackPackageUpdates && allowedSections.includes("packages") && <PackageUpdates refreshKey={dataRevision} onOpen={openPackageUpdate} />}
-      {salesOverview && (allStoresSelected ? <OverviewSales refreshKey={dataRevision} canView={shellData?.access?.role==="superadmin"||shellData?.access?.enabledModules.includes("overview_store_sales")} canViewLeaderboard={shellData?.access?.role==="superadmin"||shellData?.access?.enabledModules.includes("overview_leaderboard")}/> : <OverviewStoreSales key={storeId} storeId={storeId} refreshKey={dataRevision} canView={shellData?.access?.role==="superadmin"||shellData?.access?.enabledModules.includes("overview_store_sales")}/>)}
-      {salesOverview && allowedSections.includes("overview_payment_gateway") &&
-        <PaymentGateway key={`payment-gateway:${storeId}`} storeId={storeId} storePlatform={store?.platform} refreshKey={dataRevision}/>}
-      {section==="overview" && !salesOverview && <div className="page">
-        <div className="page-title"><div><p className="kicker">OVERVIEW</p><h2>Business Pulse</h2></div><div className="warning-pill">{importantWarningCount} important warnings</div></div>
-        <section className="owner-brief"><div><span>今日重点</span><strong>{adFunds.needsTopUp ? `Ad Balance ${formatRinggit(adFunds.balance)} · Top-up ${formatRinggit(adFunds.recommendedTopUp)}` : `${warningOrders.length} orders need attention`}</strong><small>{adFunds.syncStatus === "delayed" ? "Advertising data delayed" : (adFunds.needsTopUp ? (adFunds.topUpOwner === "shopee_hub" ? "Managed by Shopee Hub" : "Action required") : "Ads healthy")}</small></div><button onClick={()=>setSection(adFunds.needsTopUp?"advertising":"orders")}>View →</button></section>
-        <section className="metric-grid">{overview.map((m:any)=><article className="metric" key={m[0]}><span>{m[0]}</span><strong>{m[1]}</strong><em>{m[2]}</em></article>)}</section>
-        <section className="overview-grid">
-          <article className="card target"><div className="card-head"><div><p className="kicker">MONTHLY TARGET</p><h3>{target?.goal ?? (noSample?"暂无数据":"RM 120,000")}</h3></div><strong>{target?.rate == null && noSample ? "暂无数据" : `${target?.rate ?? 68.4}%`}</strong></div><div className="progress"><i style={{width:`${target?.rate ?? (noSample ? 0 : 68.4)}%`}}/></div><div className="split"><span>Achieved <b>{target?.achieved ?? (noSample ? "暂无数据" : "RM 82,080")}</b></span><span>Projected month end <b>{target?.projected ?? (noSample ? "暂无数据" : "RM 126,430")}</b></span></div></article>
-          <article className="card losses"><p className="kicker">ORDER LOSSES</p><div><span>Cancelled orders<b>{losses?.cancelledOrders ?? (noSample ? "暂无数据" : 28)}</b><small>{losses?.cancelledAmount ?? (noSample ? "暂无数据" : "RM 1,486.20")}</small></span><span>Refund orders<b>{losses?.refundOrders ?? (noSample ? "暂无数据" : 9)}</b><small>{losses?.refundAmount ?? (noSample ? "暂无数据" : "RM 422.60")}</small></span></div></article>
-          <article className="card alerts detailed-alerts"><div className="card-head"><div><p className="kicker">IMPORTANT WARNINGS</p><h3>Requires immediate attention</h3></div><b>{warningOrders.length}</b></div><div className="warning-metrics"><span><b>{orders.filter((o:any)=>o.status==="Expired").length}</b> Expired orders</span><span><b>{orders.filter((o:any)=>o.status==="Urgent").length}</b> Urgent orders</span><span><b>{isStaging?"暂无数据":0}</b> Penalty points</span></div><div className="warning-orders">{warningOrders.map((o:any)=><div className="warning-order" key={o.id}><span className={`badge ${o.status.toLowerCase()}`}>{o.status}</span><div><b>{o.id}</b><small>{o.buyer} · {o.product}</small></div><div><b>{o.value}</b><small>Order {o.time}</small></div><div><b>{o.expire}</b><small>{o.status==="Expired"?"Expired":"Time left: "+o.left}</small></div></div>)}</div></article>
-          <article className="card action-summary"><div className="card-head"><div><p className="kicker">CLIENT ACTION CENTER</p><h3>Waiting on client</h3></div><b>{visibleClientActions.length}</b></div><div className="chips"><span>{generatedTopUpAction ? `Top-up ${formatRinggit(adFunds.recommendedTopUp)}` : "Ads healthy"}</span><span>{adFunds.topUpOwner === "shopee_hub" ? "Managed by Shopee Hub" : "Client action"}</span></div><button onClick={()=>setSection("actions")}>Open action center →</button></article>
-        </section>
+      {section === "overview" && <div className="overview-flow">
+        <div className={`overview-performance${canViewSales && (showStoreHealth || canViewLeaderboard) ? " has-rail" : ""}`}>
+          {canViewSales && <div id="overview-sales" tabIndex={-1}>
+            {allStoresSelected
+              ? <OverviewSales refreshKey={dataRevision} canView={canViewSales} highlights={overviewHighlights}/>
+              : <OverviewStoreSales key={storeId} storeId={storeId} refreshKey={dataRevision} canView={canViewSales} highlights={overviewHighlights}/>}
+          </div>}
+          <div className="overview-performance-rail">
+            {showStoreHealth && <OverviewStoreHealth key={storeId} storeId={storeId} refreshKey={dataRevision} onHighlight={setHealthHighlight}/>}
+            {canViewLeaderboard &&
+              <OverviewLiveLeaderboard canView={canViewLeaderboard} refreshKey={dataRevision} onHighlight={setRankingHighlight}/>}
+          </div>
+        </div>
+        {showPaymentInsights &&
+          <PaymentGateway key={`payment-gateway:${storeId}`} storeId={storeId} storePlatform={store?.platform} refreshKey={dataRevision}/>}
+        {!canViewSales && !canViewLeaderboard && !showStoreHealth && !showPaymentInsights &&
+          <p className="card" role="status">No Overview reports are available for this account.</p>}
+        <OverviewMobileNavigation sales={canViewSales} leaderboard={canViewLeaderboard}
+          health={showStoreHealth} payments={showPaymentInsights}/>
       </div>}
-
       {section==="packages" && <div className="page"><PackageControl canTrackPackageUpdates={canTrackPackageUpdates} key={packageActivityId ?? "packages"} initialHistoryId={packageActivityId} draftOwner={shellData?.user.email} calculatorBatch={calculatorBatch?.owner===shellData?.user.email && calculatorBatch?.storeId===storeId ? calculatorBatch : null} onCalculatorExit={closeCalculatorBatch} highlightedIds={highlightedPackageIds} staging={isStaging} storePlatform={store?.platform} allowSamplePreview={data.access?.role==="superadmin"} storeId={storeSelectionMade?storeId:""} storeName={!storeSelectionMade?"No Store Selected":allStoresSelected?"All Accessible Stores":(store?.name ?? "Selected Store")} prefills={packagePrefills} standaloneCreate={standalonePackageCreate} draftStorageKey={packageDraftKey ? `package-draft:${packageDraftKey}` : undefined} onPrefillsAccepted={()=>setPackagePrefills([])} /></div>}
       {section==="calculator" && <div className="page" aria-label="Price Calculator"><CalculatorCountryAvailability platform={allStoresSelected?undefined:store?.platform} onOpenPackages={allowedSections.includes("packages")?()=>setSection("packages"):undefined}><PriceCalculator onPricesUpdated={finishPriceUpdate} staging={isStaging} storeId={allStoresSelected?"":store?.id??""} storeName={allStoresSelected?"":(store?.name??"")} productProfile={allStoresSelected?null:data?.productProfile} platformVoucher={allStoresSelected?null:data?.platformVoucher??null} coFundVouchers={allStoresSelected?[]:data?.coFundVouchers} onCreatePackages={openPackageDraft} /></CalculatorCountryAvailability></div>}
       {section==="design" && <div className="page"><DesignChecker key={storeId} storeId={storeId}/></div>}
@@ -574,7 +586,6 @@ export default function Home() {
 
       {section==="orders" && <LateShipmentOrders key={`${storeId}:${dataRevision}`} storeId={storeId}/>}
 
-      {section==="health" && <StoreHealth key={storeId} storeId={storeId} refreshKey={dataRevision} canView={shellData?.access?.enabledModules.includes("health") === true}/>}
 
       {section==="actions" && <div className="page"><div className="page-title"><div><p className="kicker">CLIENT ACTION CENTER</p><h2>What we need from the client</h2></div><span className="warning-pill">{visibleClientActions.length} open items</span></div>{adFunds.topUpOwner === "shopee_hub" && adFunds.needsTopUp && <div className="managed-note">Top-up {formatRinggit(adFunds.recommendedTopUp)} · Managed by Shopee Hub</div>}{visibleClientActions.length ? <div className="action-list">{visibleClientActions.map((a:any)=><article className="card action" key={a.title}><div className={`type ${a.type.toLowerCase()}`}>{a.type.slice(0,1)}</div><div><span className="category">{a.type}</span><h3>{a.title}</h3><p>{a.client} · Due {a.due}</p>{a.message&&<p className="action-message">{a.message}</p>}</div>{a.href?<a className="action-link" href={a.href} target="_blank" rel="noopener noreferrer">{a.action}</a>:<button>{a.action}</button>}</article>)}</div> : <article className="card empty-actions"><h3>No client action needed</h3><p>当前没有需要客户处理的事项。</p></article>}</div>}
       </>}

@@ -13,6 +13,9 @@ export const PORTAL_MODULES = [
 
 export type PortalModuleId = (typeof PORTAL_MODULES)[number]["id"] | "overview_leaderboard" | "overview_leaderboard_all_stores" | "overview_store_sales" | "overview_payment_gateway";
 
+export const CLIENT_DEFAULT_MODULES = PORTAL_MODULES.filter(module => module.id !== "health");
+export const CLIENT_DEFAULT_MODULE_IDS: PortalModuleId[] = CLIENT_DEFAULT_MODULES.map(module => module.id);
+
 export const ALL_PORTAL_MODULE_IDS:PortalModuleId[] = PORTAL_MODULES.map((module) => module.id);
 
 export function isPortalModuleId(value: unknown): value is PortalModuleId {
@@ -22,6 +25,12 @@ export function isPortalModuleId(value: unknown): value is PortalModuleId {
 export const OVERVIEW_LEADERBOARD_PERMISSION = {id:"overview_leaderboard",label:"Leaderboard",description:"Overview leaderboard section"} as const;
 export const OVERVIEW_STORE_SALES_PERMISSION = {id:"overview_store_sales",label:"Store Daily Sales",description:"Selected-store daily and monthly sales"} as const;
 export const OVERVIEW_PAYMENT_GATEWAY_PERMISSION = {id:"overview_payment_gateway",label:"Payment Insights",description:"Shopee Malaysia customer payment methods, SPayLater instalments and Excel downloads in Overview"} as const;
+export const OVERVIEW_SECTION_MODULES = [
+  OVERVIEW_STORE_SALES_PERMISSION, OVERVIEW_LEADERBOARD_PERMISSION,
+  OVERVIEW_PAYMENT_GATEWAY_PERMISSION,
+] as const;
+export type OverviewSectionId = (typeof OVERVIEW_SECTION_MODULES)[number]["id"];
+export type OverviewSectionChanges = Partial<Record<OverviewSectionId | "notificationCenter", boolean>>;
 export const ALL_PERMISSION_IDS:PortalModuleId[] = [...ALL_PORTAL_MODULE_IDS,"overview_leaderboard","overview_leaderboard_all_stores","overview_store_sales",OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id];
 // The all-store leaderboard scope is also intentionally never a tenant-wide release.
 export const RELEASABLE_PERMISSION_IDS:PortalModuleId[] = ALL_PERMISSION_IDS.filter(id=>id!=="overview_leaderboard_all_stores"&&id!=="health"&&id!==OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id);
@@ -31,15 +40,16 @@ export function isSelectedPermissionId(value: unknown): value is PortalModuleId 
   return typeof value === "string" && SELECTED_PERMISSION_IDS.includes(value as PortalModuleId);
 }
 export function isClientDefaultEnabled(id: PortalModuleId, tenant: Map<string, boolean>): boolean {
- return id === "health" || id === "live_calendar" ? tenant.get(id) === true : tenant.get(id) !== false;
+ if (id === "health") return false;
+ return id === "live_calendar" ? tenant.get(id) === true : tenant.get(id) !== false;
 }
 
-export function effectiveAccessIds(role:string,mode:string,tenant:Map<string,boolean>,custom:Set<string>,additive:Set<string>=new Set(),excludeInheritedHealth=false):PortalModuleId[]{
+export function effectiveAccessIds(role:string,mode:string,tenant:Map<string,boolean>,custom:Set<string>,additive:Set<string>=new Set()):PortalModuleId[]{
  if(role==="superadmin")return [...ALL_PERMISSION_IDS];
  const granted=(id:string)=>additive.has(id)||(mode==="custom"&&custom.has(id));
- const modules:PortalModuleId[]=ALL_PORTAL_MODULE_IDS.filter(id=>additive.has(id) || (id === "health"
-  ? role === "customer" && mode === "role_default" && !excludeInheritedHealth && isClientDefaultEnabled(id, tenant)
-  : mode === "custom" ? custom.has(id) : isClientDefaultEnabled(id, tenant)));
+ const modules:PortalModuleId[]=CLIENT_DEFAULT_MODULE_IDS.filter(id=>additive.has(id) ||
+  (mode==="custom" ? custom.has(id) : isClientDefaultEnabled(id, tenant)));
+ if(modules.includes("overview")&&additive.has("health"))modules.push("health");
  if(modules.includes("overview")&&granted("overview_leaderboard"))modules.push("overview_leaderboard");
  if(modules.includes("overview_leaderboard")&&mode==="custom"&&custom.has("overview_leaderboard_all_stores"))modules.push("overview_leaderboard_all_stores");
  if(modules.includes("overview")&&granted("overview_store_sales"))modules.push("overview_store_sales");

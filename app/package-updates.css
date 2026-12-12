@@ -1,56 +1,110 @@
-.card.package-updates {
-  margin: 0 0 16px;
+.package-notification { position: relative; align-self: end; }
+.overview-shell .header .toolbar .package-notification-trigger {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 42px;
+  height: 42px;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--navy) 16%, var(--card));
+  border-radius: 50%;
   background: var(--card);
-  box-shadow: 0 4px 18px rgb(8 78 112 / 5%);
+  color: var(--navy);
+  cursor: pointer;
 }
-.package-updates h2 {
+.package-notification-dot {
+  position: absolute;
+  top: -4px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  padding-inline: 3px;
+  border: 1px solid var(--card);
+  border-radius: 999px;
+  background: var(--red);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 750;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.package-notification-dialog {
+  position: fixed;
+  inset: 68px clamp(14px, 2.5vw, 46px) auto auto;
+  width: min(410px, calc(100vw - 28px));
+  max-width: none;
+  max-height: min(540px, calc(100dvh - 90px));
   margin: 0;
-  padding: 14px 16px 10px;
+  padding: 0 0 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
   color: var(--ink);
-  font-size: 1.05rem;
+  box-shadow: 0 18px 60px rgb(14 44 63 / 18%);
 }
+.package-notification-dialog::backdrop { background: rgb(17 40 55 / 10%); }
+.package-notification-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 16px;
+  background: color-mix(in srgb, var(--navy) 5%, var(--card));
+}
+.package-notification-heading h2 { margin: 0; color: var(--ink); font-size: 17px; }
+.package-notification-heading p { margin: 2px 0 0; color: #526574; font-size: 12px; }
+.package-updates button {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font: inherit;
+  color: var(--navy);
+  cursor: pointer;
+}
+.package-updates .package-notification-close { min-width: 38px; min-height: 38px; font-size: 22px; border-radius: 50%; }
 .package-updates-list { list-style: none; margin: 0; padding: 0; }
 .package-updates-list li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  padding-inline-end: 16px;
+  padding-inline-end: 15px;
   border-top: 1px solid var(--line);
 }
-.card.package-updates button {
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  font: inherit;
-  color: var(--navy);
-}
-.card.package-updates .package-updates-entry {
-  display: block;
-  width: 100%;
-  min-height: 50px;
-  padding: 7px 16px;
-  color: var(--ink);
-  text-align: start;
-  border-radius: 0;
-}
-.card.package-updates .package-updates-entry:hover { background: #f2f7fa; }
+.package-updates .package-updates-entry { width: 100%; min-height: 52px; padding: 7px 12px 7px 16px; text-align: start; color: var(--ink); }
+.package-updates-entry:hover, .package-notification-close:hover { background: color-mix(in srgb, var(--navy) 7%, var(--card)); }
 .package-updates-main { min-width: 0; overflow-wrap: anywhere; }
-.package-updates-main strong { display: block; font-size: .87rem; }
-.package-updates-entry:hover strong { text-decoration: underline; }
-.package-updates-main small { color: #526574; font-size: .76rem; }
+.package-updates-main strong { display: block; font-size: 14px; }
+.package-updates-main small { color: #526574; font-size: 12px; }
 .package-updates-main time { white-space: nowrap; }
-.card.package-updates button:focus-visible { outline: 2px solid var(--navy); outline-offset: -2px; }
-.card.package-updates .package-updates-more,
-.card.package-updates .package-updates-state button { font-weight: 650; }
-.card.package-updates .package-updates-more { min-height: 36px; padding: 6px 16px; text-align: left; }
-.package-updates-state { margin: 0; padding: 5px 16px 13px; color: #526574; font-size: .85rem; }
-@media (max-width: 600px) {
-  .package-updates-list li { padding-inline-end: 12px; }
-  .package-updates h2,
-  .card.package-updates .package-updates-entry,
-  .package-updates-state { padding-inline: 12px; }
+.package-notification :is(button, a):focus-visible { outline: 2px solid var(--navy); outline-offset: -2px; }
+.package-updates .package-updates-more, .package-updates .package-updates-state button { min-height: 38px; font-weight: 650; }
+.package-updates .package-updates-more { padding: 6px 16px; }
+.package-updates-state { margin: 0; padding: 12px 16px; color: #526574; font-size: 13px; }
+
+@media (max-width: 680px) {
+  .overview-shell .header .toolbar:has(.package-notification) { grid-template-columns: minmax(0,1fr) auto auto; }
+  .package-notification-dialog {
+    inset: auto 10px max(10px, env(safe-area-inset-bottom, 0px));
+    width: auto;
+    max-height: min(70dvh, 520px);
+  }
 }
+
+.package-notification-actions {
+  display: flex;
+  justify-content: end;
+  padding-inline: 12px;
+}
+.package-notification-actions button {
+  min-height: 40px;
+  padding-inline: 4px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.package-notification-actions button:disabled { opacity: .65; cursor: default; }
+.package-updates-list li[data-unread="true"] .package-updates-main strong { color: var(--navy); font-weight: 760; }

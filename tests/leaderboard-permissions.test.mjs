@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 async function load(path){const b=await build({entryPoints:[path],bundle:true,write:false,platform:'node',format:'esm'});return import(`data:text/javascript;base64,${Buffer.from(b.outputFiles[0].text).toString('base64')}`);}
-const {effectiveAccessIds,PORTAL_MODULES,RELEASABLE_PERMISSION_IDS}=await load('app/module-permissions.ts');
+const {effectiveAccessIds,PORTAL_MODULES,CLIENT_DEFAULT_MODULE_IDS,RELEASABLE_PERMISSION_IDS}=await load('app/module-permissions.ts');
 const {scopeLeaderboard}=await load('app/leaderboard-access-model.ts');
 const basic='overview_leaderboard',all='overview_leaderboard_all_stores',storeSales='overview_store_sales';
 const ids=(mode,custom,tenant=[],additive=[])=>effectiveAccessIds('customer',mode,new Map(tenant),new Set(custom),new Set(additive));
@@ -55,15 +55,12 @@ test('unmapped rows never appear in assigned scope and pending stays unknown',()
  const scoped=scopeLeaderboard(board,false,new Set(['m']));assert.equal(scoped.shops.length,1);assert.equal(scoped.totalCents,null);assert.equal(scoped.shops[0].rank,0);
 });
 
-test('Store Health defaults are opt-in and scoped to Customers using role defaults', () => {
- const off = new Map();
- const on = new Map([['health',true]]);
- const custom = new Set(['health']);
- const grant = new Set(['health']);
- assert.equal(effectiveAccessIds('customer','role_default',off,custom).includes('health'),false);
- assert.equal(effectiveAccessIds('customer','role_default',on,custom).includes('health'),true);
- assert.equal(effectiveAccessIds('customer','role_default',on,custom,new Set(),true).includes('health'),false);
- assert.equal(effectiveAccessIds('customer','custom',on,custom).includes('health'),false);
- assert.equal(effectiveAccessIds('manager','role_default',on,custom).includes('health'),false);
- assert.equal(effectiveAccessIds('manager','role_default',off,custom,grant).includes('health'),true);
+test('Store Health needs both effective Overview access and an explicit grant', () => {
+ assert(!CLIENT_DEFAULT_MODULE_IDS.includes('health'));
+ assert(!ids('role_default',[],[['health',true]]).includes('health'));
+ assert(!ids('role_default',[],[['overview',false],['health',true]],['health']).includes('health'));
+ assert(!ids('custom',[],[],['health']).includes('health'));
+ assert(!ids('custom',['overview','health']).includes('health'));
+ assert(ids('custom',['overview'],[['overview',false]],['health']).includes('health'));
+ assert(ids('role_default',[],[['overview',false]],['overview','health']).includes('health'));
 });

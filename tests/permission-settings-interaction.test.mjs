@@ -101,7 +101,7 @@ for (const mode of ['role_default', 'custom']) {
  });
 }
 
-test('Store Health in Client module defaults is off until explicitly selected and saved', async () => {
+test('Client defaults show Store Health as individually managed and cannot save it as a default', async () => {
  const response=data(true);
  const writes=[];
  await withApp(async (url, init={}) => {
@@ -117,14 +117,12 @@ test('Store Health in Client module defaults is off until explicitly selected an
   const button=label=>[...document.querySelectorAll('button')].find(node=>node.textContent.trim()===label);
   await click(button('Client module defaults'));
   const health=document.querySelector('[role="switch"][aria-label="Store Health"]');
-  assert.ok(health);
-  assert.equal(health.getAttribute('aria-checked'),'false');
-  assert.equal(button('Save defaults').disabled,true);
-  await click(health);
-  assert.equal(health.getAttribute('aria-checked'),'true');
-  assert.equal(writes.length,0);
+  assert.equal(health,null);
+  assert.match(document.querySelector('.permission-list').textContent,/Managed separately.*Store Health/s);
+  await click(button('Enable all'));
   await click(button('Save defaults'));
-  assert.deepEqual(writes,[['health']]);
+  assert.equal(writes[0].length,9);
+  assert(!writes[0].includes('health'));
  });
 });
 
@@ -249,7 +247,8 @@ test('access filters find deviations and standard preset saves the four modules 
 });
 
 
-test('Payment Insights bulk grant uses each selected user’s Overview access when the default is off', async () => {
+for (const feature of ['health', 'overview_payment_gateway', 'overview_leaderboard', 'overview_store_sales']) {
+test(`Bulk grant for ${feature} checks selected users’ Overview access when the default is off`, async () => {
   const response = data(true);
   response.users = [user(), user({id: 3, enabledModules: ['packages']})];
   const writes = [];
@@ -262,7 +261,7 @@ test('Payment Insights bulk grant uses each selected user’s Overview access wh
     const button = text => [...document.querySelectorAll('button')].find(node => node.textContent.trim() === text);
     const boxes = [...document.querySelectorAll('.user-access-row input[type="checkbox"]')];
     await click(boxes[1]);
-    await change(document.querySelector('[aria-label="Feature to update"]'), 'overview_payment_gateway');
+    await change(document.querySelector('[aria-label="Feature to update"]'), feature);
     assert.equal(button('Grant access').disabled, true);
     await click(boxes[0]);
     assert.equal(button('Grant access').disabled, false);
@@ -271,9 +270,34 @@ test('Payment Insights bulk grant uses each selected user’s Overview access wh
     const confirm = [...document.querySelectorAll('[role="dialog"] button')].find(node => node.textContent.trim() === 'Confirm');
     await click(confirm);
     assert.equal(writes.length, 1);
-    assert.equal(writes[0].moduleId, 'overview_payment_gateway');
+    assert.equal(writes[0].moduleId, feature);
     assert.equal(writes[0].action, 'grant');
     assert.deepEqual(writes[0].users.map(({id}) => id).sort(), [2, 3]);
     assert.match(document.body.textContent, /1 updated · 0 already set · 1 ineligible/);
   });
+});
+}
+
+test('Overview sections are selectable for a Manager without changing role defaults', async () => {
+ const member=user({role:'manager',moduleAccessMode:'role_default',enabledModules:['overview','packages'],canViewNotificationCenter:true});
+ const response={...data(true),users:[member],clientDefaults:['overview','packages']};
+ const writes=[];
+ await withApp(async (url,init={}) => {
+  assert.equal(url,'/api/admin/users');
+  if(init.method==='PATCH') writes.push(JSON.parse(init.body));
+  return Response.json(response);
+ },async ({click}) => {
+  await click(document.querySelector('.user-access-row .edit-access'));
+  const section=document.querySelector('.overview-access-sections');
+  const check=label=>[...section.querySelectorAll('label')].find(node=>node.textContent.trim()===label)?.querySelector('input');
+  for(const label of ['Store Daily Sales','Leaderboard','Payment Insights','Store Health','Notification Center']) assert.ok(check(label),label);
+  await click(check('Leaderboard'));
+  await click(check('Notification Center'));
+  await click([...document.querySelectorAll('.access-modal button')].find(button=>button.textContent.trim()==='Save user access'));
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].moduleAccessMode,'role_default');
+  assert.deepEqual(writes[0].overviewSections,{overview_leaderboard:true,notificationCenter:false});
+  assert.deepEqual(writes[0].enabledModules,['overview','packages']);
+  assert.deepEqual(response.clientDefaults,['overview','packages']);
+ });
 });
