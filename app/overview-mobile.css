@@ -1,6 +1,7 @@
 /* Overview uses a single brand masthead and paper-like reporting surfaces. */
 .overview-shell {
   --overview-blue: var(--navy);
+  --overview-heading: #102e40;
   --overview-wash: #eaf2f5;
   --overview-edge: #dce5e8;
   --overview-muted: #506470;
@@ -245,6 +246,7 @@
 #overview-sales .overview-analysis > .card,
 .overview-flow .weekly-live,
 .overview-flow .overview-health,
+.overview-flow .region-sales-card,
 .overview-flow .pg-page {
   width: 100%;
   min-width: 0;
@@ -257,8 +259,9 @@
 }
 
 #overview-sales .overview-analysis > :not(.pg-page) :is(h3,h4),
-.overview-flow .weekly-live h3, .overview-flow .overview-health h3, .overview-flow .pg-page h2 {
-  color: #102e40;
+.overview-flow :is(.weekly-live, .overview-health, .region-sales-card) h3,
+.overview-flow .pg-page h2 {
+  color: var(--overview-heading);
   font-size: 18px;
   line-height: 1.24;
   font-weight: 680;
@@ -597,7 +600,7 @@
 @media (max-width: 360px) {
   .overview-shell > .workspace { padding-inline: 9px; }
   #overview-sales .overview-analysis > .card,
-  .overview-flow .weekly-live, .overview-flow .overview-health, .overview-flow .pg-page { padding: 13px; }
+  .overview-flow :is(.weekly-live, .overview-health, .region-sales-card, .pg-page) { padding: 13px; }
   #overview-sales .sales-trend label { align-items: start; flex-direction: column; }
   #overview-sales .sales-target-card .sales-target-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -621,12 +624,6 @@
   }
 }
 
-.overview-flow .region-sales-card {
-  min-width: 0;
-  background: var(--overview-surface);
-  border-color: var(--overview-edge);
-  padding: 18px;
-}
 .region-sales-header {
   display: flex;
   align-items: flex-start;
@@ -636,8 +633,6 @@
 }
 .region-sales-header h3 {
   margin: 0;
-  color: var(--overview-blue);
-  font-size: 17px;
 }
 .region-sales-header p {
   margin: 4px 0 0;
@@ -645,15 +640,17 @@
   font-size: 12px;
 }
 .region-sales-header button {
-  min-height: 36px;
-  padding: 4px 8px;
+  min-height: 39px;
+  padding: 5px 12px;
   border: 1px solid var(--overview-edge);
-  border-radius: 7px;
-  background: transparent;
+  border-radius: 10px;
+  background: var(--overview-surface);
   color: var(--overview-blue);
+  font-family: inherit;
   font-size: 12px;
   font-weight: 650;
 }
+.region-sales-header button:hover { background: var(--overview-wash); }
 .region-sales-list {
   display: grid;
   gap: 14px;
@@ -709,7 +706,7 @@
 .region-sales-share {
   flex: 0 0 48px;
   text-align: end;
-  color: var(--overview-blue);
+  color: var(--overview-heading);
   font-size: 16px;
   font-variant-numeric: tabular-nums;
 }
