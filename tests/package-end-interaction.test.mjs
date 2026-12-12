@@ -33,6 +33,11 @@ test('only Active cards show End Package; cancelling does nothing and confirming
   try{
     await act(async()=>root.render(React.createElement(PackageControl,{storeId:'store',storeName:'Store'})));
     const buttons=()=>[...dom.window.document.querySelectorAll('button')];
+    for(const name of ['Expired Package','Scheduled Package','Draft Package']){
+      await act(async()=>dom.window.document.querySelector(`[aria-label="View details for ${name}"]`).click());
+      assert.equal(buttons().filter(b=>b.textContent==='End Package').length,0);
+    }
+    await act(async()=>dom.window.document.querySelector('[aria-label="View details for Active Package"]').click());
     assert.equal(buttons().filter(b=>b.textContent==='End Package').length,1);
     await act(async()=>buttons().find(b=>b.textContent==='End Package').click());
     assert.equal(requests.length,0);

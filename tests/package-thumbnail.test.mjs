@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import vm from "node:vm";
+import {createRequire} from "node:module";
+import {build} from "esbuild";
+
+const mocks = {
+  "server-only": "",
+  "../../../../db": "export const getDb=()=>globalThis.fixture.db;",
+  "../../../module-access": "export const canAccessModule=()=>globalThis.fixture.module;export const canAccessStore=()=>globalThis.fixture.store;",
+  "../image-drive": "export const packageDriveUploadsEnabled=()=>true;export const packageDriveTenant='tenant';export const packageImageDriveToken=()=>{globalThis.fixture.tokens++;return 'mock';};",
+  "../../../package-image-destination": "export const packageImageDestination=(name, market, project)=>project==='Other' ? null : 'allowed-folder';",
+};
+const bundled=await build({
+  entryPoints:["app/api/packages/images/package-thumbnail.ts"], bundle:true, write:false, format:"cjs", platform:"node", packages:"external",
+  plugins:[{name:"db-boundaries",setup(loader){
+    loader.onResolve({filter:/.*/},args=>Object.hasOwn(mocks,args.path)?{path:args.path,namespace:"mock"}:undefined);
+    loader.onLoad({filter:/.*/,namespace:"mock"},args=>({contents:mocks[args.path],loader:"js"}));
+  }}],
+});
+const receipt={folder_id:"allowed-folder",project_name:"",drive_file_id:"file-1",mime_type:"image/png",byte_size:68};
+const pixel=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
+
+function fixture(options={}){
+  const f={module:true,store:true,tokens:0,assets:0,reads:0,...options};
+  const results=[
+    [{active:true,tenantId:"tenant"}],
+    [{storeId:"store",name:"Store",status:"active"}],
+    [{id:"published",version:2,sync:"synced",settings:{}}],
+  ];
+  f.db={
+    select:()=>({from:()=>{const chain={innerJoin:()=>chain,where:()=>chain,orderBy:()=>chain,limit:async()=>results[f.reads++]};return chain;}}),
+    selectDistinct:()=>({from:()=>({where:async()=>f.prices??[{market:"MY",currency:"MYR"}]})}),
+    execute:async()=>f.receipts??[receipt],
+  };
+  const context={fixture:f,module:{exports:{}},exports:{},require:createRequire(import.meta.url),
+    Blob,Headers,Request,Response,URLSearchParams,AbortSignal,
+    fetch:async()=>{f.assets++;return new Response(f.bytes??pixel,{headers:{"Content-Type":"image/png"}});},
+  };
+  vm.runInNewContext(bundled.outputFiles[0].text,context);
+  return {f,load:(version="2",market="MY",email="user@example.test")=>context.module.exports.packageThumbnail(
+    new Request("https://stage.example.test"),email,"package-id",new URLSearchParams({version,market}),
+  )};
+}
+
+test("only current, authorized, single-destination package images get a Drive read",async()=>{
+  for(const [options,version,market] of [
+    [{module:false},"2","MY"],[{store:false},"2","MY"],[{},"1","MY"],[{},"2","SG"],
+    [{receipts:[receipt,{...receipt,project_name:"Other"}]},"2","MY"],
+    [{receipts:[{...receipt,folder_id:"unrelated"}]},"2","MY"],
+  ]){
+    const {f,load}=fixture(options);
+    assert.equal((await load(version,market)).status,404);
+    assert.equal(f.tokens,0);
+  }
+  const {f,load}=fixture();
+  const result=await load();
+  assert.equal(result.status,200);
+  assert.equal(result.headers.get("cache-control"),"private, no-store");
+  assert.equal(result.headers.get("x-content-type-options"),"nosniff");
+  assert.deepEqual(Buffer.from(await result.arrayBuffer()),pixel);
+  assert.equal(f.tokens,1);
+  assert.equal(f.assets,1);
+});
+
+test("proxy rejects incorrect image bytes and streamed downloads at the size limit",async()=>{
+  for(const bytes of [Buffer.from("<html>"),Buffer.alloc(2_000_000)]){
+    const {load}=fixture({bytes});
+    assert.equal((await load()).status,404);
+  }
+});

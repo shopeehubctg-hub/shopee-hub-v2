@@ -78,6 +78,7 @@ test('Save Changes refreshes and auto-opens metadata-only history without crashi
       assert.ok(button, `Missing button: ${label}`);
       button.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
     };
+    await act(async()=>dom.window.document.querySelector('[aria-label="View details for Kata Combo C PWP"]').click());
     await act(async () => click('Edit / Modify'));
     assert.ok(dom.window.document.querySelector('.package-modal'));
     const pricingMode = [...dom.window.document.querySelectorAll('[aria-label="Package Pricing Mode"] button')]
@@ -150,6 +151,7 @@ test('View History opens a legacy metadata-only package without editing it', asy
   try {
     await act(async () => root.render(React.createElement(PackageControl, { storeId: 'kata-store', storeName: 'Kata Skincare Malaysia' })));
     assert.equal(dom.window.document.querySelector('.version-history'), null);
+    await act(async()=>dom.window.document.querySelector('[aria-label="View details for Kata Combo C PWP"]').click());
     const button = dom.window.document.querySelector('button[aria-label="View history for Kata Combo C PWP"]');
     assert.ok(button, 'existing package should offer View History');
     await act(async () => button.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
@@ -209,6 +211,7 @@ test('adding a Campaign month preserves existing per-market prices', async t => 
       assert.ok(button, `Missing button: ${label}`);
       button.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
     };
+    await act(async()=>dom.window.document.querySelector('[aria-label="View details for Mixed Campaign Prices"]').click());
     await act(async () => click('Edit / Modify'));
     assert.ok(dom.window.document.querySelector('.scenario-editor.campaign'), 'different prices show Campaign editing');
     const uniformMode = [...dom.window.document.querySelectorAll('[aria-label="Package Pricing Mode"] button')]

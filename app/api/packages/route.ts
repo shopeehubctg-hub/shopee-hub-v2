@@ -17,6 +17,7 @@ import {
   packagePrices,
   packages,
   packageVersions,
+  storeProjects,
   stores,
 } from "../../../db/schema";
 import { getChatGPTUser } from "../../chatgpt-auth";
@@ -205,7 +206,11 @@ export async function GET(request: Request) {
   if (!storeId) {
     return Response.json({ packages:[], source:"store-selection-required", canCreate:false, canDelete:false }, { headers:{ "Cache-Control":"private, no-store" } });
   }
-  const tenantStores = await db.select({ id:stores.id, name:stores.name, displayName:stores.displayName,platform:stores.platform }).from(stores)
+  const tenantStores = await db.select({
+    id:stores.id, name:stores.name, displayName:stores.displayName, platform:stores.platform,
+    projectId:storeProjects.id, projectName:storeProjects.name,
+  }).from(stores)
+    .leftJoin(storeProjects,and(eq(storeProjects.id,stores.projectId),eq(storeProjects.tenantId,stores.tenantId)))
     .where(eq(stores.tenantId, membership.tenantId));
   const allowedStoreIds=await dbStoreAccessIds(db,membership);
   const accessibleStores = tenantStores.filter(store=>allowedStoreIds.has(store.id));
@@ -224,7 +229,8 @@ export async function GET(request: Request) {
     }))
     : [];
   const scopedStoreIds = scopedStores.map(store => store.id);
-  const storeNames = new Map(scopedStores.map(store => [store.id, store.displayName ?? store.name]));
+  const storesById = new Map(scopedStores.map(store => [store.id, store]));
+  const storeDisplayName=(id:string)=>storesById.get(id)?.displayName ?? storesById.get(id)?.name ?? "Accessible Store";
   const storeMarkets=new Map(scopedStores.map(store=>[store.id,marketFromPlatform(store.platform)]));
   const packageScope=and(eq(packages.tenantId,membership.tenantId),inArray(packages.storeId,scopedStoreIds));
   const allRows = await db.select().from(packages)
@@ -239,7 +245,7 @@ export async function GET(request: Request) {
     if(allRows.length)return Response.json({packages:[],source:"database",uploadFolderShortcuts,canCreate:storeId!=="all",canDelete:membership.role==="superadmin",canExportKits:membership.role!=="customer"&&storeId!=="all"},{headers:{"Cache-Control":"private, no-store"}});
     const sample = seedPackages
       .filter(item => scopedStoreIds.includes(item.storeId))
-      .map(item => ({ ...item, storeName:storeNames.get(item.storeId) ?? "Accessible Store" }));
+      .map(item => ({ ...item, storeName:storeDisplayName(item.storeId) }));
     return Response.json({ packages:sample, source:"sheet-migration-preview", uploadFolderShortcuts, canCreate:storeId !== "all", canDelete:false }, { headers:{ "Cache-Control":"private, no-store" } });
   }
   const ids = rows.map(row => row.id);
@@ -293,8 +299,10 @@ export async function GET(request: Request) {
           ? packageLifecycleStatus(versionPrices,version?.calculatorSettings,today)
           : row.status,
         ...(calculatorReprice&&endedVersion ? {ended:true} : {}),
-        storeName:storeNames.get(row.storeId) ?? "Accessible Store",
-        storePlatform:scopedStores.find(store=>store.id===row.storeId)?.platform,
+        storeName:storeDisplayName(row.storeId),
+        storePlatform:storesById.get(row.storeId)?.platform,
+        storeProjectId:storesById.get(row.storeId)?.projectId ?? null,
+        storeProjectName:storesById.get(row.storeId)?.projectName ?? null,
         packageSku:currentPlatforms[0]?.packageSku ?? row.packageSku,
         platforms:currentPlatforms,
         version:version?.version ?? 1,

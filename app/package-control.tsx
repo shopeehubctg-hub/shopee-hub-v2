@@ -1,5 +1,7 @@
 "use client";
 
+import { catalogFeaturedPrice, catalogPrices, catalogPriceText, packagePriceColumns } from "./package-catalog-pricing";
+import { PackageCatalogThumb } from "./package-catalog-thumb";
 import { ActiveListingsExport } from "./package-active-listings-export";
 import { PackageImageFields, type PackageImageSelection, type PackageImageValidation } from "./package-image-fields";
 import { packageImageDestination } from "./package-image-destination";
@@ -22,9 +24,9 @@ import {checkPackageImageFolders} from "./package-image-readiness";
 import type {DashboardUploadShortcut} from "./package-folder-shortcut";
 
 import { MARKET_CODES, MARKET_CONFIG, isMarket, marketMoney, marketFromPlatform, marketDate, type MarketCode } from "./markets";
-import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import "./package-list-view.css";
-import { hasPendingPackageChange, PackageChangeBadge, usePackageChangeBadges } from "./package-update-badge";
+import { PackageChangeBadge, usePackageChangeBadges } from "./package-update-badge";
 import { packageSamples } from "./package-samples";
 import type { CalculatorSnapshot, PackagePrefill } from "./calculator-types";
 import { calculatorSnapshots, packageHistoryChanges, packageHistoryTime, type PackageHistorySnapshot } from "./package-history";
@@ -60,7 +62,7 @@ type HistoryLine = PackageHistorySnapshot & {
   calculatorSettings?:CalculatorHistorySettings|null;
 };
 export type PackageItem = {
-  id:string; storeId:string; storeName?:string; storePlatform?:string; packageSku:string; name:string; market:string; status:string; version:number;
+  id:string; storeId:string; storeName?:string; storePlatform?:string; storeProjectId?:string|null; storeProjectName?:string|null; packageSku:string; name:string; market:string; status:string; version:number;
   pendingVersion?:number|null; durationType?:"long_term"|"monthly";
   promotionType:"monthly"|"custom"; originalPrice:number; sellingPrice:number; effectiveFrom:string; effectiveTo?:string|null;
   components:ComponentLine[]; savedComponents?:ComponentLine[]; platforms:PlatformLine[]; sheetSyncStatus?:"not_sent"|"pending"|"synced"|"failed"; history?:HistoryLine[]; historyLoaded?:boolean; samePricing?:boolean;
@@ -242,6 +244,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   const [countryFilter,setCountryFilter] = useState<"all"|MarketCode>("all");
   const [view,setView] = useState<"grid"|"list">("grid");
   const [openDetails,setOpenDetails] = useState<string|null>(null);
+  const [closedStoreGroups,setClosedStoreGroups] = useState<Set<string>>(()=>new Set());
   const [displayCount,setDisplayCount] = useState(30);
   const [showCreate,setShowCreate] = useState(false);
   const [saving,setSaving] = useState(false);
@@ -363,7 +366,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   }
 
   function resetListScope() {
-    setDisplayCount(30);setSelectedKitIds([]);setKitPreview(null);setKitError("");setHistoryOpen(null);setOpenDetails(null);
+    setDisplayCount(30);setSelectedKitIds([]);setKitPreview(null);setKitError("");setHistoryOpen(null);setOpenDetails(null);setClosedStoreGroups(new Set());
   }
 
   async function load(afterSave=false,historyId?:string) {
@@ -556,7 +559,13 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     : visible.slice(0, displayCount);
   const badgeStore = canTrackPackageUpdates && hasSelectedStore && !sampleMode && listReady && loadedStoreId === storeId && source === "database" ? storeId : "";
   const packageUpdates = usePackageChangeBadges(badgeStore, displayed);
-  const listMarkets=MARKET_CODES.filter(market=>(countryFilter==="all"||countryFilter===market)&&visible.some(item=>sellingMarkets(item).includes(market)));
+  const displayedStoreGroups = new Map<string, PackageItem[]>();
+  for (const item of displayed) {
+    const groupKey = allStoresSelected ? item.storeProjectId ?? item.storeId : storeId;
+    const group = displayedStoreGroups.get(groupKey);
+    if (group) group.push(item);
+    else displayedStoreGroups.set(groupKey,[item]);
+  }
   const active = scopedItems.filter(item=>item.status==="active").length;
   const scheduled = scopedItems.filter(item=>item.status==="scheduled").length;
   const drafts = scopedItems.filter(item=>item.status==="draft"||item.status==="review").length;
@@ -1189,7 +1198,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     setShowCreate(true);
   }
 
-  function renderSelection(item:PackageItem) { if(sampleMode)return null; return <>{canExportKits&&hasSelectedStore&&source==="database"&&<label className="kit-package-selector"><input type="checkbox" checked={selectedKitIds.includes(item.id)} disabled={kitBusy||item.sheetSyncStatus!=="synced"||Boolean(item.pendingVersion)||["draft","review"].includes(item.status)} onChange={event=>{setKitError("");setKitPreview(null);setSelectedKitIds(current=>event.target.checked?[...current,item.id]:current.filter(id=>id!==item.id));}} aria-label={`Select ${item.name} for fulfillment sheet`}/><span>Select for Fulfillment Sheet</span></label>}</>; }
+  function renderSelection(item:PackageItem) { if(sampleMode)return null; return <>{canExportKits&&hasSelectedStore&&source==="database"&&<label className="kit-package-selector"><input type="checkbox" checked={selectedKitIds.includes(item.id)} disabled={kitBusy||item.sheetSyncStatus!=="synced"||Boolean(item.pendingVersion)||["draft","review"].includes(item.status)} onChange={event=>{setKitError("");setKitPreview(null);setSelectedKitIds(current=>event.target.checked?[...current,item.id]:current.filter(id=>id!==item.id));}} aria-label={`Select ${item.name} for fulfillment sheet`}/><span className="package-selection-label">Select for Fulfillment Sheet</span></label>}</>; }
   function renderHistory(item:PackageItem) {
     if(openHistory!==item.id)return null;
     const result=historyResults[historyKey(item)];
@@ -1221,6 +1230,83 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   }
 
 
+  function selectedMarket(item:PackageItem){
+    const markets=sellingMarkets(item);
+    return countryFilter==="all"?markets[0]:countryFilter;
+  }
+
+  function renderFeaturedPrice(item:PackageItem){
+    const price=catalogFeaturedPrice(item,selectedMarket(item));
+    return price?<div className="package-catalog-price">
+      <strong>{marketMoney(price.value,price.market)}</strong><small>{price.market} · {price.label}</small>
+    </div>:<span className="package-catalog-secondary">Price unavailable</span>;
+  }
+
+  function renderStatus(item:PackageItem){
+    return <div className="package-catalog-status">
+      <span className={`package-status ${item.status}`}>{item.status}</span>
+      {(item.pendingVersion||item.sheetSyncStatus==="failed")&&<span className="package-catalog-sync">Needs sync</span>}
+    </div>;
+  }
+
+  function toggleDetails(item:PackageItem){
+    if(openDetails===item.id||openHistory===item.id){
+      setOpenDetails(null);
+      if(openHistory===item.id)setHistoryOpen(null);
+    }else setOpenDetails(item.id);
+  }
+
+  function renderDetails(item:PackageItem){
+    const markets=sellingMarkets(item).filter(market=>countryFilter==="all"||countryFilter===market);
+    const lines=item.platforms?.length?item.platforms:[{platform:"Shopee",packageSku:item.packageSku}];
+    return <div className="package-catalog-detail">
+      <div className="package-catalog-detail-meta">
+        <span>{durationLabel(item)} · Version {item.version}</span>
+        <span>{lines.map(line=>`${line.platform} · ${line.packageSku}`).join("  /  ")}</span>
+      </div>
+      <div className="package-catalog-market-detail">
+        {markets.map(market=><section key={market}><h4>{MARKET_CONFIG[market].name}</h4>{renderListPrices(item,market)}</section>)}
+      </div>
+      <div className="package-sheet-dates">{renderListDates(item)}</div>
+      <div className="component-list">
+        {item.components.map((line,index)=><div key={`${line.inventorySku}-${index}`}>
+          <span className={`component-kind ${line.kind}`}>{line.kind}</span><b>{line.inventorySku}</b>
+          <span>{line.name}</span><strong>× {line.quantity}</strong>
+        </div>)}
+      </div>
+      {renderActions(item)}
+      {renderHistory(item)}
+    </div>;
+  }
+
+  function renderListRow(item:PackageItem){
+    const opened=openDetails===item.id||openHistory===item.id;
+    const cells=countryFilter==="all"?null:catalogPrices(item,countryFilter);
+    const markets=sellingMarkets(item).join(" / ");
+    return <Fragment key={item.id}>
+      <tr data-package-id={item.id} className={highlightedIds.includes(item.id)?"package-reprice-highlight":""}>
+        <th scope="row" className="package-sheet-name">
+          <div className="package-catalog-identity">
+            {renderSelection(item)}
+            <div className="package-catalog-title">
+              <div className="package-change-name">
+                <button type="button" onClick={()=>toggleDetails(item)} aria-expanded={opened} aria-label={`View details for ${item.name}`}>{item.name}</button>
+                <PackageChangeBadge update={packageUpdates.entries.get(item.id)}/>
+              </div>
+              <span className="package-catalog-secondary">{[item.packageSku,markets,durationLabel(item),allStoresSelected&&item.storeProjectId&&item.storeName].filter(Boolean).join(" · ")}</span>
+            </div>
+          </div>
+        </th>
+        {cells&&packagePriceColumns.map(({key})=><td key={key} className="package-catalog-price-column">
+          {catalogPriceText(cells[key],countryFilter as MarketCode)}
+        </td>)}
+        <td className={cells?"package-catalog-mobile-price":"package-catalog-list-price"}>{renderFeaturedPrice(item)}</td>
+        <td className="package-catalog-state-column">{renderStatus(item)}</td>
+      </tr>
+      {opened&&<tr className="package-sheet-detail"><td colSpan={cells?7:3}>{renderDetails(item)}</td></tr>}
+    </Fragment>;
+  }
+
   const canBulkUpload = imageUploadsEnabled && !sampleMode && canCreate && hasSelectedStore
     && loadedStoreId === storeId && source === "database" && bulkImageTargets.length > 0;
   const canGenerateFulfillment = !sampleMode && canExportKits && hasSelectedStore
@@ -1235,6 +1321,12 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     event.preventDefault();
     event.currentTarget.open = false;
     event.currentTarget.querySelector("summary")?.focus();
+  }
+
+  function closeCatalogFilter(event: MouseEvent<HTMLDivElement>){
+    if(!(event.target instanceof HTMLElement)||!event.target.closest("button"))return;
+    const menu=event.currentTarget.closest("details");
+    if(menu){menu.open=false;menu.querySelector("summary")?.focus();}
   }
 
   if(canCreate&&hasSelectedStore&&!sampleMode&&(batchStore===storeId||activeCalculator?.storeId===storeId||selectedDraft))return <PackageBatchPreview calculatorBatch={activeCalculator??undefined} draftOwner={draftOwner} initialDraft={selectedDraft??undefined} staging={staging} key={JSON.stringify([draftOwner,storeId,activeCalculator?.id,selectedDraft?.revision])} storeId={storeId} storeName={storeName} defaultMarket={marketFromPlatform(storePlatform)} onExit={(notice)=>{if(calculatorBatch)onCalculatorExit?.();setBatchStore(null);setResumeDraft(null);if(notice){setBatchListView(true);setShowCreate(false);setMessage(notice);setMessageType("success");setFilter("all");setSearch("");}void load();}}/>;
@@ -1291,14 +1383,41 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     </section>
 
     <div className="package-controls">
-      <div className="package-filter-row">
-        <div role="group" aria-label="Package status">{["All","Active","Scheduled","Draft","Review","Expired"].map(label=>{const value=label.toLowerCase();return <button type="button" key={value} className={filter===value?"active":""} aria-pressed={filter===value} onClick={()=>{resetListScope();setFilter(value);}}>{label}</button>})}</div>
-        <span className="package-filter-divider" aria-hidden="true"/>
-        <div role="group" aria-label="Package duration">{[["all","All types"],["long-term","Long Term"],["monthly","Monthly"]].map(([value,label])=><button type="button" key={value} className={durationFilter===value?"active":""} aria-pressed={durationFilter===value} onClick={()=>{resetListScope();setDurationFilter(value);}}>{label}</button>)}</div>
-        <span className="package-filter-divider" aria-hidden="true"/>
-        <div className="package-country-filter" role="group" aria-label="Package country"><button type="button" className={countryFilter==="all"?"active":""} aria-pressed={countryFilter==="all"} onClick={()=>{resetListScope();setCountryFilter("all");}}>All Countries</button>{MARKET_CODES.map(market=><button type="button" key={market} className={countryFilter===market?"active":""} aria-pressed={countryFilter===market} onClick={()=>{resetListScope();setCountryFilter(market);}}>{MARKET_CONFIG[market].name}</button>)}</div>
+      <input className="package-catalog-search" aria-label="Search package or platform SKU" value={search}
+        onChange={event=>{resetListScope();setSearch(event.target.value);}} placeholder="Search package or platform SKU"/>
+      <div className="package-filter-row package-catalog-filters">
+        <details className="package-catalog-filter" name="package-catalog-filter" onKeyDown={dismissWorkspaceDisclosure}>
+          <summary>{filter==="all"?"All statuses":filter[0].toUpperCase()+filter.slice(1)}</summary>
+          <div role="group" aria-label="Package status" onClick={closeCatalogFilter}>
+            {["All","Active","Scheduled","Draft","Review","Expired"].map(label=>{
+              const value=label.toLowerCase();
+              return <button type="button" key={value} className={filter===value?"active":""} aria-pressed={filter===value}
+                onClick={()=>{resetListScope();setFilter(value);}}>{label}</button>;
+            })}
+          </div>
+        </details>
+        <details className="package-catalog-filter" name="package-catalog-filter" onKeyDown={dismissWorkspaceDisclosure}>
+          <summary>{durationFilter==="all"?"All types":durationFilter==="long-term"?"Long Term":"Monthly"}</summary>
+          <div role="group" aria-label="Package duration" onClick={closeCatalogFilter}>
+            {[["all","All types"],["long-term","Long Term"],["monthly","Monthly"]].map(([value,label])=>
+              <button type="button" key={value} className={durationFilter===value?"active":""} aria-pressed={durationFilter===value}
+                onClick={()=>{resetListScope();setDurationFilter(value);}}>{label}</button>)}
+          </div>
+        </details>
+        <details className="package-catalog-filter" name="package-catalog-filter" onKeyDown={dismissWorkspaceDisclosure}>
+          <summary>{countryFilter==="all"?"All Countries":MARKET_CONFIG[countryFilter].name}</summary>
+          <div className="package-country-filter" role="group" aria-label="Package country" onClick={closeCatalogFilter}>
+            <button type="button" className={countryFilter==="all"?"active":""} aria-pressed={countryFilter==="all"}
+              onClick={()=>{resetListScope();setCountryFilter("all");}}>All Countries</button>
+            {MARKET_CODES.map(country=><button type="button" key={country} className={countryFilter===country?"active":""}
+              aria-pressed={countryFilter===country} onClick={()=>{resetListScope();setCountryFilter(country);}}>{MARKET_CONFIG[country].name}</button>)}
+          </div>
+        </details>
       </div>
-      <div className="package-view-controls"><div role="group" aria-label="Package view">{(["grid","list"] as const).map(value=><button type="button" key={value} aria-pressed={view===value} className={view===value?"active":""} onClick={()=>setView(value)}>{value==="grid"?"Grid View":"List View"}</button>)}</div><input aria-label="Search package or platform SKU" value={search} onChange={event=>{resetListScope();setSearch(event.target.value);}} placeholder="Search package or platform SKU" /></div>
+      <div className="package-view-controls"><div role="group" aria-label="Package view">
+        {(["list","grid"] as const).map(value=><button type="button" key={value} aria-pressed={view===value}
+          className={view===value?"active":""} onClick={()=>setView(value)}>{value==="grid"?"Grid View":"List View"}</button>)}
+      </div></div>
     </div>
 
     {draftAvailable&&draftReadIssue&&<p role="status">Drafts saved on this device could not be loaded.</p>}
@@ -1317,38 +1436,70 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     {listReady && (filter !== "all" || durationFilter !== "all" || countryFilter !== "all" || search.trim() || selectedKitIds.length > 0) &&
     <div className="package-workspace-list-state">
       <p className="package-result-count" role="status">{visible.length} matching package{visible.length===1?"":"s"} · {countryFilter==="all"?"All countries":MARKET_CONFIG[countryFilter].name}{countryFilter!=="all"?" · Package actions apply to all selling markets":""}</p>
-      {canGenerateFulfillment && selectedKitIds.length > 0 &&
-        <div className="package-workspace-fulfillment">
-          <span role="status">{selectedKitIds.length} selected</span>
-          <button type="button" onClick={previewKitExport} disabled={kitBusy}>Generate Fulfillment Sheet</button>
-        </div>}
+
     </div>}
     {!sampleMode&&message&&<div className={`package-message ${messageType}`} role={messageType==="error"?"alert":"status"} aria-live={messageType==="error"?"assertive":"polite"}>{message}{messageType==="warning"&&!staging&&<a href={HISTORY_SHEET_URL} target="_blank" rel="noopener noreferrer">Open History Sheet</a>}</div>}
     {kitError&&!kitPreview&&<div className="package-message error" role="alert">{kitError}</div>}
 
     {listLoading&&<div className="package-empty" role="status" aria-live="polite" aria-busy="true"><strong>Loading packages…</strong></div>}
     {listFailed&&<div className="package-message error" role="alert">{listState.error} <button type="button" onClick={()=>void load()}>Retry</button></div>}
-    {listReady&&(view==="grid"?<div className="package-list">{displayed.map(item=><article className={`package-card${highlightedIds.includes(item.id)?" package-reprice-highlight":""}`} data-package-id={item.id} key={item.id}>
-      <div className={`package-card-head${hasPendingPackageChange(packageUpdates.entries.get(item.id)) ? " package-card-head-with-update" : ""}`}>
-        <div>{renderSelection(item)}<span className={`package-status ${item.status}`}>{item.status}</span><span className={`sync-status ${item.pendingVersion?"pending":item.sheetSyncStatus ?? "pending"}`}>Sheet {item.pendingVersion?`v${item.pendingVersion} needs sync`:item.sheetSyncStatus==="not_sent"?"not sent":item.sheetSyncStatus ?? "preview"}</span><h3>{item.name}</h3></div>
-        {(hasPendingPackageChange(packageUpdates.entries.get(item.id)) || (!item.priceSchedules?.length && !item.recurringCampaign && isMarket(item.market))) && <div className="package-card-side">
-          <PackageChangeBadge update={packageUpdates.entries.get(item.id)} />
-          {!item.priceSchedules?.length&&!item.recurringCampaign&&isMarket(item.market)&&<div className="package-price"><small>{item.market}{item.currentPriceLabel?` · ${item.currentPriceLabel}`:""}</small><del>{money(item.originalPrice,item.market,source==="database")}</del><strong>{money(item.sellingPrice,item.market,source==="database")}</strong></div>}
-        </div>}
+    {listReady&&visible.length>0&&(view==="grid"?
+      <div className="package-list package-catalog-grid">
+        {displayed.map(item=>{
+          const opened=openDetails===item.id||openHistory===item.id;
+          return <article key={item.id} className={`package-card package-catalog-card${highlightedIds.includes(item.id)?" package-reprice-highlight":""}`} data-package-id={item.id}>
+            <div className="package-catalog-card-top">
+              <PackageCatalogThumb packageId={!sampleMode&&source==="database"&&imageUploadsEnabled?item.id:undefined} version={item.version} market={selectedMarket(item)}/>
+              <div className="package-catalog-card-labels">
+                {renderStatus(item)}
+                <PackageChangeBadge update={packageUpdates.entries.get(item.id)}/>
+              </div>
+              {renderSelection(item)}
+            </div>
+            <div className="package-catalog-card-identification">
+              <h3><button type="button" aria-expanded={opened} aria-label={`View details for ${item.name}`} onClick={()=>toggleDetails(item)}>{item.name}</button></h3>
+              <span className="package-catalog-secondary">{item.packageSku}</span>
+              <span className="package-catalog-secondary">{[allStoresSelected&&(item.storeName??item.storeId),sellingMarkets(item).join(" / ")].filter(Boolean).join(" · ")}</span>
+            </div>
+            <div className="package-catalog-card-price">{renderFeaturedPrice(item)}</div>
+            {opened&&renderDetails(item)}
+          </article>;
+        })}
       </div>
-      {!item.priceSchedules?.length&&!item.recurringCampaign&&!isMarket(item.market)&&<p className="package-result-count">{countryFilter==="all"?(sellingMarkets(item).join(", ")||"Country not recorded"):countryFilter} · Price details unavailable</p>}
-      {packageDuration(item)==="long-term"&&<span className="package-long-term-badge">Long-term Package</span>}
-      {(item.priceSchedules?.length||item.recurringCampaign)?<PackagePriceSummary item={item} country={countryFilter}/>:null}
-      <div className="platform-skus">{(item.platforms?.length?item.platforms:[{platform:"Shopee" as const,packageSku:item.packageSku}]).map(platform=><div key={platform.platform+":"+platform.packageSku}><span>{platform.platform}</span><b>{platform.packageSku}</b></div>)}</div>
-      <div className="package-meta">{allStoresSelected&&<span>Store <b>{item.storeName??item.storeId}</b></span>}<span>Version <b>v{item.version}</b></span></div>
-      <div className="component-list">{item.components.map((line,index)=><div key={`${line.inventorySku}-${index}`}><span className={`component-kind ${line.kind}`}>{line.kind}</span><b>{line.inventorySku}</b><span>{line.name}</span><strong>× {line.quantity}</strong></div>)}</div>
-      {renderHistory(item)}
-      {renderActions(item)}
-    </article>)}</div>:<div className="package-sheet-scroll" tabIndex={0} role="region" aria-label="Package list spreadsheet"><table className="package-sheet"><caption>Packages & Pricing · {visible.length} package{visible.length===1?"":"s"} · Showing {displayed.length}</caption><thead><tr><th scope="col" className="package-sheet-name">Package</th>{allStoresSelected&&<th scope="col">Store</th>}<th scope="col">Type</th><th scope="col">Status / Sheet</th>{listMarkets.map(market=><th scope="col" key={market}>{market} · {MARKET_CONFIG[market].symbol} prices</th>)}<th scope="col">Effective dates</th><th scope="col">Platform SKU</th><th scope="col">Inventory SKU / Quantity</th><th scope="col">Version</th><th scope="col">Actions</th></tr></thead><tbody>{displayed.map(item=><Fragment key={item.id}><tr className={highlightedIds.includes(item.id)?"package-reprice-highlight":""} data-package-id={item.id}><th scope="row" className="package-sheet-name"><span className="package-change-name"><strong>{item.name}</strong><PackageChangeBadge update={packageUpdates.entries.get(item.id)} /></span>{renderSelection(item)}<button type="button" aria-expanded={openDetails===item.id} onClick={()=>setOpenDetails(openDetails===item.id?null:item.id)} aria-label={`View details for ${item.name}`}>{openDetails===item.id?"Hide details":"View details"}</button></th>{allStoresSelected&&<td>{item.storeName??item.storeId}</td>}<td>{durationLabel(item)}</td><td><span className={`package-status ${item.status}`}>{item.status}</span><span className={`sync-status ${item.pendingVersion?"pending":item.sheetSyncStatus??"pending"}`}>Sheet {item.pendingVersion?`v${item.pendingVersion} needs sync`:item.sheetSyncStatus==="not_sent"?"not sent":item.sheetSyncStatus??"preview"}</span></td>{listMarkets.map(market=><td key={market}>{renderListPrices(item,market)}</td>)}<td className="package-sheet-dates">{renderListDates(item)}</td><td>{(item.platforms?.length?item.platforms:[{platform:"Shopee",packageSku:item.packageSku}]).map(line=><div key={line.platform}><small>{line.platform}</small><div>{line.packageSku}</div></div>)}</td><td>{item.components.map((line,index)=><div key={index} title={`${line.kind} · ${line.name}`}>{line.inventorySku} × {line.quantity}</div>)}</td><td>v{item.version}</td><td>{renderActions(item)}</td></tr>{(openDetails===item.id||openHistory===item.id)&&<tr className="package-sheet-detail"><td colSpan={8+listMarkets.length+(allStoresSelected?1:0)}>{openDetails===item.id&&<div><h3>{item.name}</h3>{(item.priceSchedules?.length||item.recurringCampaign)?<PackagePriceSummary item={item} country={countryFilter}/>:null}<div className="component-list">{item.components.map((line,index)=><div key={index}><span className={`component-kind ${line.kind}`}>{line.kind}</span><b>{line.inventorySku}</b><span>{line.name}</span><strong>× {line.quantity}</strong></div>)}</div></div>}{renderHistory(item)}</td></tr>}</Fragment>)}</tbody></table></div>)}
+      :<div className="package-catalog-table-frame">
+        <table className="package-sheet package-catalog-table">
+          <caption>Packages & Pricing · {visible.length} package{visible.length===1?"":"s"} · Showing {displayed.length}</caption>
+          <thead><tr>
+            <th scope="col" className="package-sheet-name">Package</th>
+            {countryFilter!=="all"&&packagePriceColumns.map(({key,label})=><th scope="col" className="package-catalog-price-column" key={key}>{label}</th>)}
+            <th scope="col" className={countryFilter==="all"?"package-catalog-list-price":"package-catalog-mobile-price"}>Price</th>
+            <th scope="col" className="package-catalog-state-column">Status</th>
+          </tr></thead>
+          {[...displayedStoreGroups].map(([groupKey,group])=>{
+            const expanded=!closedStoreGroups.has(groupKey);
+            return <tbody key={groupKey}>
+              {allStoresSelected&&<tr className="package-catalog-group"><td colSpan={countryFilter==="all"?3:7}>
+                <button type="button" aria-expanded={expanded} onClick={()=>setClosedStoreGroups(previous=>{
+                  const next=new Set(previous);
+                  if(next.has(groupKey))next.delete(groupKey);else next.add(groupKey);
+                  return next;
+                })}><strong>{group[0].storeProjectName??group[0].storeName??groupKey}</strong><span>{group.length} {group.length===1?"package":"packages"}</span></button>
+              </td></tr>}
+              {expanded&&group.map(renderListRow)}
+            </tbody>;
+          })}
+        </table>
+      </div>
+    )}
 
     {listReady&&visible.length>displayCount&&<button type="button" className="package-load-more" onClick={()=>setDisplayCount(count=>count+30)}>Show more packages ({visible.length-displayCount} remaining)</button>}
     {listReady&&!visible.length&&<div className="package-empty"><strong>{!hasPackageScope?"Select a Store":allStoresSelected?"No Packages In Accessible Stores":"No Packages In This View"}</strong><span>{!hasPackageScope?"Package information will appear after you choose a store.":allStoresSelected?"Only packages from stores you have permission to access appear here.":"Choose another filter or create the first package."}</span></div>}
 
+      {canGenerateFulfillment && selectedKitIds.length > 0 &&
+        <div className="package-workspace-fulfillment package-catalog-fulfillment">
+          <span role="status">{selectedKitIds.length} selected</span>
+          <button type="button" onClick={previewKitExport} disabled={kitBusy}>Generate Fulfillment Sheet</button>
+        </div>}
     {kitPreview&&<div className="package-modal" role="dialog" aria-modal="true" aria-labelledby="kit-export-title"><div className="package-form kit-export-dialog"><div className="package-form-head"><div><p className="kicker">ANCHANTO KIT PRODUCTS</p><h3 id="kit-export-title">Generate Fulfillment Sheet</h3><span>{storeName}</span></div><button type="button" onClick={()=>{setKitPreview(null);setKitError("");}} aria-label="Close" disabled={kitBusy}>×</button></div><p>{kitPreview.packageCount} selected package{kitPreview.packageCount===1?"":"s"} will generate <strong>{kitPreview.rowCount} {kitPreview.rowCount === 1 ? "row" : "rows"}</strong> in the Kit Products sheet. Price is 1 for every row.</p><p>Downloading marks the selected package versions as processed. The file is ready for you to upload to Anchanto.</p>{kitError&&<div className="package-message error" role="alert">{kitError}</div>}<div className="form-actions"><button type="button" className="secondary" onClick={()=>{setKitPreview(null);setKitError("");}} disabled={kitBusy}>Cancel</button><button type="button" onClick={downloadKitExport} disabled={kitBusy}>{kitBusy?"Generating…":"Download .xls"}</button></div></div></div>}
 
     {showCreate&&<div className={`package-modal${standaloneCreate?" standalone":""}`} role={standaloneCreate?undefined:"dialog"} aria-modal={standaloneCreate?undefined:"true"} aria-labelledby={standaloneCreate?undefined:"package-form-title"}><div className={`package-form${editingPackageId&&!editingDraft?" package-form-with-sticky-footer":""}`}>

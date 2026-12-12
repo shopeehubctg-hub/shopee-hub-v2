@@ -32,24 +32,29 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  await click('List View');
  assert.equal(doc.querySelectorAll('.package-sheet tbody>tr').length,30);
  assert.equal(named('Select Long for fulfillment sheet').checked,true);
- assert.match(doc.querySelector('.package-sheet').textContent,/RM 90.00/);assert.match(doc.querySelector('.package-sheet').textContent,/S\$ 30.00/);
- assert.ok(!doc.querySelector('.package-sheet th').textContent.includes('Store'));
+ assert.match(doc.querySelector('.package-sheet').textContent,/RM 90.00/);
+ assert.deepEqual([...doc.querySelectorAll('.package-sheet thead th')].map(n=>n.textContent),['Package','Price','Status']);
  // Database insertion order must not decide the Normal/Campaign display order.
- const monthlyRow=[...doc.querySelectorAll('.package-sheet tbody>tr')].find(row=>row.querySelector('strong')?.textContent==='Monthly');
- for(const cell of monthlyRow.querySelectorAll('td')){
-  const labels=[...cell.querySelectorAll('.package-sheet-price>span')].map(n=>n.textContent);
-  if(labels.length)assert.deepEqual(labels,['Normal','Campaign']);
+ await act(async()=>named('View details for Monthly').click());
+ const monthlyDetails=doc.querySelector('.package-sheet-detail');
+ assert.match(monthlyDetails.textContent,/S\$ 30.00/);
+ for(const cell of monthlyDetails.querySelectorAll('.package-catalog-market-detail section')){
+  assert.deepEqual([...cell.querySelectorAll('.package-sheet-price>span')].map(n=>n.textContent),['Normal','Campaign']);
  }
- assert.deepEqual([...monthlyRow.querySelectorAll('.package-sheet-dates b')].map(n=>n.textContent),['MY Normal','MY Campaign','SG Normal','SG Campaign','TH Normal','TH Campaign','PH Normal','PH Campaign']);
+ assert.deepEqual([...monthlyDetails.querySelectorAll('.package-sheet-dates b')].map(n=>n.textContent),['MY Normal','MY Campaign','SG Normal','SG Campaign','TH Normal','TH Campaign','PH Normal','PH Campaign']);
  assert.equal(packages[1].priceSchedules[0].market,'SG');
  assert.equal(packages[1].priceSchedules[0].priceType,'campaign','rendering must not mutate saved schedules');
 
+ await act(async()=>named('View details for Long').click());
+ assert.match(doc.querySelector('.package-sheet-detail').textContent,/Product/);
  await act(async()=>named('View history for Long').click());assert.ok(doc.querySelector('.version-history'));
- await act(async()=>named('View details for Long').click());assert.match(doc.querySelector('.package-sheet-detail').textContent,/Product/);
- assert.equal(named('End package Pending').disabled,true);assert.equal(named('Select Pending for fulfillment sheet').disabled,true);assert.equal(named('Edit package Pending'),null);assert.ok(named('Retry Google Sheet sync for Pending version 2'));assert.ok(named('Create package Draft'));
+ await act(async()=>named('View details for Long').click());
+ await act(async()=>named('View details for Pending').click());
+ assert.equal(named('End package Pending').disabled,true);assert.equal(named('Select Pending for fulfillment sheet').disabled,true);assert.equal(named('Edit package Pending'),null);assert.ok(named('Retry Google Sheet sync for Pending version 2'));
+ await act(async()=>named('View details for Draft').click());assert.ok(named('Create package Draft'));
  await click('Active');await click('Long Term');
  assert.equal(doc.querySelectorAll('.package-sheet tbody>tr').length,2);assert.equal(named('Select Long for fulfillment sheet').checked,false);
- assert.deepEqual([...doc.querySelectorAll('.package-sheet-name .package-change-name strong')].map(n=>n.textContent),['Long','Legacy']);
+ assert.deepEqual([...doc.querySelectorAll('.package-sheet-name .package-change-name button')].map(n=>n.textContent),['Long','Legacy']);
  await click('Monthly');assert.ok(!doc.querySelector('.package-sheet').textContent.includes('Not recorded'));assert.ok(doc.querySelector('.package-sheet').textContent.includes('Monthly'));
  await click('All types');await click('All');await click('Grid View');
  assert.equal(doc.querySelectorAll('.package-card').length,30);await click('Show more packages (8 remaining)');assert.equal(doc.querySelectorAll('.package-card').length,38);
@@ -59,7 +64,7 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  assert.equal(doc.querySelectorAll('.package-card').length,1);assert.ok(card('Long'));
  await act(async()=>named('Select Long for fulfillment sheet').click());await click('List View');assert.equal(named('Select Long for fulfillment sheet').checked,true);
  await act(async()=>root.render(React.createElement(PackageControl,{storeId:'all',storeName:'All Stores'})));
- assert.equal(doc.querySelector('button.kit-export-button'),null);assert.ok([...doc.querySelectorAll('.package-sheet thead th')].some(n=>n.textContent==='Store'));
+ assert.equal(doc.querySelector('button.kit-export-button'),null);const storeGroup=doc.querySelector('.package-catalog-group button');assert.ok(storeGroup);await act(async()=>storeGroup.click());assert.equal(storeGroup.getAttribute('aria-expanded'),'false');assert.equal(doc.querySelector('.package-catalog-table tr[data-package-id]'),null);
  assert.equal(writes.length,0);
  } finally {await act(async()=>root.unmount());dom.window.close();for(const [key,desc] of Object.entries(prior)){if(desc)Object.defineProperty(globalThis,key,desc);else delete globalThis[key];}}
 });
@@ -78,7 +83,9 @@ test('Staging samples stay separate from real packages and expose no mutation or
   assert.equal(doc.querySelectorAll('.package-card').length,10);assert.match(doc.body.textContent,/Sample data · Read only/);assert.doesNotMatch(doc.body.textContent,/Real saved package/);
   for(const label of ['+ New Package','Create Package','Edit Draft','Edit / Modify','Migrate & Edit','End Package','Remove Package','Retry Sheet Sync'])assert.equal([...doc.querySelectorAll('button')].find(b=>b.textContent===label),undefined,label);
   assert.equal(doc.querySelector('.kit-export-button'),null);assert.equal(doc.querySelector('.kit-package-selector'),null);
-  await click('List View');assert.match(doc.querySelector('.package-sheet').textContent,/S\$ 49.90/);assert.match(doc.querySelector('.package-sheet').textContent,/DEMO-GIFT/);
+  await click('List View');await act(async()=>doc.querySelector('[aria-label="View details for October Beauty Bundle"]').click());assert.match(doc.querySelector('.package-sheet-detail').textContent,/S\$ 49.90/);
+  await act(async()=>doc.querySelector('[aria-label="View details for Daily Wellness · 日常保健套装"]').click());assert.match(doc.querySelector('.package-sheet-detail').textContent,/DEMO-GIFT/);
+  assert.equal(doc.querySelector('.package-sheet-detail .package-delete'),null);
   await click('Long Term');assert.equal(doc.querySelectorAll('.package-sheet tbody>tr').length,3);
   await click('All types');await click('Draft');assert.equal(doc.querySelectorAll('.package-sheet tbody>tr').length,1);
   await click('Back to real data');assert.match(doc.body.textContent,/Real saved package/);assert.doesNotMatch(doc.body.textContent,/Daily Wellness/);
@@ -109,11 +116,11 @@ test('compact packages load real history only on demand, retry errors locally an
  const named=label=>doc.querySelector(`[aria-label="${label}"]`);const clickText=async text=>act(async()=>[...doc.querySelectorAll('button')].find(b=>b.textContent===text).click());
  try{
   await act(async()=>root.render(React.createElement(PackageControl,{storeId:'a',storeName:'A'})));assert.equal(calls.length,1);assert.match(calls[0].url,/compact=1/);assert.equal(doc.querySelector('.version-history'),null);
-  await act(async()=>named('View history for Package a').click());assert.match(doc.body.textContent,/History could not be loaded/);assert.match(doc.body.textContent,/Package a/);assert.equal(calls.length,2);
+  await act(async()=>named('View details for Package a').click());await act(async()=>named('View history for Package a').click());assert.match(doc.body.textContent,/History could not be loaded/);assert.match(doc.body.textContent,/Package a/);assert.equal(calls.length,2);
   await clickText('Retry history');assert.match(doc.body.textContent,/Loading history/);
   await act(async()=>root.render(React.createElement(PackageControl,{storeId:'b',storeName:'B'})));assert.equal(lateSignal.aborted,true);assert.match(doc.body.textContent,/Package b/);
   await act(async()=>lateResolve(Response.json({environment:'local',storeId:'a',packageId:'package-a',history:[{version:9,changeNote:'STALE A HISTORY',components:[]}]})));assert.doesNotMatch(doc.body.textContent,/STALE A HISTORY/);
-  await act(async()=>named('View history for Package b').click());assert.match(doc.body.textContent,/Real B history/);assert.doesNotMatch(doc.body.textContent,/STALE A HISTORY/);
+  await act(async()=>named('View details for Package b').click());await act(async()=>named('View history for Package b').click());assert.match(doc.body.textContent,/Real B history/);assert.doesNotMatch(doc.body.textContent,/STALE A HISTORY/);
  }finally{await act(async()=>root.unmount());dom.window.close();for(const [key,desc] of Object.entries(prior)){if(desc)Object.defineProperty(globalThis,key,desc);else delete globalThis[key];}}
 });
 

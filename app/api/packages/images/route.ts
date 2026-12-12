@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { packageThumbnail } from "./package-thumbnail";
 import { packageDriveFolderStatus, packageDriveOrigin, packageDriveOwner, packageDriveTenant, packageDriveUploadsEnabled, packageImageDriveToken, uploadPackageImage } from "../image-drive";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "../../../../db";
@@ -64,6 +65,8 @@ export async function GET(request: Request) {
   if (new URL(request.url).origin !== packageDriveOrigin()) return new Response(null, { status: 404 });
   const user = await getChatGPTUser();
   const query = new URL(request.url).searchParams;
+  const thumbnail = query.get("thumbnail");
+  if (thumbnail!==null) return packageThumbnail(request,user?.email,thumbnail,query);
   const selectedStore = query.get("openFolder");
   if (selectedStore !== null) {
     const headers = {"Cache-Control":"private, no-store", "Referrer-Policy":"no-referrer"};
