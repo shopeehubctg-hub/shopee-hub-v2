@@ -23,34 +23,3 @@
 .uniform-price-source{display:flex;flex-direction:column;gap:8px;max-width:420px;margin:0 0 20px;font-weight:600}
 .uniform-price-source select{padding:12px;border:1px solid #cedbe3;border-radius:10px;font:inherit;background:white}
 @media(max-width:700px){.pricing-mode-options{grid-template-columns:1fr}.price-calculator .voucher-hero-inputs label>span{min-height:0}}
-
-.package-uniform-pricing .package-uniform-mode {font-weight:600;color:var(--teal,#0b5268)}
-.package-uniform-pricing .scenario-editor {padding:0;border:0;background:transparent}
-.package-uniform-pricing .scenario-body {grid-template-columns:minmax(0,1fr);padding:0}
-.package-uniform-pricing .market-price-grid {grid-template-columns:minmax(0,1fr)!important}
-.package-uniform-pricing .market-price-card {
- display:grid;grid-template-columns:minmax(72px,.45fr) repeat(2,minmax(0,1fr))!important;align-items:end;gap:12px;
-}
-.package-uniform-pricing .market-price-card>strong {grid-column:auto!important;align-self:center}
-.package-uniform-pricing .same-price-alert {grid-column:1/-1}
-.package-uniform-pricing .market-price-card input {width:100%;min-width:0}
-.package-price-locked {color:#526578;font-weight:500}
-.package-uniform-dates {margin-top:10px;border-top:1px solid #dbe4ea}
-.package-uniform-dates summary {
- cursor:pointer;padding:11px 3px;color:var(--teal,#0b5268);font-weight:650;
-}
-.package-uniform-dates summary:focus-visible {outline:2px solid #3192b4;outline-offset:2px}
-.package-uniform-date-content {display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;padding:4px 0 8px}
-.package-uniform-date-content>div {min-width:0}
-.package-uniform-date-content h5 {font-size:inherit;margin:0 0 7px}
-.package-uniform-date-content p {margin:0 0 8px}
-.package-uniform-date-content ul {padding-inline-start:1.2em;margin:0}
-.package-uniform-date-content li+li {margin-top:4px}
-.package-uniform-date-content .promotion-toggle {margin-bottom:8px}
-.package-uniform-date-content .date-fields {display:flex;flex-wrap:wrap}
-.package-uniform-date-content .date-fields>label {min-width:0;flex:1 1 130px}
-@media(max-width:620px) {
- .package-uniform-pricing .market-price-card {grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px}
- .package-uniform-pricing .market-price-card>strong {grid-column:1/-1!important}
- .package-uniform-date-content {grid-template-columns:minmax(0,1fr)}
-}

@@ -49,8 +49,7 @@ test('Save Changes refreshes and auto-opens metadata-only history without crashi
       const request = JSON.parse(options.body);
       assert.equal(request.packageId, 'kata-package');
       assert.equal(request.expectedVersion, posts === 1 ? 2 : 3);
-      const expectedPrice = posts === 1 ? '450' : '440';
-      assert.ok(request.priceSchedules.every(line => line.sellingPrice === expectedPrice), 'the uniform selling price applies to both date types');
+      assert.ok(request.priceSchedules.every(line => line.sellingPrice === '450'), 'matching prices must remain unchanged across both date types');
       const expectedCampaignPeriods = [
         ['2026-10-01', '2026-10-31'],
         ['2026-10-14', '2026-10-15'],
@@ -81,33 +80,14 @@ test('Save Changes refreshes and auto-opens metadata-only history without crashi
     };
     await act(async () => click('Edit / Modify'));
     assert.ok(dom.window.document.querySelector('.package-modal'));
-    const pricing = dom.window.document.querySelector('.pricing-section');
-    assert.equal(pricing.querySelector('.package-uniform-mode')?.textContent, 'Same Price All Month');
-    assert.equal(pricing.querySelector('[aria-label="Package Pricing Mode"]'), null, 'locked pricing mode does not offer a switch');
-    const original = pricing.querySelector('input[aria-label="MY Original Price"]');
-    assert.equal(original?.readOnly, true);
-    const wholeMonth = pricing.querySelector('input[aria-label="MY Whole-month Price"]');
-    assert.equal(wholeMonth?.readOnly, false);
-    assert.equal(wholeMonth.value, '450');
-    assert.equal(pricing.querySelector('.scenario-editor.campaign'), null, 'same pricing hides the Campaign card');
-    const sgMarket = [...dom.window.document.querySelectorAll('.market-selector label')]
-      .find(label => label.querySelector('b')?.textContent === 'SG')?.querySelector('input');
-    assert.ok(sgMarket);
-    await act(async () => sgMarket.click());
-    assert.equal(pricing.querySelector('input[aria-label="SG Original Price"]')?.readOnly, false, 'an added market accepts an original price');
-    assert.equal(original.readOnly, true, 'adding a market never unlocks the existing one');
-    await act(async () => sgMarket.click());
-    assert.equal(pricing.querySelector('input[aria-label="SG Original Price"]'), null);
-
-    const dates = pricing.querySelector('details.package-uniform-dates');
-    assert.equal(dates?.open, false);
-    assert.equal(dates.querySelector('summary').textContent, 'View dates');
-    await act(async () => dates.querySelector('summary').click());
-    assert.equal(dates.open, true);
-    assert.match(dates.textContent, /Previously saved Campaign dates are preserved/);
-    assert.match(dates.textContent, /14\/10\/2026–15\/10\/2026/);
-    assert.ok(dates.querySelector('[aria-label="Non-Campaign duration"]'), 'normal schedule controls remain available');
-    assert.equal(posts, 0);
+    const pricingMode = [...dom.window.document.querySelectorAll('[aria-label="Package Pricing Mode"] button')]
+      .find(button => button.textContent === 'Same Price All Month');
+    assert.equal(pricingMode?.getAttribute('aria-pressed'), 'true');
+    assert.equal(pricingMode.disabled, true, 'saved pricing mode is locked');
+    assert.equal(dom.window.document.querySelector('.scenario-editor.campaign'), null, 'same pricing hides the Campaign card');
+    const campaignNote = dom.window.document.querySelector('.same-pricing-note');
+    assert.match(campaignNote.textContent, /Previously saved Campaign dates are preserved/);
+    assert.doesNotMatch(campaignNote.textContent, /Uncheck|switch pricing mode/);
     await act(async () => click('Save Changes'));
     assert.equal(posts, 1);
     assert.equal(dom.window.document.querySelector('.package-modal'), null);
@@ -117,13 +97,6 @@ test('Save Changes refreshes and auto-opens metadata-only history without crashi
     assert.equal(dom.window.document.querySelector('.calculator-history'), null);
     await act(async () => click('Edit / Modify'));
     assert.equal(dom.window.document.querySelector('.scenario-editor.campaign'), null);
-    const reopenedPrice = dom.window.document.querySelector('input[aria-label="MY Whole-month Price"]');
-    assert.ok(reopenedPrice);
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(reopenedPrice, '440');
-      reopenedPrice.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-      reopenedPrice.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-    });
     await act(async () => click('Save Changes'));
     assert.equal(posts, 2, 'reopening and saving the package retains its Campaign dates');
     assert.match(dom.window.document.body.textContent, /Changes saved · Version 4/);
