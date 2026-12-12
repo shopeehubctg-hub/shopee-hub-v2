@@ -97,14 +97,16 @@
   margin-top: 6px;
 }
 .voucher-preview-total .voucher-preview-scope { font-size: 12px; }
-.voucher-preview-total .voucher-preview-rebate {
-  border-top: 1px solid #d4e4eb;
+.voucher-preview-cofund {
   display: grid;
-  gap: 2px;
-  margin-top: 10px;
-  padding-top: 8px;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding-top: 7px;
+  border-top: 1px solid #d4e4eb;
 }
-.voucher-preview-rebate b { color: #124c65; font-size: 20px; font-variant-numeric: tabular-nums; }
+.voucher-preview-cofund > div { display: flex; justify-content: space-between; align-items: baseline; gap: 7px; }
+.voucher-preview-cofund dt { color: #394e61; font-size: 12px; }
+.voucher-preview-cofund dd { margin: 0; color: #124c65; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .voucher-preview-state { margin: 0; padding: 14px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
 .voucher-preview-state p { margin: 0 0 8px; }
 .voucher-preview-state button { padding: 6px 12px; border: 1px solid #cbd7df; background: var(--card); border-radius: 6px; color: #124c65; }

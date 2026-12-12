@@ -46,6 +46,8 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
   const vouchers = current?.report?.vouchers ?? [];
   const reporting = comparison.filter(month => month.storesReported > 0);
   const totalOrders = reporting.reduce((total, month) => total + month.orders, 0);
+  const showCoFundAmounts = type === "all" || type === "Co-Fund";
+  const totalUsed = reporting.reduce((total, month) => total + month.usedCents, 0);
   const totalRebate = reporting.reduce((total, month) => total + month.rebateCents, 0);
   const peak = Math.max(1, ...reporting.map(month => month.orders));
   const partial = comparison.some(month => month.storesReported < month.storesExpected);
@@ -84,7 +86,10 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
           <h2>Orders using vouchers</h2>
           {reporting.length > 0 ? <>
             <strong>{count(totalOrders)}</strong>
-            <p className="voucher-preview-rebate"><span>Total Shopee Rebate</span><b>{rebate(totalRebate)}</b></p>
+            {showCoFundAmounts && <dl className="voucher-preview-cofund">
+              <div><dt>Total CoFund Voucher Amount Used</dt><dd>{rebate(totalUsed)}</dd></div>
+              <div><dt>Total Shopee Rebate</dt><dd>{rebate(totalRebate)}</dd></div>
+            </dl>}
             {partial && <p className="voucher-preview-scope">Totals reflect available reports.</p>}
           </> : <p>No report imported for the selected period.</p>}
         </div>
@@ -104,7 +109,7 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
                   <span className={incomplete ? "voucher-preview-bar partial" : "voucher-preview-bar"}
                     style={{width: 100 * month.orders / peak + "%"}}/>
                 </div>
-                <div className="voucher-preview-month-value"><b>{count(month.orders)} orders</b><small>{rebate(month.rebateCents)} rebate</small></div>
+                <div className="voucher-preview-month-value"><b>{count(month.orders)} orders</b>{showCoFundAmounts && <small>{rebate(month.rebateCents)} rebate</small>}</div>
               </> : <small className="voucher-preview-missing">Not imported</small>}
             </li>;
           })}
@@ -116,6 +121,7 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
           <div>
             <h2 id="voucher-preview-detail-title">Voucher breakdown</h2>
             <p>Orders are counted once in monthly totals, even when vouchers are combined.</p>
+            {showCoFundAmounts && <p>Co-Fund amount used is the voucher amount × orders using it. Shopee rebate is 50% of that amount.</p>}
           </div>
           {vouchers.length > 0 && <span>{vouchers.length} voucher records</span>}
         </div>
@@ -126,11 +132,11 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
             {vouchers.filter(voucher => voucher.month === month).map(voucher => <tr key={voucher.storeId + "-" + voucher.code}>
               <th scope="row">
                 <span>{voucher.name}</span>
-                <small>{voucher.code} · {voucher.type}</small>
+                <small>{voucher.code} · {voucher.type}{voucher.amountCents === null ? "" : " · " + rebate(voucher.amountCents) + " each"}</small>
                 <small className="voucher-preview-mobile-store">{voucher.store} · {voucher.from}–{voucher.to} {monthShortFormatter.format(dateFor(month))}</small>
               </th>
               <td className="voucher-preview-store">{voucher.store}<small>Valid {voucher.from}–{voucher.to} {monthShortFormatter.format(dateFor(month))}</small></td>
-              <td>{count(voucher.orders)}</td><td>{rebate(voucher.rebateCents)}</td>
+              <td>{count(voucher.orders)}</td><td>{voucher.rebateCents === null ? "—" : rebate(voucher.rebateCents)}</td>
             </tr>)}
           </tbody>)}
         </table> : <p className="voucher-preview-empty" role="status">No voucher report for these filters.</p>}

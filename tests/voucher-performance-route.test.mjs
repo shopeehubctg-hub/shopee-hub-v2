@@ -90,9 +90,17 @@ test("voucher order counts are distinct in the monthly total and Shopee rebates 
   assert.equal(summary.storesReported, 1);
   assert.ok(month.vouchers.every(voucher => voucher.storeId === "shop-a"));
   assert.ok(month.vouchers.reduce((total, voucher) => total + voucher.orders, 0) > summary.orders);
-  assert.equal(month.vouchers.reduce((total, voucher) => total + voucher.rebateCents, 0), summary.rebateCents);
+  const coFund = month.vouchers.find(voucher => voucher.type === "Co-Fund");
+  assert.equal(coFund.amountCents, 1500);
+  assert.equal(coFund.usedCents, coFund.amountCents * coFund.orders);
+  assert.equal(coFund.rebateCents, coFund.usedCents / 2);
+  assert.equal(summary.usedCents, coFund.usedCents);
+  assert.equal(summary.rebateCents, summary.usedCents / 2);
+  assert.ok(month.vouchers.filter(voucher => voucher.type !== "Co-Fund")
+    .every(voucher => voucher.usedCents === null && voucher.rebateCents === null));
   const shop = await (await request("store=shop-a&period=2026-10&type=Shop+voucher")).json();
   assert.ok(shop.comparison[0].orders > 0);
+  assert.equal(shop.comparison[0].usedCents, 0);
   assert.equal(shop.comparison[0].rebateCents, 0);
   const missing = await (await request("store=shop-a&period=2026-12")).json();
   assert.equal(missing.comparison[0].storesReported, 0);
