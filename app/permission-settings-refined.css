@@ -90,3 +90,33 @@
   border-radius: 8px;
 }
 .permission-page .overview-access-sections legend { color: var(--navy); }
+
+.permission-page .directory-billing-filter {
+  min-height: 36px;
+  padding: 7px 11px;
+  border: 1px solid #dfe6eb;
+  border-radius: 7px;
+  background: #fff;
+  color: #45667b;
+  font-size: 12px;
+  font-weight: 600;
+}
+.permission-page .directory-billing-filter[aria-pressed="true"] {
+  border-color: #0b4961;
+  background: #e8f2f5;
+  color: #0b4961;
+}
+.permission-page .directory-billing-filter:focus-visible {
+  outline: 2px solid #587f96;
+  outline-offset: 3px;
+}
+.directory-billing-status {
+  display: block;
+  color: #81561b;
+  font-size: 11px;
+}
+.permission-page .directory-billing-action {
+  color: #0b4961;
+  font-weight: 700;
+  white-space: nowrap;
+}

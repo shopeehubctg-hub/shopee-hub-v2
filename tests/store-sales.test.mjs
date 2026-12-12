@@ -4,8 +4,8 @@ const mod={module:{exports:{}},exports:{},Date,Set,Number};vm.runInNewContext(aw
 const row=(day,gross='100.10')=>({report_date:`2026-10-${day}`,marketplace:'Shopee',currency:'MYR',gross_revenue:gross,canceled_orders:1,canceled_sales:'10.10',synced_at:'2026-10-29T00:00:00Z'});
 test('source sales preserved, exact cents, cancellation separate and missing days not fabricated',()=>{const s=summarize([row('01'),row('03','0.29')],'2026-10');assert.equal(s.days.length,2);assert.equal(s.days[1].mtdCents,10039);assert.equal(s.totals.salesCents,10039);assert.equal(s.totals.canceledCents,2020);assert.equal(s.complete,false);assert.equal(s.coveredDays,2);assert.equal(s.elapsedDays,3);});
 test('reject duplicate canonical days, currencies, invalid money/date/counters',()=>{assert.throws(()=>summarize([row('01'),row('01')],'2026-10'));for(const patch of [{currency:'SGD'},{report_date:'2026-09-30'},{gross_revenue:null},{gross_revenue:'1.234'},{canceled_orders:-1},{report_date:'2026-10-99'},{synced_at:'bad'}])assert.throws(()=>summarize([{...row('01'),...patch}],'2026-10'));});
-let actor={email:'owner@example.com'},member={id:1,tenant_id:'tenant-a',active:true,role:'superadmin',module_access_mode:'custom',store_access_mode:'all'},storeAllowed=true,assigned=true,modules=['overview','overview_store_sales'],queries=[],source=[row('01'),row('03')];
-const ctx={module:{exports:{}},exports:{},require:createRequire(import.meta.url),Date,Number,Set,Response,URL,Promise,encodeURIComponent,auth:async()=>actor,query:async q=>{if(q.startsWith('customer_users'))return [member];if(q.startsWith('user_module_permissions'))return modules.map(module_id=>({module_id,enabled:true}));if(q.startsWith('tenant_module_permissions'))return [];if(q==='rpc/permission_effective_stores')return assigned?['store-a']:[];if(q.startsWith('tenants'))return [{active:true}];if(q.startsWith('stores?'))return storeAllowed?[{id:'store-a',name:'Store A',display_name:null}]:[];queries.push(q);return q.includes('select=report_date&')?[{report_date:'2026-10-03'}]:source;}};
+let actor={email:'owner@example.com'},member={id:1,tenant_id:'tenant-a',active:true,role:'superadmin',module_access_mode:'custom',store_access_mode:'all'},storeAllowed=true,assigned=true,modules=['overview','overview_store_sales'],queries=[],projectFixture=null,marketQueries=[],source=[row('01'),row('03')];
+const ctx={module:{exports:{}},exports:{},require:createRequire(import.meta.url),Date,Number,Set,Response,URL,Promise,encodeURIComponent,auth:async()=>actor,query:async q=>{if(q.startsWith('customer_users'))return [member];if(q.startsWith('user_module_permissions'))return modules.map(module_id=>({module_id,enabled:true}));if(q.startsWith('tenant_module_permissions'))return [];if(q==='rpc/permission_effective_stores')return assigned?(projectFixture?.authorized??['store-a']):[];if(q==='rpc/read_store_projects')return {projects:projectFixture?.projects??[]};if(q.startsWith('tenants'))return [{active:true}];if(q.startsWith('stores?'))return storeAllowed?[{id:'store-a',name:'Store A',display_name:null,project_id:projectFixture?'project-a':null}]:[];if(q.includes('store_id=in.')){marketQueries.push(decodeURIComponent(q));return projectFixture.rows.filter(r=>decodeURIComponent(q).includes(JSON.stringify(r.store_id)));}queries.push(q);return q.includes('select=report_date&')?[{report_date:'2026-10-03'}]:source;}};
 vm.runInNewContext(await compile('app/api/overview/store-sales/route.ts'),ctx);const GET=ctx.module.exports.GET;const req=q=>new Request('https://local.test/api/overview/store-sales?'+q);
 test('store API denies unauthenticated, ungranted ordinary and cross-tenant store before sales reads',async()=>{queries=[];actor=null;assert.equal((await GET(req('storeId=store-a'))).status,401);actor={email:'owner@example.com'};member.role='customer';modules=['overview'];assert.equal((await GET(req('storeId=store-a'))).status,403);modules=['overview','overview_store_sales'];member.role='superadmin';storeAllowed=false;assert.equal((await GET(req('storeId=store-a'))).status,403);assert.equal(queries.length,0);storeAllowed=true;});
 test('ordinary Store Daily Sales grant is immediate and remains restricted to assigned stores',async()=>{member.role='customer';member.store_access_mode='selected';modules=['overview','overview_store_sales'];assigned=true;assert.equal((await GET(req('storeId=store-a'))).status,200);assigned=false;assert.equal((await GET(req('storeId=store-a'))).status,403);assigned=true;modules=['overview'];assert.equal((await GET(req('storeId=store-a'))).status,403);modules=['overview','overview_store_sales'];member.role='superadmin';member.store_access_mode='all';});
@@ -21,3 +21,45 @@ test('store UI selected-store stale response abort, locked no-fetch, gaps, Daily
 });
 
 test('decimal cents remain exact near safe integer limit and reject overflow',()=>{assert.equal(summarize([row('01','90071992547400.01')],'2026-10').totals.salesCents,9007199254740001);assert.throws(()=>summarize([row('01','90071992547409.92')],'2026-10'));assert.throws(()=>summarize([row('01','90071992547400.01'),row('02','100')],'2026-10'));});
+
+
+test('Market Breakdown reads only enabled active authorized siblings and keeps no report distinct from zero',async()=>{
+ const store=(id,serviceStatus='active')=>({id,name:id,serviceStatus});
+ const country=(market,stores,enabled=true)=>({market,stores,enabled});
+ projectFixture={
+  authorized:['store-a','store-sg','store-th','store-ended','store-disabled'],
+  projects:[{id:'project-a',markets:[
+   country('MY',[store('store-a'),store('store-private')]),
+   country('SG',[store('store-sg'),store('store-ended','ended')]),
+   country('TH',[store('store-th')]),
+   country('PH',[store('store-disabled')],false),
+  ]}],
+  rows:[{...row('01','0'),store_id:'store-a'},{...row('03','8.50'),store_id:'store-sg'}],
+ };
+ marketQueries=[];
+ try{
+  const response=await GET(req('storeId=store-a'));
+  assert.equal(response.status,200);
+  const data=await response.json();
+  assert.deepEqual(data.marketBreakdown.map(({market,salesCents,status,storeCount})=>({market,salesCents,status,storeCount})),[
+   {market:'MY',salesCents:0,status:'ready',storeCount:1},
+   {market:'SG',salesCents:850,status:'ready',storeCount:1},
+   {market:'TH',salesCents:null,status:'missing',storeCount:1},
+  ]);
+  assert.equal(data.marketBreakdown[0].storeDays,1);
+  assert.equal(data.marketBreakdown[0].expectedStoreDays,31);
+  assert.ok(marketQueries.every(query=>query.includes('tenant_id=eq.tenant-a')));
+  assert.doesNotMatch(marketQueries.join(' '),/store-private|store-ended|store-disabled/);
+
+  projectFixture.rows.push({...row('03','9.00'),store_id:'store-sg'});
+  const duplicate=await (await GET(req('storeId=store-a'))).json();
+  assert.equal(duplicate.marketBreakdown[1].status,'needs-review');
+  assert.equal(duplicate.marketBreakdown[1].salesCents,null);
+
+  projectFixture.authorized=['store-a'];
+  marketQueries=[];
+  const single=await (await GET(req('storeId=store-a'))).json();
+  assert.equal(single.marketBreakdown,undefined);
+  assert.equal(marketQueries.length,0);
+ }finally{projectFixture=null;}
+});

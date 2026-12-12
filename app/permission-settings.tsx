@@ -123,6 +123,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
   const [storeSearch,setStoreSearch]=useState("");
   const [storeCountry,setStoreCountry]=useState<"all"|MarketCode>("all");
   const [storeService,setStoreService]=useState("all");
+  const [pendingBillingOnly,setPendingBillingOnly]=useState(false);
   const [adding, setAdding] = useState(false);
   const [addingStore, setAddingStore] = useState<{anchor?: Pick<Store, "id" | "name" | "projectId" | "projectVersion">} | null>(null);
   const [newProjectName, setNewProjectName] = useState("");
@@ -465,7 +466,8 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                   setEditBillingEntity(store.accountUnit?.billingEntity ?? "");
                   setEditEntityMonth(malaysiaMonth());
                   }
-  const visibleStores=(data?.stores??[]).filter(store=>(!storeSearch.trim()||store.name.toLowerCase().includes(storeSearch.trim().toLowerCase()))&&(storeCountry==="all"||marketFromPlatform(store.platform)===storeCountry)&&(storeService==="all"||(store.serviceStatus??"active")===storeService));
+  const pendingBillingCount=isSuperAdmin ? (data?.stores.filter(store=>store.billingSetupPending).length??0) : 0;
+  const visibleStores=(data?.stores??[]).filter(store=>(!isSuperAdmin||!pendingBillingOnly||store.billingSetupPending)&&(!storeSearch.trim()||store.name.toLowerCase().includes(storeSearch.trim().toLowerCase()))&&(storeCountry==="all"||marketFromPlatform(store.platform)===storeCountry)&&(storeService==="all"||(store.serviceStatus??"active")===storeService));
   const users =
     data?.users.filter((user) =>
       `${user.displayName} ${user.email}`
@@ -799,27 +801,44 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
               <label className="directory-search"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input type="search" aria-label="Search stores" placeholder="Search stores…" value={storeSearch} onInput={event=>setStoreSearch(event.currentTarget.value)} onChange={event=>setStoreSearch(event.target.value)}/></label>
               <select aria-label="Filter stores by country" value={storeCountry} onChange={event=>setStoreCountry(event.target.value as "all"|MarketCode)}><option value="all">All countries</option>{MARKET_CODES.map(market=><option key={market} value={market}>{MARKET_CONFIG[market].name}</option>)}</select>
               <select aria-label="Filter stores by service status" value={storeService} onChange={event=>setStoreService(event.target.value)}><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Paused</option><option value="ended">Service ended</option></select>
-              {(storeSearch||storeCountry!=="all"||storeService!=="all")&&<button type="button" className="directory-clear" onClick={()=>{setStoreSearch("");setStoreCountry("all");setStoreService("all");}}>Reset</button>}
+              {isSuperAdmin&&<button type="button" className="directory-billing-filter" aria-pressed={pendingBillingOnly} onClick={()=>{
+                if(!pendingBillingOnly){setStoreSearch("");setStoreCountry("all");setStoreService("all");}
+                setPendingBillingOnly(!pendingBillingOnly);
+              }}>Billing pending ({pendingBillingCount})</button>}
+              {(storeSearch||storeCountry!=="all"||storeService!=="all"||pendingBillingOnly)&&<button type="button" className="directory-clear" onClick={()=>{setStoreSearch("");setStoreCountry("all");setStoreService("all");setPendingBillingOnly(false);}}>Reset</button>}
             </div>
             <table className="store-directory-table" aria-label="Store directory"><colgroup><col/><col className="directory-country-col"/><col className="directory-platform-col"/><col className="directory-status-col"/><col className="directory-actions-col"/></colgroup><thead><tr><th scope="col">Store</th><th scope="col" className="directory-country">Country</th><th scope="col" className="directory-platform">Platform</th><th scope="col">Service</th><th scope="col" className="directory-actions">Actions</th></tr></thead><tbody>
-            {visibleStores.map(store=> (
-              <tr key={store.id}><th scope="row"><span className="directory-store-name" title={store.name}>{store.name}</span><span className="directory-mobile-market">{marketFromPlatform(store.platform)} · Shopee</span></th>
+            {visibleStores.map(store=> {
+              const pendingBilling=isSuperAdmin&&store.billingSetupPending;
+              const manageProject=(trigger:HTMLElement)=>{
+                const menu=trigger.closest("details");
+                if(menu)menu.open=false;
+                storeReturnFocusRef.current=menu?.querySelector("summary")??trigger;
+                setProjectEditor({storeId:store.id});
+              };
+              return (
+              <tr key={store.id}><th scope="row"><span className="directory-store-name" title={store.name}>{store.name}</span><span className="directory-mobile-market">{marketFromPlatform(store.platform)} · Shopee</span>{pendingBilling&&<span className="directory-billing-status">Billing pending</span>}</th>
                 <td className="directory-country"><span className="directory-country-code">{marketFromPlatform(store.platform)}</span></td><td className="directory-platform">Shopee</td>
                 <td><span className={`directory-status ${store.serviceStatus??"active"}`}><i aria-hidden="true"/>{store.serviceStatus==="ended"?"Ended":store.serviceStatus==="inactive"?"Paused":"Active"}</span></td>
                 <td className="directory-actions"><div className="directory-row-actions">
-                {isSuperAdmin&&<button type="button" className="directory-manage" aria-label={`Manage ${store.name}`} onClick={event=>{storeReturnFocusRef.current=event.currentTarget;setProjectEditor({storeId:store.id});}}>Manage</button>}{!isSuperAdmin&&<button type="button" className="directory-manage" onClick={event=>beginStoreEdit(store,event.currentTarget)}>Edit</button>}
+                {pendingBilling
+                  ? <button type="button" className="directory-manage directory-billing-action" aria-label={`Set up billing for ${store.name}`} onClick={()=>setBillingStore(store)}>Set up billing</button>
+                  : isSuperAdmin&&<button type="button" className="directory-manage" aria-label={`Manage ${store.name}`} onClick={event=>manageProject(event.currentTarget)}>Manage</button>}
+                {!isSuperAdmin&&<button type="button" className="directory-manage" onClick={event=>beginStoreEdit(store,event.currentTarget)}>Edit</button>}
                 <details className="directory-menu" onToggle={event=>{if(event.currentTarget.open)document.querySelectorAll<HTMLDetailsElement>('.directory-menu[open]').forEach(menu=>{if(menu!==event.currentTarget)menu.open=false;});}} onKeyDown={event=>{if(event.key==='Escape'&&!(event.target as Element).closest('dialog')){event.currentTarget.open=false;event.currentTarget.querySelector('summary')?.focus();}}}><summary aria-label={`More actions for ${store.name}`}><span aria-hidden="true">⋯</span></summary><div className="directory-menu-panel">
                 {canRegisterStorefronts && (store.serviceStatus??"active")==="active" && /^Shopee(?: (?:MY|SG|TH|PH))?$/.test(store.platform) &&
                   <button type="button" className="directory-menu-item" aria-label={`Add market to ${store.name}`} onClick={event=>beginAddStore(event.currentTarget,store)}>Add market</button>}
-                {isSuperAdmin && store.billingSetupPending &&
-                  <button type="button" className="directory-menu-item" aria-label={`Set up billing for ${store.name}`} onClick={event=>{const menu=event.currentTarget.closest("details");if(menu)menu.open=false;setBillingStore(store);}}>Set up billing</button>}
+                {pendingBilling&&<button type="button" className="directory-menu-item" aria-label={`Manage ${store.name}`} onClick={event=>manageProject(event.currentTarget)}>Manage project</button>}
                 <button type="button" className="directory-menu-item" aria-label={`Edit details for ${store.name}`} onClick={event=>beginStoreEdit(store,event.currentTarget)}>Edit details</button>
                 {isSuperAdmin&&<StoreStatusControl storeId={store.id} storeName={store.name} status={store.serviceStatus} triggerLabel="Change service status" onSaved={()=>{void loadUsers();onStoreChanged?.();}}/>}
                 </div></details></div></td>
               </tr>
-            ))}
+            );})}
             </tbody></table>
-            {!visibleStores.length&&<div className="directory-empty"><strong>No stores found</strong><span>Try a different search or filter.</span></div>}
+            {!visibleStores.length&&<div className="directory-empty">
+              <strong>{pendingBillingOnly&&pendingBillingCount===0?"No stores awaiting billing setup":"No stores found"}</strong>
+              {(!pendingBillingOnly||pendingBillingCount>0)&&<span>Try a different search or filter.</span>}
+            </div>}
             <div className="directory-footer">{visibleStores.length} of {data.stores.length} stores</div>
           </section>
         </>

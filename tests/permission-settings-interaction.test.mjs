@@ -15,6 +15,7 @@ const data=(superAdmin,overrides={})=>({users:[user()],stores:[{id:'shopee-one',
 
 async function withApp(fetchMock,run){
  const dom=new JSDOM('<!doctype html><div id="root"></div>',{url:'https://portal.test/'});
+ dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
  dom.window.HTMLElement.prototype.attachEvent=function(){};dom.window.HTMLElement.prototype.detachEvent=function(){};
  const keys=['window','document','navigator','HTMLElement','Event','MouseEvent','MessageChannel','requestAnimationFrame','IS_REACT_ACT_ENVIRONMENT'];
  const saved=new Map(keys.map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
@@ -332,5 +333,37 @@ test('saving new Overview access leaves every subsection off until a later edit'
   assert.equal(writes[0].storeHealthAccess,undefined);
   await click(manage());
   assert.deepEqual([...section().querySelectorAll('input')].map(input=>[input.checked,input.disabled]),Array(5).fill([false,false]));
+ });
+});
+
+
+test('the Super Admin can find pending billing in one filter and open its billing setup directly',async()=>{
+ const response=data(true);
+ response.stores.push({id:'shopee-sg',name:'Two Singapore',platform:'Shopee SG',billingSetupPending:true});
+ const billingLoads=[];
+ await withApp(async(url)=>{
+  if(url==='/api/admin/users')return Response.json(response);
+  billingLoads.push(url);
+  return Response.json({company:{name:'Shared Company',market:'SG',projectVersion:'2',accountVersion:'0'}});
+ },async({click,change})=>{
+  await click([...document.querySelectorAll('.access-tabs button')].find(button=>button.textContent.trim()==='Stores'));
+  const filter=document.querySelector('.directory-billing-filter');
+  assert.equal(filter.textContent,'Billing pending (1)');
+  await change(document.querySelector('[aria-label="Filter stores by country"]'),'MY');
+  await click(filter);
+  const rows=document.querySelectorAll('.store-directory-table tbody tr');
+  assert.equal(rows.length,1);
+  assert.match(rows[0].textContent,/Two Singapore.*Billing pending/);
+  assert.equal(filter.getAttribute('aria-pressed'),'true');
+  await click(rows[0].querySelector('[aria-label="Set up billing for Two Singapore"]'));
+  assert.deepEqual(billingLoads,['/api/admin/storefronts/billing?storeId=shopee-sg']);
+  assert.match(document.querySelector('dialog[open]').textContent,/Set up billing/);
+ });
+ response.access.isSuperAdmin=false;
+ response.access.canManageStores=true;
+ await withApp(async()=>Response.json(response),async({click})=>{
+  await click([...document.querySelectorAll('.access-tabs button')].find(button=>button.textContent.trim()==='Stores'));
+  assert.equal(document.querySelector('.directory-billing-filter'),null);
+  assert.equal(document.querySelector('.directory-billing-action'),null);
  });
 });
