@@ -5,6 +5,7 @@ import type {OverviewStoreCheck, OverviewStoreHealthDetail} from "./overview-sto
 import {HEALTH_METRICS, healthMetricText, type HealthMetricKey} from "./store-health-model";
 import "./overview-store-health.css";
 
+const initialStoreCount = 5;
 const statuses = {attention:"Needs attention", incomplete:"Incomplete", no_flags:"No flags", missing:"No check"} as const;
 const dateLabel = (date: string) => new Date(date + "T00:00:00Z")
   .toLocaleDateString("en-GB", {day: "numeric", month: "short", year: "numeric", timeZone: "UTC"});
@@ -35,6 +36,7 @@ function StoreMetrics({row}: {row: OverviewStoreCheck}) {
 
 export function OverviewStoreHealth({storeId, refreshKey}: {storeId: string; refreshKey: number}) {
   const [retry, setRetry] = useState(0);
+  const [showAll, setShowAll] = useState(false);
   const [result, setResult] = useState<{key: string; data?: OverviewStoreHealthDetail; error?: boolean; denied?: boolean}>();
   const key = JSON.stringify([storeId, refreshKey, retry]);
   const current = result?.key === key ? result : undefined;
@@ -61,16 +63,12 @@ export function OverviewStoreHealth({storeId, refreshKey}: {storeId: string; ref
     return () => controller.abort();
   }, [key, storeId]);
 
-  useEffect(() => {
-    const legacyLink = new URLSearchParams(window.location.search).get("section") === "health";
-    if (legacyLink || window.location.hash === "#store-health") document.getElementById("store-health")?.scrollIntoView();
-  }, []);
-
   if (current?.denied) return null;
   const data = current?.data;
   const rows = data?.storeChecks ?? [];
   const selected = storeId === "all" ? undefined : rows[0];
-  return <section id="store-health" className="overview-health card" aria-labelledby="overview-health-title" aria-busy={!current}>
+  const visibleRows = showAll ? rows : rows.slice(0, initialStoreCount);
+  return <section id="store-health" tabIndex={-1} className="overview-health card" aria-labelledby="overview-health-title" aria-busy={!current}>
     <header className="overview-health-head">
       <h3 id="overview-health-title">Store Health</h3>
       {data?.latestCheckDate && <span className={data.olderThanWeek ? "overview-health-date is-old" : "overview-health-date"}>
@@ -84,24 +82,26 @@ export function OverviewStoreHealth({storeId, refreshKey}: {storeId: string; ref
         <div className="overview-health-context"><Status row={selected}/><span>{countMetrics(selected)}/{HEALTH_METRICS.length} metrics available</span></div>
         <StoreMetrics row={selected}/>
       </> : <>
-        <p className="overview-health-context">
-          <span>{data.reportedStores}/{data.eligibleStores} stores checked</span>
-          <b className="overview-health-attention">{data.counts.attention} need attention</b>
-          {data.counts.incomplete + data.counts.missing > 0 && <span>{data.counts.incomplete + data.counts.missing} incomplete or missing</span>}
-        </p>
-        <div className="overview-health-table-wrap" tabIndex={0} role="region" aria-label="Store Health metrics table">
-          <table className="overview-health-table">
-            <thead><tr><th scope="col">Store</th><th scope="col">Status</th>{HEALTH_METRICS.map(metric=><th key={metric.key} scope="col">{metric.label}</th>)}</tr></thead>
-            <tbody>{rows.map(row => <tr key={row.storeId}>
-              <th scope="row">{row.storeName}</th><td><Status row={row}/></td>
-              {HEALTH_METRICS.map(metric=><td key={metric.key}><MetricValue row={row} metric={metric.key}/></td>)}
-            </tr>)}</tbody>
-          </table>
-        </div>
-        <div className="overview-health-phone">{rows.map(row => <details key={row.storeId}>
-          <summary><b>{row.storeName}</b><Status row={row}/></summary>
+        <dl className="overview-health-totals" aria-label="Health check coverage">
+          <div><dt>Stores checked</dt><dd>{data.reportedStores}<small> / {data.eligibleStores}</small></dd></div>
+          <div className={data.counts.attention ? "needs-attention" : undefined}><dt>Need attention</dt><dd>{data.counts.attention}</dd></div>
+          <div><dt>Incomplete or missing</dt><dd>{data.counts.incomplete + data.counts.missing}</dd></div>
+        </dl>
+        <div id="overview-health-stores" className="overview-health-stores">{visibleRows.map(row => <details key={row.storeId}>
+          <summary>
+            <span className="overview-health-store">
+              <b>{row.storeName}</b>
+              {row.check?.flags.length ? <small>
+                {HEALTH_METRICS.find(metric => metric.key === row.check?.flags[0])?.label} {healthMetricText(row.check.metrics[row.check.flags[0]], row.check.flags[0])}
+                {row.check.flags.length > 1 && " · +" + (row.check.flags.length - 1)}
+              </small> : null}
+            </span>
+            <Status row={row}/>
+          </summary>
           <StoreMetrics row={row}/>
         </details>)}</div>
+        {rows.length > initialStoreCount && <button className="overview-health-expand" type="button" aria-expanded={showAll} aria-controls="overview-health-stores"
+          onClick={() => setShowAll(previous => !previous)}>{showAll ? "Show fewer stores" : "Show all " + rows.length + " stores"}</button>}
       </>}
   </section>;
 }

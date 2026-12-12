@@ -22,6 +22,9 @@ import { FeatureAnnouncementDialog } from "./feature-announcement-dialog";
 import { PackageUpdates } from "./package-updates";
 import { canUsePackageUpdates, type PackageUpdate } from "./package-updates-model";
 import { OverviewStoreHealth } from "./overview-store-health";
+import { OverviewLiveLeaderboard } from "./overview-live-leaderboard";
+import { OverviewMobileNavigation } from "./overview-mobile-navigation";
+import "./overview-mobile.css";
 const PackageControl=lazy(()=>import("./package-control").then(module=>({default:module.PackageControl})));
 const PriceCalculator=lazy(()=>import("./price-calculator").then(module=>({default:module.PriceCalculator})));
 const DesignChecker=lazy(()=>import("./design-checker").then(module=>({default:module.DesignChecker})));
@@ -421,9 +424,10 @@ export default function Home() {
   const visibleClientActionsBase = [...driveActions, ...clientActions];
   const visibleClientActions = generatedTopUpAction ? [generatedTopUpAction, ...visibleClientActionsBase.filter((action:ClientAction)=>action.type !== "Top-up" || !action.generated)] : visibleClientActionsBase;
   const fakeSellerCases = Array.isArray(live.fakeSellerCases) ? live.fakeSellerCases as FakeSellerCase[] : isStaging?[]:undefined;
-  const overviewHealth = section === "overview" && storeId && allowedSections.includes("health")
-    ? <OverviewStoreHealth key={storeId} storeId={storeId} refreshKey={dataRevision}/>
-    : undefined;
+  const showStoreHealth = section === "overview" && Boolean(storeId) && allowedSections.includes("health");
+  const canViewLeaderboard = salesOverview && allowedSections.includes("overview_leaderboard");
+  const showPaymentInsights = salesOverview && allowedSections.includes("overview_payment_gateway");
+  const canViewSales = allowedSections.includes("overview_store_sales");
   const nav = useMemo(() => {
     const allowed = new Set(data?.access?.enabledModules ?? []);
     if (allowed.has("health")) allowed.add("overview");
@@ -443,7 +447,7 @@ export default function Home() {
     {(loadError || data) && <a href="/login">Back to sign in</a>}
     {shellData?.environment === "staging" && <PortalSignOut />}
   </section></main>;
-  return <main className={`app-shell${sidebarCollapsed?" sidebar-collapsed":""}${section==="advertising"&&allStoresSelected?" advertising-all-shell":""}`}>
+  return <main className={`app-shell${sidebarCollapsed?" sidebar-collapsed":""}${section==="overview"?" overview-shell":""}${section==="advertising"&&allStoresSelected?" advertising-all-shell":""}`}>
     <FeatureAnnouncementDialog />
     <aside className="side">
       <div className="logo"><img src="/shopee-hub-logo-transparent.png" alt="ShopeeHub"/><small>STORE COMMAND CENTER</small></div>
@@ -466,11 +470,22 @@ export default function Home() {
       <DashboardModuleBoundary key={section}><Suspense fallback={<ModuleLoading/>}>
       {section === VOUCHER_PREVIEW_SECTION && canViewVoucherPreview && <VoucherPerformancePreview refreshKey={dataRevision} />}
       {needsModuleData&&!storeId?<div className="card" role="status">No stores are available. Select or add a store to view this module.</div>:!moduleReady?(currentModule?.error?<div className="card" role="alert"><p>{currentModule.error}</p><button type="button" onClick={()=>setModuleRetry(value=>value+1)}>Retry module</button></div>:<ModuleLoading/>):stagingSnapshotUnavailable?<div className="card" role="status"><h2>No data</h2><p>No Staging snapshot is available for this store.</p></div>:<>
-      {salesOverview && canTrackPackageUpdates && allowedSections.includes("packages") && <PackageUpdates refreshKey={dataRevision} onOpen={openPackageUpdate} />}
-      {salesOverview && (allStoresSelected ? <OverviewSales healthSummary={overviewHealth} refreshKey={dataRevision} canView={shellData?.access?.role==="superadmin"||shellData?.access?.enabledModules.includes("overview_store_sales")} canViewLeaderboard={shellData?.access?.role==="superadmin"||shellData?.access?.enabledModules.includes("overview_leaderboard")}/> : <OverviewStoreSales healthSummary={overviewHealth} key={storeId} storeId={storeId} refreshKey={dataRevision} canView={shellData?.access?.role==="superadmin"||shellData?.access?.enabledModules.includes("overview_store_sales")}/>)}
-      {!salesOverview && overviewHealth}
-      {salesOverview && allowedSections.includes("overview_payment_gateway") &&
-        <PaymentGateway key={`payment-gateway:${storeId}`} storeId={storeId} storePlatform={store?.platform} refreshKey={dataRevision}/>}
+      {section === "overview" && <div className="overview-flow">
+        {salesOverview && <div id="overview-sales" tabIndex={-1}>
+          {allStoresSelected
+            ? <OverviewSales refreshKey={dataRevision} canView={canViewSales}/>
+            : <OverviewStoreSales key={storeId} storeId={storeId} refreshKey={dataRevision} canView={canViewSales}/>}
+        </div>}
+        {salesOverview && (canViewLeaderboard || allStoresSelected) &&
+          <OverviewLiveLeaderboard canView={canViewLeaderboard} refreshKey={dataRevision}/>}
+        {showStoreHealth && <OverviewStoreHealth key={storeId} storeId={storeId} refreshKey={dataRevision}/>}
+        {showPaymentInsights &&
+          <PaymentGateway key={`payment-gateway:${storeId}`} storeId={storeId} storePlatform={store?.platform} refreshKey={dataRevision}/>}
+        {salesOverview && canTrackPackageUpdates && allowedSections.includes("packages") &&
+          <PackageUpdates refreshKey={dataRevision} onOpen={openPackageUpdate}/>}
+        <OverviewMobileNavigation sales={salesOverview} leaderboard={canViewLeaderboard}
+          health={showStoreHealth} payments={showPaymentInsights}/>
+      </div>}
       {section==="packages" && <div className="page"><PackageControl canTrackPackageUpdates={canTrackPackageUpdates} key={packageActivityId ?? "packages"} initialHistoryId={packageActivityId} draftOwner={shellData?.user.email} calculatorBatch={calculatorBatch?.owner===shellData?.user.email && calculatorBatch?.storeId===storeId ? calculatorBatch : null} onCalculatorExit={closeCalculatorBatch} highlightedIds={highlightedPackageIds} staging={isStaging} storePlatform={store?.platform} allowSamplePreview={data.access?.role==="superadmin"} storeId={storeSelectionMade?storeId:""} storeName={!storeSelectionMade?"No Store Selected":allStoresSelected?"All Accessible Stores":(store?.name ?? "Selected Store")} prefills={packagePrefills} standaloneCreate={standalonePackageCreate} draftStorageKey={packageDraftKey ? `package-draft:${packageDraftKey}` : undefined} onPrefillsAccepted={()=>setPackagePrefills([])} /></div>}
       {section==="calculator" && <div className="page" aria-label="Price Calculator"><CalculatorCountryAvailability platform={allStoresSelected?undefined:store?.platform} onOpenPackages={allowedSections.includes("packages")?()=>setSection("packages"):undefined}><PriceCalculator onPricesUpdated={finishPriceUpdate} staging={isStaging} storeId={allStoresSelected?"":store?.id??""} storeName={allStoresSelected?"":(store?.name??"")} productProfile={allStoresSelected?null:data?.productProfile} platformVoucher={allStoresSelected?null:data?.platformVoucher??null} coFundVouchers={allStoresSelected?[]:data?.coFundVouchers} onCreatePackages={openPackageDraft} /></CalculatorCountryAvailability></div>}
       {section==="design" && <div className="page"><DesignChecker key={storeId} storeId={storeId}/></div>}
