@@ -21,6 +21,7 @@ import { DashboardModuleBoundary, ModuleLoading } from "./dashboard-module-bound
 import { FeatureAnnouncementDialog } from "./feature-announcement-dialog";
 import { PackageUpdates } from "./package-updates";
 import { canUsePackageUpdates, type PackageUpdate } from "./package-updates-model";
+import { OverviewStoreHealth } from "./overview-store-health";
 const PackageControl=lazy(()=>import("./package-control").then(module=>({default:module.PackageControl})));
 const PriceCalculator=lazy(()=>import("./price-calculator").then(module=>({default:module.PriceCalculator})));
 const DesignChecker=lazy(()=>import("./design-checker").then(module=>({default:module.DesignChecker})));
@@ -30,7 +31,6 @@ const LiveCalendar=lazy(()=>import("./live-calendar").then(module=>({default:mod
 const AccountPanel=lazy(()=>import("./account-panel").then(module=>({default:module.AccountPanel})));
 const StoreHealth=lazy(()=>import("./store-health").then(module=>({default:module.StoreHealth})));
 const OverviewStoreSales=lazy(()=>import("./overview-store-sales").then(module=>({default:module.OverviewStoreSales})));
-const OverviewStoreHealth=lazy(()=>import("./overview-store-health").then(module=>({default:module.OverviewStoreHealth})));
 const OverviewSales=lazy(()=>import("./overview-sales").then(module=>({default:module.OverviewSales})));
 const LateShipmentOrders=lazy(()=>import("./late-shipment-orders").then(module=>({default:module.LateShipmentOrders})));
 const PaymentGateway=lazy(()=>import("./payment-gateway").then(module=>({default:module.PaymentGateway})));
@@ -434,8 +434,8 @@ export default function Home() {
   const target = live.target;
   const losses = live.losses;
   const fakeSellerCases = Array.isArray(live.fakeSellerCases) ? live.fakeSellerCases as FakeSellerCase[] : isStaging?[]:undefined;
-  const overviewHealth = salesOverview && allowedSections.includes("health")
-    ? <Suspense fallback={null}><OverviewStoreHealth key={storeId} storeId={allStoresSelected ? "all" : storeId} refreshKey={dataRevision} onOpen={() => setSection("health")}/></Suspense>
+  const overviewHealth = salesOverview && storeId && (shellData?.access?.role === "superadmin" || allowedSections.includes("health"))
+    ? <OverviewStoreHealth key={storeId} storeId={storeId} refreshKey={dataRevision} onOpen={() => setSection("health")}/>
     : undefined;
   const nav = useMemo(() => {
     const allowed = new Set(data?.access?.enabledModules ?? []);
