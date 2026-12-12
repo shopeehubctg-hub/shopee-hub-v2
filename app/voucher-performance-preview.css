@@ -1,115 +1,192 @@
 .voucher-preview {
   display: grid;
-  gap: 18px;
+  gap: 14px;
   min-width: 0;
+  max-width: 1110px;
+  margin-inline: auto;
 }
-.voucher-preview-heading {
-  align-items: flex-start;
+
+.voucher-preview-title-row,
+.voucher-preview-detail-head {
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  gap: 6px 14px;
   flex-wrap: wrap;
-  gap: 12px 20px;
 }
+.voucher-preview-title-row { justify-content: flex-start; }
 .voucher-preview-heading h1 {
   color: var(--ink);
-  font-size: clamp(24px, 3vw, 36px);
-  letter-spacing: -.03em;
-  margin: 0 0 4px;
-}
-.voucher-preview-heading p:not(.kicker),
-.voucher-preview-detail-head p,
-.voucher-preview-month p {
-  color: var(--muted);
-  font-size: 13px;
+  font-size: clamp(24px, 3vw, 30px);
+  letter-spacing: -.025em;
   margin: 0;
 }
+.voucher-preview-heading p,
+.voucher-preview-detail-head p,
+.voucher-preview-total p {
+  color: #536779;
+  font-size: 13px;
+  margin: 4px 0 0;
+}
 .voucher-preview-label {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  color: var(--teal, #0b5268);
+  background: #e7f0f4;
+  border-radius: 5px;
+  color: #124c65;
   font-size: 12px;
-  font-weight: 700;
-  padding: 6px 10px;
+  font-weight: 650;
+  padding: 4px 8px;
 }
 .voucher-preview-filters {
   display: grid;
+  grid-template-columns: minmax(180px, 1.2fr) repeat(2, minmax(155px, 1fr));
   gap: 10px;
-  grid-template-columns: repeat(3,minmax(0,1fr));
-  max-width: 760px;
+  max-width: 650px;
 }
 .voucher-preview-filters label {
+  color: #394e61;
   display: grid;
   gap: 4px;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 650;
   min-width: 0;
 }
 .voucher-preview-filters select {
   background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  border: 1px solid #cbd7df;
+  border-radius: 7px;
   color: var(--ink);
-  min-height: 44px;
+  min-height: 42px;
   min-width: 0;
   padding: 7px 9px;
   width: 100%;
+  font-size: 13px;
+  font-weight: 500;
 }
 .voucher-preview-filters select:focus-visible {
-  outline: 2px solid var(--teal, #0b5268);
+  outline: 2px solid #0b5268;
   outline-offset: 2px;
 }
-.voucher-preview-months {
+
+.voucher-preview-overview {
+  align-items: stretch;
   display: grid;
-  gap: 10px;
-  grid-template-columns: repeat(auto-fit,minmax(min(100%, 180px),1fr));
+  grid-template-columns: minmax(235px, .9fr) minmax(0, 1.9fr);
+  border: 1px solid #d5e1e9;
+  border-radius: 11px;
+  background: var(--card);
+  overflow: hidden;
 }
-.voucher-preview-month {
-  border-top: 3px solid var(--teal, #0b5268);
-  display: grid;
-  align-content: start;
-  gap: 4px;
-  padding: 12px 16px;
+.voucher-preview-total {
+  border-inline-start: 4px solid #0b5268;
+  padding: 17px 20px;
+  background: #f0f6f8;
 }
-.voucher-preview-month h2, .voucher-preview-detail h2 {
+.voucher-preview-total h2,
+.voucher-preview-detail h2 {
   color: var(--ink);
   font-size: 15px;
   margin: 0;
 }
-.voucher-preview-month strong {
-  color: var(--teal, #0b5268);
-  font-size: 24px;
+.voucher-preview-total > strong {
+  color: #073b52;
+  display: block;
+  font-size: clamp(26px, 3vw, 36px);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -.02em;
+  letter-spacing: -.035em;
+  line-height: 1.24;
+  margin-top: 6px;
 }
-.voucher-preview-month small, .voucher-preview-table small {
-  color: var(--muted);
+.voucher-preview-total .voucher-preview-scope { font-size: 12px; }
+.voucher-preview-total .voucher-preview-best {
+  border-top: 1px solid #d4e4eb;
+  margin-top: 11px;
+  padding-top: 8px;
   font-size: 12px;
 }
-.voucher-preview-month .voucher-preview-missing { font-weight: 700; }
-.voucher-preview-detail { padding: 0; min-width: 0; }
-.voucher-preview-detail-head { display: grid; gap: 4px; padding: 14px 16px; }
-.voucher-preview-table { min-width: 0; table-layout: fixed; }
+.voucher-preview-best b { color: #124c65; margin-inline-start: 5px; }
+.voucher-preview-months {
+  list-style: none;
+  margin: 0;
+  padding: 6px 16px;
+  align-self: center;
+}
+.voucher-preview-month {
+  display: grid;
+  grid-template-columns: minmax(105px, .85fr) minmax(50px, 1.7fr) minmax(94px, auto);
+  align-items: center;
+  gap: 11px;
+  padding-block: 7px;
+}
+.voucher-preview-month + .voucher-preview-month { border-top: 1px solid #e3ebf0; }
+.voucher-preview-month-label, .voucher-preview-month-value { display: grid; gap: 2px; }
+.voucher-preview-month-label > span:first-child { font-size: 13px; font-weight: 700; }
+.voucher-preview-month-value { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.voucher-preview-month-value b { font-size: 14px; }
+.voucher-preview-month small, .voucher-preview-table small {
+  color: #536779;
+  font-size: 11px;
+}
+.voucher-preview-month .voucher-preview-partial {
+  justify-self: start;
+  border-radius: 4px;
+  background: #fff1d8;
+  color: #785015;
+  padding: 2px 5px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.voucher-preview-track { height: 8px; border-radius: 3px; background: #e8eff3; overflow: hidden; }
+.voucher-preview-bar { background: #0b5268; border-radius: inherit; display: block; height: 100%; }
+.voucher-preview-bar.partial { background: #aa7627; }
+.voucher-preview-month .voucher-preview-missing { grid-column: 2 / -1; font-weight: 700; }
+
+.voucher-preview-detail {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #d5e1e9;
+  border-radius: 11px;
+  background: var(--card);
+}
+.voucher-preview-detail-head { padding: 12px 16px; }
+.voucher-preview-detail-head > span { color: #536779; font-size: 12px; }
+.voucher-preview-table { width: 100%; min-width: 0; table-layout: fixed; }
 .voucher-preview-table :is(th, td) {
-  padding: 9px 12px;
+  padding: 6px 13px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
   text-align: right;
+  line-height: 1.35;
 }
-.voucher-preview-table thead th { background: var(--paper); text-transform: none; }
-.voucher-preview-table :is(th, td):first-child { width: 56%; text-align: left; }
-.voucher-preview-table :is(th, td):nth-child(2) { width: 15%; }
+.voucher-preview-table thead th { background: #edf3f6; text-transform: none; }
+.voucher-preview-table :is(th, td):first-child { width: 40%; text-align: left; padding-inline-start: 16px; }
+.voucher-preview-table .voucher-preview-store { width: 28%; text-align: left; }
+.voucher-preview-table :is(th, td):nth-child(3) { width: 11%; }
+.voucher-preview-table :is(th, td):last-child { padding-inline-end: 16px; }
 .voucher-preview-table td { white-space: nowrap; }
-.voucher-preview-table tbody th span, .voucher-preview-table tbody th small { display: block; }
-.voucher-preview-table tbody th small { font-weight: 400; overflow-wrap: anywhere; }
-.voucher-preview-table tbody tr:last-child :is(th,td) { border-bottom: 0; }
-.voucher-preview-empty { margin: 0; padding: 0 16px 16px; color: var(--muted); font-size: 13px; }
-@media (max-width: 520px) {
+.voucher-preview-table tbody small { display: block; font-weight: 400; overflow-wrap: anywhere; }
+.voucher-preview-table .voucher-preview-table-month th {
+  padding-block: 5px;
+  background: #f6f8fa;
+  color: #124c65;
+  font-size: 11px;
+  font-weight: 750;
+}
+.voucher-preview-table tbody:last-child tr:last-child :is(th, td) { border-bottom: 0; }
+.voucher-preview-table .voucher-preview-mobile-store { display: none; }
+.voucher-preview-empty { margin: 0; padding: 0 16px 16px; color: #536779; font-size: 13px; }
+
+@media (max-width: 690px) {
   .voucher-preview-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .voucher-preview-filters label:first-child { grid-column: 1 / -1; }
-  .voucher-preview-table :is(th,td) { padding-inline: 6px; font-size: 12px; }
-  .voucher-preview-table :is(th,td):first-child { width: 51%; padding-left: 10px; }
-  .voucher-preview-table :is(th,td):nth-child(2) { width: 17%; }
-  .voucher-preview-table tbody th small { font-size: 11px; }
+  .voucher-preview-overview { grid-template-columns: minmax(0,1fr); }
+  .voucher-preview-total { padding: 12px 14px; }
+  .voucher-preview-months { padding-inline: 12px; }
+  .voucher-preview-month { grid-template-columns: minmax(94px,.85fr) minmax(40px,1.3fr) minmax(75px,auto); gap: 8px; }
+  .voucher-preview-table .voucher-preview-store { display: none; }
+  .voucher-preview-table .voucher-preview-mobile-store { display: block; }
+  .voucher-preview-table :is(th, td) { padding-inline: 5px; font-size: 12px; }
+  .voucher-preview-table :is(th, td):first-child { width: 51%; padding-inline-start: 10px; }
+  .voucher-preview-table :is(th, td):nth-child(3) { width: 16%; }
+  .voucher-preview-table :is(th, td):last-child { padding-inline-end: 10px; }
 }
