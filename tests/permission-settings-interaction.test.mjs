@@ -277,3 +277,27 @@ test('Payment Insights bulk grant uses each selected user’s Overview access wh
     assert.match(document.body.textContent, /1 updated · 0 already set · 1 ineligible/);
   });
 });
+
+test('Overview sections are selectable for a Manager without changing role defaults', async () => {
+ const member=user({role:'manager',moduleAccessMode:'role_default',enabledModules:['overview','packages'],canViewNotificationCenter:true});
+ const response={...data(true),users:[member],clientDefaults:['overview','packages']};
+ const writes=[];
+ await withApp(async (url,init={}) => {
+  assert.equal(url,'/api/admin/users');
+  if(init.method==='PATCH') writes.push(JSON.parse(init.body));
+  return Response.json(response);
+ },async ({click}) => {
+  await click(document.querySelector('.user-access-row .edit-access'));
+  const section=document.querySelector('.overview-access-sections');
+  const check=label=>[...section.querySelectorAll('label')].find(node=>node.textContent.trim()===label)?.querySelector('input');
+  for(const label of ['Store Daily Sales','Leaderboard','Payment Insights','Store Health','Notification Center']) assert.ok(check(label),label);
+  await click(check('Leaderboard'));
+  await click(check('Notification Center'));
+  await click([...document.querySelectorAll('.access-modal button')].find(button=>button.textContent.trim()==='Save user access'));
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].moduleAccessMode,'role_default');
+  assert.deepEqual(writes[0].overviewSections,{overview_leaderboard:true,notificationCenter:false});
+  assert.deepEqual(writes[0].enabledModules,['overview','packages']);
+  assert.deepEqual(response.clientDefaults,['overview','packages']);
+ });
+});

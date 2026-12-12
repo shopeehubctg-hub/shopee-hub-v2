@@ -429,7 +429,7 @@ export default function Home() {
   const showStoreHealth = section === "overview" && Boolean(storeId) && allowedSections.includes("health");
   const canViewLeaderboard = salesOverview && allowedSections.includes("overview_leaderboard");
   const showPaymentInsights = salesOverview && allowedSections.includes("overview_payment_gateway");
-  const canViewSales = allowedSections.includes("overview_store_sales");
+  const canViewSales = salesOverview && allowedSections.includes("overview_store_sales");
   const currentHealthHighlight = healthHighlight?.storeId === storeId && healthHighlight.revision === dataRevision ? healthHighlight : undefined;
   const currentRankingHighlight = rankingHighlight?.revision === dataRevision ? rankingHighlight : undefined;
   const overviewHighlights = (showStoreHealth || canViewLeaderboard) && <div className="overview-mobile-highlights">
@@ -485,21 +485,23 @@ export default function Home() {
       {section === VOUCHER_PREVIEW_SECTION && canViewVoucherPreview && <VoucherPerformancePreview refreshKey={dataRevision} />}
       {needsModuleData&&!storeId?<div className="card" role="status">No stores are available. Select or add a store to view this module.</div>:!moduleReady?(currentModule?.error?<div className="card" role="alert"><p>{currentModule.error}</p><button type="button" onClick={()=>setModuleRetry(value=>value+1)}>Retry module</button></div>:<ModuleLoading/>):stagingSnapshotUnavailable?<div className="card" role="status"><h2>No data</h2><p>No Staging snapshot is available for this store.</p></div>:<>
       {section === "overview" && <div className="overview-flow">
-        <div className={`overview-performance${salesOverview && (showStoreHealth || canViewLeaderboard || allStoresSelected) ? " has-rail" : ""}`}>
-          {salesOverview && <div id="overview-sales" tabIndex={-1}>
+        <div className={`overview-performance${canViewSales && (showStoreHealth || canViewLeaderboard) ? " has-rail" : ""}`}>
+          {canViewSales && <div id="overview-sales" tabIndex={-1}>
             {allStoresSelected
               ? <OverviewSales refreshKey={dataRevision} canView={canViewSales} highlights={overviewHighlights}/>
               : <OverviewStoreSales key={storeId} storeId={storeId} refreshKey={dataRevision} canView={canViewSales} highlights={overviewHighlights}/>}
           </div>}
           <div className="overview-performance-rail">
             {showStoreHealth && <OverviewStoreHealth key={storeId} storeId={storeId} refreshKey={dataRevision} onHighlight={setHealthHighlight}/>}
-            {salesOverview && (canViewLeaderboard || allStoresSelected) &&
+            {canViewLeaderboard &&
               <OverviewLiveLeaderboard canView={canViewLeaderboard} refreshKey={dataRevision} onHighlight={setRankingHighlight}/>}
           </div>
         </div>
         {showPaymentInsights &&
           <PaymentGateway key={`payment-gateway:${storeId}`} storeId={storeId} storePlatform={store?.platform} refreshKey={dataRevision}/>}
-        <OverviewMobileNavigation sales={salesOverview} leaderboard={canViewLeaderboard}
+        {!canViewSales && !canViewLeaderboard && !showStoreHealth && !showPaymentInsights &&
+          <p className="card" role="status">No Overview reports are available for this account.</p>}
+        <OverviewMobileNavigation sales={canViewSales} leaderboard={canViewLeaderboard}
           health={showStoreHealth} payments={showPaymentInsights}/>
       </div>}
       {section==="packages" && <div className="page"><PackageControl canTrackPackageUpdates={canTrackPackageUpdates} key={packageActivityId ?? "packages"} initialHistoryId={packageActivityId} draftOwner={shellData?.user.email} calculatorBatch={calculatorBatch?.owner===shellData?.user.email && calculatorBatch?.storeId===storeId ? calculatorBatch : null} onCalculatorExit={closeCalculatorBatch} highlightedIds={highlightedPackageIds} staging={isStaging} storePlatform={store?.platform} allowSamplePreview={data.access?.role==="superadmin"} storeId={storeSelectionMade?storeId:""} storeName={!storeSelectionMade?"No Store Selected":allStoresSelected?"All Accessible Stores":(store?.name ?? "Selected Store")} prefills={packagePrefills} standaloneCreate={standalonePackageCreate} draftStorageKey={packageDraftKey ? `package-draft:${packageDraftKey}` : undefined} onPrefillsAccepted={()=>setPackagePrefills([])} /></div>}

@@ -35,6 +35,7 @@ export const customerUsers = pgTable("customer_users", {
   storeAccessMode:text("store_access_mode", { enum:["all","selected"] }).notNull().default("all"),
   canManagePermissions:boolean("can_manage_permissions").notNull().default(false),
   canOpenDashboardUpload:boolean("can_open_dashboard_upload").notNull().default(false),
+  canViewNotificationCenter:boolean("can_view_notification_center").notNull().default(true),
   permissionsVersion:bigint("permissions_version", { mode:"number" }).notNull().default(0),
   createdAt:createdAt(),
 }, table=>[uniqueIndex("customer_user_email_idx").on(sql`lower(${table.email})`),index("customer_users_tenant_id_idx").on(table.tenantId)]);
@@ -198,6 +199,16 @@ export const packageUpdateReads = pgTable("package_update_reads", {
   userId: bigint("user_id", { mode: "number" }).notNull(),
   packageVersionId: text("package_version_id").notNull().references(() => packageVersions.id),
   readAt: timestamp("read_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+}, table => [
+  primaryKey({ columns: [table.tenantId, table.userId, table.packageVersionId] }),
+  foreignKey({ columns: [table.tenantId, table.userId], foreignColumns: [customerUsers.tenantId, customerUsers.id] }),
+]);
+
+export const packageNotificationSeen = pgTable("package_notification_seen", {
+  tenantId: text("tenant_id").notNull(),
+  userId: bigint("user_id", { mode: "number" }).notNull(),
+  packageVersionId: text("package_version_id").notNull().references(() => packageVersions.id),
+  seenAt: timestamp("seen_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
 }, table => [
   primaryKey({ columns: [table.tenantId, table.userId, table.packageVersionId] }),
   foreignKey({ columns: [table.tenantId, table.userId], foreignColumns: [customerUsers.tenantId, customerUsers.id] }),

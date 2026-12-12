@@ -16,7 +16,7 @@ beforeEach(()=>{
   globalThis.__permissionActor={email:'owner@test.local'};
   globalThis.__permissionRest=async(path,options)=>{
     if(path==='rpc/permission_effective_stores'){const b=JSON.parse(options.body),u=state.users.find(user=>user.id===b.p_user_id);return state.tenantActive&&u?.active?state.stores.filter(store=>u.role==='superadmin'||u.store_access_mode==='all'||state.assignments.some(a=>a.user_id===u.id&&a.store_id===store.id)).map(store=>store.id):[];}
-    if(options?.method==='POST'&&path==='rpc/save_user_access'){state.writes.push({path,body:JSON.parse(options.body)});if(state.rpcError)throw Error(state.rpcError);return {saved:true};}
+    if(options?.method==='POST'&&['rpc/save_user_access','rpc/save_user_access_with_overview_sections'].includes(path)){state.writes.push({path,body:JSON.parse(options.body)});if(state.rpcError)throw Error(state.rpcError);return {saved:true};}
     if(options?.method==='POST'&&path==='customer_users'){state.writes.push({path,body:JSON.parse(options.body)});return;}
     assert.equal(options?.method===undefined||['rpc/account_store_setup_v2_available','rpc/account_registered_names_available'].includes(path),true,`Unexpected mutation: ${path}`);
     state.reads.push(path);
@@ -117,4 +117,26 @@ test('GET loads complete permissions even when the REST cap is below the request
   assert.deepEqual(state.writes, []);
   state.failLaterPage = true;
   assert.equal((await GET()).status, 503);
+});
+
+test('explicit role-default sections and notification access use one authenticated atomic write', async () => {
+ const payload = {
+  id:2, displayName:'Manager', role:'manager', active:true, moduleAccessMode:'role_default',
+  enabledModules:['overview','packages'], storeAccessMode:'selected', storeIds:['store-a'],
+  canManagePermissions:false, expectedVersion:0, requestId:'c35a453c-ec91-4f42-87fa-d4a8ed90cb85',
+  overviewSections:{overview_leaderboard:true,notificationCenter:false},
+ };
+ assert.equal((await PATCH(request({...payload,overviewSections:{custom:true}}))).status,400);
+ globalThis.__permissionActor={email:'delegate@test.local'};
+ assert.equal((await PATCH(request(payload))).status,403);
+ assert.equal(state.writes.length,0);
+ globalThis.__permissionActor={email:'owner@test.local'};
+ assert.equal((await PATCH(request(payload))).status,200);
+ assert.equal(state.writes.length,1);
+ const [{path,body}]=state.writes;
+ assert.equal(path,'rpc/save_user_access_with_overview_sections');
+ assert.deepEqual(body.p_sections,payload.overviewSections);
+ assert.deepEqual(body.p_payload.enabledModules,['overview','packages']);
+ assert.equal(body.p_payload.moduleAccessMode,'role_default');
+ assert.ok(!('overviewSections' in body.p_payload));
 });

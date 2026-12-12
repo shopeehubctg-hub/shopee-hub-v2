@@ -14,13 +14,21 @@
 }
 .package-notification-dot {
   position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 9px;
-  height: 9px;
+  top: -4px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  padding-inline: 3px;
   border: 1px solid var(--card);
-  border-radius: 50%;
+  border-radius: 999px;
   background: var(--red);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 750;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 .package-notification-dialog {
   position: fixed;
@@ -86,3 +94,17 @@
     max-height: min(70dvh, 520px);
   }
 }
+
+.package-notification-actions {
+  display: flex;
+  justify-content: end;
+  padding-inline: 12px;
+}
+.package-notification-actions button {
+  min-height: 40px;
+  padding-inline: 4px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.package-notification-actions button:disabled { opacity: .65; cursor: default; }
+.package-updates-list li[data-unread="true"] .package-updates-main strong { color: var(--navy); font-weight: 760; }
