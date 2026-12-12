@@ -19,8 +19,8 @@ import { projectDriveFolders } from "./project-drive-folders";
 import { DashboardModuleBoundary, ModuleLoading } from "./dashboard-module-boundary";
 import { PackageUpdates } from "./package-updates";
 import { canUsePackageUpdates, type PackageUpdate } from "./package-updates-model";
-import { OverviewStoreHealth } from "./overview-store-health";
-import { OverviewLiveLeaderboard } from "./overview-live-leaderboard";
+import { OverviewStoreHealth, type OverviewHealthHighlight } from "./overview-store-health";
+import { OverviewLiveLeaderboard, type OverviewRankingHighlight } from "./overview-live-leaderboard";
 import { OverviewMobileNavigation } from "./overview-mobile-navigation";
 import "./overview-mobile.css";
 import { FeatureAnnouncementDialog } from "./feature-announcement-dialog";
@@ -132,6 +132,8 @@ export default function Home() {
   const [sidebarCollapsed,setSidebarCollapsed] = useState(false);
   const [shellData, setShellData] = useState<(DashboardResponse & { user: { email:string } }) | null>(null);
   const [dataRevision,setDataRevision]=useState(0);
+  const [healthHighlight,setHealthHighlight]=useState<OverviewHealthHighlight>();
+  const [rankingHighlight,setRankingHighlight]=useState<OverviewRankingHighlight>();
   const revisionCounter=useRef(0);
   const forceModuleRefresh=useRef<{revision:number;scope?:string}|null>(null);
   const [moduleRetry,setModuleRetry]=useState(0);
@@ -418,6 +420,16 @@ export default function Home() {
   const canViewLeaderboard = salesOverview && allowedSections.includes("overview_leaderboard");
   const showPaymentInsights = salesOverview && allowedSections.includes("overview_payment_gateway");
   const canViewSales = allowedSections.includes("overview_store_sales");
+  const currentHealthHighlight = healthHighlight?.storeId === storeId && healthHighlight.revision === dataRevision ? healthHighlight : undefined;
+  const currentRankingHighlight = rankingHighlight?.revision === dataRevision ? rankingHighlight : undefined;
+  const overviewHighlights = (showStoreHealth || canViewLeaderboard) && <div className="overview-mobile-highlights">
+    {showStoreHealth && <a href="#store-health" className={currentHealthHighlight?.attention ? "needs-attention" : undefined}>
+      <span>Store Health</span><strong>{currentHealthHighlight?.text ?? "View checks"}</strong>
+    </a>}
+    {canViewLeaderboard && <a href="#overview-leaderboard">
+      <span>Live Leaderboard</span><strong>{currentRankingHighlight?.text ?? "View ranks"}</strong>
+    </a>}
+  </div>;
   const nav = useMemo(() => {
     const allowed = new Set(data?.access?.enabledModules ?? []);
     if (allowed.has("health")) allowed.add("overview");
@@ -447,7 +459,7 @@ export default function Home() {
 
     <section className="workspace">
       {section!=="permissions"&&<header className="header">
-        <div><p className="kicker">{section==="account"?"SHOPEE HUB":"SHOPEE HUB PERFORMANCE"}{isStaging&&<span data-environment="staging"> · STAGING</span>}</p><h1>{section==="account"?"Account":section==="packages"&&!storeSelectionMade?"No Store Selected":allStoresSelected ? "All Stores" : (store?.name ?? (isStaging?"Selected Store":"J Packaging"))}</h1></div>
+        <div>{section==="overview" ? <><h1>Overview</h1><p className="overview-context">{allStoresSelected ? "All Stores" : store?.name ?? "Selected Store"}{isStaging && <span data-environment="staging"> · STAGING</span>}</p></> : <><p className="kicker">{section==="account"?"SHOPEE HUB":"SHOPEE HUB PERFORMANCE"}{isStaging&&<span data-environment="staging"> · STAGING</span>}</p><h1>{section==="account"?"Account":section==="packages"&&!storeSelectionMade?"No Store Selected":allStoresSelected ? "All Stores" : (store?.name ?? (isStaging?"Selected Store":"J Packaging"))}</h1></>}</div>
         {section!=="account"&&<div className="toolbar">
           <StoreProjectSelector stores={data?.stores??[]} storeId={storeId} onSelect={selectStore} revision={dataRevision} projectEndpoint="/api/store-projects" placeholder={section==="packages"&&!storeSelectionMade}/>
           <button onClick={()=>load(storeId,true)} disabled={loading}>{loading?"Updating…":"Update data"}</button>
@@ -457,14 +469,18 @@ export default function Home() {
       <DashboardModuleBoundary key={section}><Suspense fallback={<ModuleLoading/>}>
       {needsModuleData&&!storeId?<div className="card" role="status">No stores are available. Select or add a store to view this module.</div>:!moduleReady?(currentModule?.error?<div className="card" role="alert"><p>{currentModule.error}</p><button type="button" onClick={()=>setModuleRetry(value=>value+1)}>Retry module</button></div>:<ModuleLoading/>):stagingSnapshotUnavailable?<div className="card" role="status"><h2>No data</h2><p>No Staging snapshot is available for this store.</p></div>:<>
       {section === "overview" && <div className="overview-flow">
-        {salesOverview && <div id="overview-sales" tabIndex={-1}>
-          {allStoresSelected
-            ? <OverviewSales refreshKey={dataRevision} canView={canViewSales}/>
-            : <OverviewStoreSales key={storeId} storeId={storeId} refreshKey={dataRevision} canView={canViewSales}/>}
-        </div>}
-        {salesOverview && (canViewLeaderboard || allStoresSelected) &&
-          <OverviewLiveLeaderboard canView={canViewLeaderboard} refreshKey={dataRevision}/>}
-        {showStoreHealth && <OverviewStoreHealth key={storeId} storeId={storeId} refreshKey={dataRevision}/>}
+        <div className={`overview-performance${salesOverview && (showStoreHealth || canViewLeaderboard || allStoresSelected) ? " has-rail" : ""}`}>
+          {salesOverview && <div id="overview-sales" tabIndex={-1}>
+            {allStoresSelected
+              ? <OverviewSales refreshKey={dataRevision} canView={canViewSales} highlights={overviewHighlights}/>
+              : <OverviewStoreSales key={storeId} storeId={storeId} refreshKey={dataRevision} canView={canViewSales} highlights={overviewHighlights}/>}
+          </div>}
+          <div className="overview-performance-rail">
+            {salesOverview && (canViewLeaderboard || allStoresSelected) &&
+              <OverviewLiveLeaderboard canView={canViewLeaderboard} refreshKey={dataRevision} onHighlight={setRankingHighlight}/>}
+            {showStoreHealth && <OverviewStoreHealth key={storeId} storeId={storeId} refreshKey={dataRevision} onHighlight={setHealthHighlight}/>}
+          </div>
+        </div>
         {showPaymentInsights &&
           <PaymentGateway key={`payment-gateway:${storeId}`} storeId={storeId} storePlatform={store?.platform} refreshKey={dataRevision}/>}
         {salesOverview && canTrackPackageUpdates && allowedSections.includes("packages") &&

@@ -34,7 +34,11 @@ function StoreMetrics({row}: {row: OverviewStoreCheck}) {
   </dl>;
 }
 
-export function OverviewStoreHealth({storeId, refreshKey}: {storeId: string; refreshKey: number}) {
+export type OverviewHealthHighlight = {storeId: string; revision: number; text: string; attention: boolean};
+
+export function OverviewStoreHealth({storeId, refreshKey, onHighlight}: {
+  storeId: string; refreshKey: number; onHighlight?: (highlight: OverviewHealthHighlight) => void
+}) {
   const [retry, setRetry] = useState(0);
   const [showAll, setShowAll] = useState(false);
   const [result, setResult] = useState<{key: string; data?: OverviewStoreHealthDetail; error?: boolean; denied?: boolean}>();
@@ -63,8 +67,18 @@ export function OverviewStoreHealth({storeId, refreshKey}: {storeId: string; ref
     return () => controller.abort();
   }, [key, storeId]);
 
-  if (current?.denied) return null;
   const data = current?.data;
+  useEffect(() => {
+    if (!current || current.denied) return;
+    const attention = data?.counts.attention ?? 0;
+    const gaps = data ? data.counts.incomplete + data.counts.missing : 0;
+    const text = current.error ? "Unavailable" : !data?.reportedStores ? "No checks" : storeId === "all"
+      ? (attention ? `${attention} need attention` : gaps ? `${gaps} incomplete or missing` : "No flags")
+      : (attention ? "Needs attention" : gaps ? "Incomplete" : "No flags");
+    onHighlight?.({storeId, revision: refreshKey, text, attention: attention > 0});
+  }, [current, data, onHighlight, refreshKey, storeId]);
+
+  if (current?.denied) return null;
   const rows = data?.storeChecks ?? [];
   const selected = storeId === "all" ? undefined : rows[0];
   const visibleRows = showAll ? rows : rows.slice(0, initialStoreCount);
