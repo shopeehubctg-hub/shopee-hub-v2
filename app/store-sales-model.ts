@@ -1,3 +1,5 @@
+import type {MarketCode} from './markets';
+
 export type StoreSale={report_date:string;marketplace:string;currency:string;gross_revenue:string|number;canceled_orders:number;canceled_sales:string|number;synced_at:string};
 export type AccessibleStoreSale=Pick<StoreSale,'report_date'|'marketplace'|'currency'|'gross_revenue'|'synced_at'>&{store_id:string};
 const cents=(v:unknown)=>{
@@ -41,4 +43,63 @@ export function summarizeAccessibleStoreSales(rows:AccessibleStoreSale[],month:s
   return {report_date,day_all:dayAll/100,day_shopee:row.shopee/100,day_lazada:row.lazada/100,day_tiktok:row.tiktok/100,mtd_all:mtdAll/100,mtd_shopee:mtdShopee/100,mtd_lazada:mtdLazada/100,mtd_tiktok:mtdTiktok/100,synced_at:row.syncedAt,target:null,days_remaining:null,estimated_monthly:null,sales_difference:null,daily_sales_target:null,target_progress_pct:null};
  });
  return {rows:summary,latestDate:summary.at(-1)?.report_date??null};
+}
+
+export type ProjectMarketSales = {
+ market: MarketCode;
+ salesCents: number | null;
+ reportedStores: number;
+ storeCount: number;
+ storeDays: number;
+ expectedStoreDays: number;
+ throughDate: string | null;
+ status: 'ready' | 'missing' | 'needs-review';
+};
+
+export function summarizeProjectMarketSales(
+ market: ProjectMarketSales['market'],
+ storeIds: readonly string[],
+ rows: Array<StoreSale & {store_id: string}>,
+ month: string,
+ expectedDays: number,
+): ProjectMarketSales {
+ const byStore=new Map(storeIds.map(id=>[id,[] as StoreSale[]]));
+ const result:ProjectMarketSales={
+  market,salesCents:null,reportedStores:0,storeCount:storeIds.length,storeDays:0,
+  expectedStoreDays:storeIds.length*expectedDays,throughDate:null,status:'missing',
+ };
+ try {
+  for(const row of rows){
+   const store=byStore.get(row.store_id);
+   if(!store)throw Error('Unexpected store');
+   store.push(row);
+  }
+  let sales=0;
+  for(const store of byStore.values()){
+   if(!store.length)continue;
+   const summary=summarizeStoreSales(store,month);
+   sales+=summary.totals.salesCents;
+   if(!Number.isSafeInteger(sales))throw Error('Invalid total');
+   result.reportedStores++;
+   result.storeDays+=summary.days.filter(day=>Number(day.date.slice(-2))<=expectedDays).length;
+   if(summary.latest&&(!result.throughDate||summary.latest>result.throughDate))result.throughDate=summary.latest;
+  }
+  if(result.reportedStores)return {...result,salesCents:sales,status:'ready'};
+  return result;
+ }catch{
+  return {...result,reportedStores:0,storeDays:0,throughDate:null,status:'needs-review'};
+ }
+}
+
+export type SalesRegionReport = { month: string; markets: ProjectMarketSales[] };
+
+export function recordedMarketShares(markets: readonly ProjectMarketSales[]) {
+ const recorded=markets.flatMap(({market,salesCents,status})=>
+  status==='ready'&&salesCents!==null?[{market,salesCents}]:[]);
+ if(recorded.some(market=>!Number.isSafeInteger(market.salesCents)||market.salesCents<0))return new Map<MarketCode,number>();
+ const total=recorded.reduce((sum,market)=>sum+BigInt(market.salesCents),BigInt(0));
+ if(total===BigInt(0)||total>BigInt(Number.MAX_SAFE_INTEGER))return new Map<MarketCode,number>();
+ return new Map(recorded.map(market=>[market.market,
+  Number((BigInt(market.salesCents)*BigInt(1000)+total/BigInt(2))/total)/10,
+ ]));
 }

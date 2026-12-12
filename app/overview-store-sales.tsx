@@ -1,16 +1,17 @@
 'use client';
 import {useEffect,useState,type ReactNode} from 'react';
 import './overview-design.css';
+import type {ProjectMarketSales,SalesRegionReport} from './store-sales-model';
 import {chartUpperBound, OverviewChartPresentation} from './overview-chart-presentation';
 type Day={date:string;salesCents:number;canceledCents:number;canceledOrders:number;mtdCents:number};
-type Sales={store:{id:string;name:string};month:string;days:Day[];latest:string|null;coveredDays:number;elapsedDays:number;complete:boolean;totals:{salesCents:number;canceledCents:number;canceledOrders:number};updated:string|null};
+type Sales={store:{id:string;name:string};month:string;days:Day[];latest:string|null;coveredDays:number;elapsedDays:number;complete:boolean;totals:{salesCents:number;canceledCents:number;canceledOrders:number};updated:string|null;marketBreakdown?:ProjectMarketSales[]};
 const money=(cents:number|null)=>cents===null?'—':new Intl.NumberFormat('en-MY',{style:'currency',currency:'MYR'}).format(cents/100);
 const date=(s:string)=>new Date(s+'T00:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
-export function OverviewStoreSales({storeId,canView=false,refreshKey=0,highlights,paymentInsights}:{storeId:string;canView?:boolean;refreshKey?:number;highlights?:ReactNode;paymentInsights?:ReactNode}){
+export function OverviewStoreSales({storeId,canView=false,refreshKey=0,highlights,paymentInsights,onRegionSales}:{storeId:string;canView?:boolean;refreshKey?:number;highlights?:ReactNode;paymentInsights?:ReactNode;onRegionSales?:(report:SalesRegionReport|null)=>void}){
  const [data,setData]=useState<Sales|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[retry,setRetry]=useState(0),[mode,setMode]=useState<'daily'|'monthly'>('daily'),[selected,setSelected]=useState('');
- useEffect(()=>{const controller=new AbortController();Promise.resolve().then(()=>{if(controller.signal.aborted)return;setData(null);setSelected('');setError('');setLoading(Boolean(canView&&storeId&&storeId!=='all'));});if(!canView||!storeId||storeId==='all')return()=>controller.abort();
-  fetch('/api/overview/store-sales?storeId='+encodeURIComponent(storeId),{cache:'no-store',signal:controller.signal}).then(async r=>{const value=await r.json();if(!r.ok)throw Error(value.error||'Unable to load store sales.');if(value.store?.id!==storeId)throw Error('Store selection changed. Please retry.');if(!controller.signal.aborted)setData(value);}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();
- },[storeId,canView,refreshKey,retry]);
+ useEffect(()=>{const controller=new AbortController();Promise.resolve().then(()=>{if(controller.signal.aborted)return;setData(null);onRegionSales?.(null);setSelected('');setError('');setLoading(Boolean(canView&&storeId&&storeId!=='all'));});if(!canView||!storeId||storeId==='all')return()=>controller.abort();
+  fetch('/api/overview/store-sales?storeId='+encodeURIComponent(storeId),{cache:'no-store',signal:controller.signal}).then(async r=>{const value=await r.json();if(!r.ok)throw Error(value.error||'Unable to load store sales.');if(value.store?.id!==storeId)throw Error('Store selection changed. Please retry.');if(!controller.signal.aborted){setData(value);onRegionSales?.(value.marketBreakdown?.length?{month:value.month,markets:value.marketBreakdown}:null);}}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();
+ },[storeId,canView,refreshKey,retry,onRegionSales]);
  const visible=data?.store.id===storeId?data:null,days=visible?.days??[],current=days.find(d=>d.date===selected)??days.at(-1);
  const chart=Array.from({length:visible?.elapsedDays??0},(_,i)=>{const d=`${visible!.month}-${String(i+1).padStart(2,'0')}`;return {date:d,row:days.find(row=>row.date===d)};});
  const max=chartUpperBound(days.map(d=>mode==='daily'?d.salesCents:d.mtdCents), 100);
