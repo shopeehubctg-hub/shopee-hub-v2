@@ -49,9 +49,9 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
   const showCoFundAmounts = type === "all" || type === "Co-Fund";
   const totalUsed = reporting.reduce((total, month) => total + month.usedCents, 0);
   const totalRebate = reporting.reduce((total, month) => total + month.rebateCents, 0);
-  const peak = Math.max(1, ...reporting.map(month => month.orders));
   const partial = comparison.some(month => month.storesReported < month.storesExpected);
-  const monthGroups = [...new Set(vouchers.map(voucher => voucher.month))];
+  const totals = reporting.length > 0;
+  const numberOfMetrics = showCoFundAmounts ? 3 : 1;
 
   return <section className="voucher-preview" aria-labelledby="voucher-preview-title" aria-busy={!current}>
     <header className="voucher-preview-heading">
@@ -81,65 +81,54 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
       : current.error ? <div className="voucher-preview-state" role="alert">
         <p>{current.error}</p><button type="button" onClick={() => setRetry(value => value + 1)}>Retry</button>
       </div> : !stores.length ? <p className="voucher-preview-state" role="status">No authorized Shopee Malaysia stores.</p> : <>
-      <section className="voucher-preview-overview" aria-label="Voucher orders and Shopee rebate by month">
-        <div className="voucher-preview-total" aria-live="polite">
-          <h2>Orders using vouchers</h2>
-          {reporting.length > 0 ? <>
-            <strong>{count(totalOrders)}</strong>
-            {showCoFundAmounts && <dl className="voucher-preview-cofund">
-              <div><dt>Total CoFund Voucher Amount Used</dt><dd>{rebate(totalUsed)}</dd></div>
-              <div><dt>Total Shopee Rebate</dt><dd>{rebate(totalRebate)}</dd></div>
-            </dl>}
-            {partial && <p className="voucher-preview-scope">Totals reflect available reports.</p>}
-          </> : <p>No report imported for the selected period.</p>}
-        </div>
-        <ul className="voucher-preview-months" aria-label="Monthly comparison" aria-live="polite">
-          {comparison.map(month => {
-            const incomplete = month.storesReported < month.storesExpected;
-            const coverage = month.storesReported + "/" + month.storesExpected + " stores reporting";
-            return <li className="voucher-preview-month" key={month.month}>
-              <div className="voucher-preview-month-label">
-                <span>{monthName(month.month)}</span>
-                {month.storesReported > 0 && (incomplete
-                  ? <span className="voucher-preview-partial" aria-label={"Partial · " + coverage}>Partial · {month.storesReported}/{month.storesExpected}</span>
-                  : <small>{coverage}</small>)}
-              </div>
-              {month.storesReported > 0 ? <>
-                <div className="voucher-preview-track" aria-hidden="true">
-                  <span className={incomplete ? "voucher-preview-bar partial" : "voucher-preview-bar"}
-                    style={{width: 100 * month.orders / peak + "%"}}/>
-                </div>
-                <div className="voucher-preview-month-value"><b>{count(month.orders)} orders</b>{showCoFundAmounts && <small>{rebate(month.rebateCents)} rebate</small>}</div>
-              </> : <small className="voucher-preview-missing">Not imported</small>}
-            </li>;
-          })}
-        </ul>
-      </section>
+      <dl className="voucher-preview-total" aria-label="Selected period totals" aria-live="polite">
+        <div><dt>Orders using vouchers</dt><dd>{totals ? count(totalOrders) : "—"}</dd></div>
+        {showCoFundAmounts && <>
+          <div><dt>Total Co-Fund Used</dt><dd>{totals ? rebate(totalUsed) : "—"}</dd></div>
+          <div><dt>Total Shopee Rebate <small>50%</small></dt><dd>{totals ? rebate(totalRebate) : "—"}</dd></div>
+        </>}
+      </dl>
 
       <section className="voucher-preview-detail" aria-labelledby="voucher-preview-detail-title">
-        <div className="voucher-preview-detail-head">
-          <div>
-            <h2 id="voucher-preview-detail-title">Voucher breakdown</h2>
-            <p>Orders are counted once in monthly totals, even when vouchers are combined.</p>
-            {showCoFundAmounts && <p>Co-Fund amount used is the voucher amount × orders using it. Shopee rebate is 50% of that amount.</p>}
-          </div>
-          {vouchers.length > 0 && <span>{vouchers.length} voucher records</span>}
-        </div>
-        {vouchers.length ? <table className="voucher-preview-table" aria-labelledby="voucher-preview-detail-title">
-          <thead><tr><th scope="col">Voucher</th><th scope="col" className="voucher-preview-store">Store</th><th scope="col" aria-label="Orders using this voucher">Orders</th><th scope="col">Shopee rebate</th></tr></thead>
-          {monthGroups.map(month => <tbody key={month}>
-            <tr className="voucher-preview-table-month"><th scope="rowgroup" colSpan={4}>{monthName(month)}</th></tr>
-            {vouchers.filter(voucher => voucher.month === month).map(voucher => <tr key={voucher.storeId + "-" + voucher.code}>
-              <th scope="row">
-                <span>{voucher.name}</span>
-                <small>{voucher.code} · {voucher.type}{voucher.amountCents === null ? "" : " · " + rebate(voucher.amountCents) + " each"}</small>
-                <small className="voucher-preview-mobile-store">{voucher.store} · {voucher.from}–{voucher.to} {monthShortFormatter.format(dateFor(month))}</small>
-              </th>
-              <td className="voucher-preview-store">{voucher.store}<small>Valid {voucher.from}–{voucher.to} {monthShortFormatter.format(dateFor(month))}</small></td>
-              <td>{count(voucher.orders)}</td><td>{voucher.rebateCents === null ? "—" : rebate(voucher.rebateCents)}</td>
-            </tr>)}
-          </tbody>)}
-        </table> : <p className="voucher-preview-empty" role="status">No voucher report for these filters.</p>}
+        <header className="voucher-preview-detail-head">
+          <h2 id="voucher-preview-detail-title">Voucher details by month</h2>
+          {partial && totals && <p>Totals cover imported reports</p>}
+        </header>
+        <table className="voucher-preview-table" aria-labelledby="voucher-preview-detail-title">
+          <thead><tr>
+            <th scope="col">Voucher</th>
+            <th scope="col" className="voucher-preview-orders">Orders</th>
+            {showCoFundAmounts && <><th scope="col">Co-Fund Used</th><th scope="col">Shopee Rebate</th></>}
+          </tr></thead>
+          {comparison.map(month => {
+            const monthVouchers = vouchers.filter(voucher => voucher.month === month.month);
+            const imported = month.storesReported > 0;
+            return <tbody key={month.month}>
+              <tr className="voucher-preview-table-month">
+                <th scope="rowgroup">
+                  {monthName(month.month)}
+                  {imported && <small>{month.storesReported}/{month.storesExpected} stores reporting</small>}
+                </th>
+                {imported ? <>
+                  <td>{count(month.orders)}</td>
+                  {showCoFundAmounts && <><td>{rebate(month.usedCents)}</td><td>{rebate(month.rebateCents)}</td></>}
+                </> : <td colSpan={numberOfMetrics} className="voucher-preview-missing">Not imported</td>}
+              </tr>
+              {monthVouchers.map(voucher => <tr key={voucher.storeId + "-" + voucher.code}>
+                <th scope="row">
+                  <span>{voucher.name}</span>
+                  <small>{voucher.store} · {voucher.code}</small>
+                  <small>{voucher.type}{voucher.amountCents === null ? "" : " · " + rebate(voucher.amountCents) + " per order"} · {voucher.from}–{voucher.to} {monthShortFormatter.format(dateFor(month.month))}</small>
+                </th>
+                <td>{count(voucher.orders)}</td>
+                {showCoFundAmounts && <>
+                  <td>{voucher.usedCents === null ? "—" : rebate(voucher.usedCents)}</td>
+                  <td>{voucher.rebateCents === null ? "—" : rebate(voucher.rebateCents)}</td>
+                </>}
+              </tr>)}
+            </tbody>;
+          })}
+        </table>
       </section>
     </>}
   </section>;
