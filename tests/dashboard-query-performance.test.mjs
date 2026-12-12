@@ -57,6 +57,16 @@ test('Advertising uses authorized database balances and weighted totals; no cros
   const own=await (await GET(req('section=advertising'))).json();assert.equal(own.stores.length,1);assert.equal(own.adPerformance[0].spend,10);assert.equal(own.adTopUpOverview,null);
   const denied=await GET(req('section=advertising&storeId=store-b'));assert.equal(denied.status,403);assert.equal(state.sheetCalls,0);
 });
+test('Production keeps a missing ad balance unavailable without an external Sheet read',async t=>{
+  state.environment='production';state.balances=[];
+  const external=t.mock.method(globalThis,'fetch',async()=>Response.json([]));
+  const response=await GET(req('section=advertising&storeId=store-a'));
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.adBalance,null);
+  assert.equal(body.adPerformance[0].spend,10);
+  assert.equal(external.mock.callCount(),0);
+});
 test('30-second source cache shares facts only; explicit refresh, project and permission changes are honored',async()=>{
   await GET(req('section=advertising'));await GET(req('section=advertising'));
   assert.equal(state.calls.filter(path=>path.startsWith('ad_performance_daily?')).length,1);

@@ -11,7 +11,7 @@ import { supabaseRest } from "../../supabase-rest";
 import { aggregateAdPerformanceByDate, authorizedAdStoreIds, latestAdSyncTime } from "../../ad-performance.js";
 import { withoutAdCampaigns } from "../../dashboard-snapshot.js";
 import { shouldShowAllStoresTopUps, summarizeAllStoresTopUps } from "../../ad-topup-overview.js";
-import { balanceCsvColumns, isCurrentBalanceDate, parseAdBalance } from "../../ad-balance-validation.js";
+import { isCurrentBalanceDate } from "../../ad-balance-validation.js";
 import { canonicalStoreId, type RegistryStore } from "../../live-calendar-model";
 import { deploymentTarget } from "../../deployment-isolation";
 import { dashboardQueryPlan, dashboardSectionAllowed } from "../../dashboard-query-plan";
@@ -21,85 +21,7 @@ import {readPlatformVoucher} from "../../platform-voucher-server";
 
 export const dynamic = "force-dynamic";
 
-const AD_BALANCE_SHEET_CSV = "https://docs.google.com/spreadsheets/d/13NOwTGkbDjW8y869CvS6lr6H8I7XRn3I0urt_-rqkgs/export?format=csv&gid=421872532";
-const GOOGLE_SHEET_TIMEOUT_MS = 5_000;
-const adBalanceAliases: Record<string, string> = {
-  "Scale Story SG by CTG4u": "Scale Story SG",
-  "Zeero Skincare SG by CTG4u": "Zeero Skincare SG",
-  "LivAct Singapore": "livact.os.sg",
-  "Naturelish GoHerb SG": "Go Herb Singapore",
-  "SkinDae SG by CTG4u": "SkinDae SG",
-  "Kata Skincare Singapore": "KATA Singapore",
-  "MCS Skincare SG by CTG4u": "MCS Singapore",
-  "NomoQ by CTG4u": "NomoQ Malaysia",
-  "DrSmile Whitening SG by CTG4u": "Dr Smile Whitening SG by CTG4u.sg",
-  "Bonlife Singapore": "Bonlife SG",
-  "Naturelish Bugucare by CTG4u": "Bugucare by Naturelish",
-  "CTG4u Malaysia": "CTG4U Malaysia",
-  "Naturelish Uro360 by CTG4u": "Uro360 by CTG4u",
-  "NatureLish Recovit by CTG4u": "NatureLish Healthcare",
-  "Naturelish Recovit SG by CTG4u": "Naturelish Healthcare Singapore",
-  "MCS Skincare by CTG4u": "MCS Malaysia",
-  "Zeero Skincare Official": "Zeero MY",
-  "SkinDae MY by CTG4u": "SkinDae Official Store",
-  "Naturelish Eco Plus by CTG4u": "Eco Plus by Naturelish",
-  "Kata Skincare Malaysia": "KATA Marine Malaysia",
-};
-function parseCsvLine(line: string) {
-  const cells: string[] = [];
-  let cell = "";
-  let quoted = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const char = line[i];
-    if (char === '"' && quoted && line[i + 1] === '"') {
-      cell += '"';
-      i += 1;
-    } else if (char === '"') quoted = !quoted;
-    else if (char === "," && !quoted) {
-      cells.push(cell);
-      cell = "";
-    } else cell += char;
-  }
-  cells.push(cell);
-  return cells;
-}
-
-type SheetBalance = {balance:number;balanceDate:string;sourceStoreName:string;sourceUpdatedAt:null;syncStatus:"current"};
-
-async function readSheetBalances() {
-  const balances = new Map<string,SheetBalance>();
-  try {
-    const response = await fetch(AD_BALANCE_SHEET_CSV, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(GOOGLE_SHEET_TIMEOUT_MS),
-    });
-    if (!response.ok) return balances;
-    const [header,...lines] = (await response.text()).trim().split(/\r?\n/);
-    const columns=balanceCsvColumns(parseCsvLine(header));
-    if (!columns) return balances;
-    for (const line of lines) {
-      const row = parseCsvLine(line);
-      const balance=parseAdBalance(row[columns.balanceIndex]);
-      const balanceDate=row[columns.dateIndex]?.trim();
-      const sourceStoreName=row[columns.storeIndex]?.trim();
-      if (!isCurrentBalanceDate(balanceDate) || !sourceStoreName || balance === null) continue;
-      const record:SheetBalance = {balance,balanceDate,sourceStoreName,sourceUpdatedAt:null,syncStatus:"current"};
-      for (const name of new Set([sourceStoreName,adBalanceAliases[sourceStoreName] ?? sourceStoreName])) {
-        if (!balances.has(name) || balanceDate > balances.get(name)!.balanceDate) balances.set(name,record);
-      }
-    }
-    return balances;
-  } catch {
-    return balances;
-  }
-}
-
-function balanceForStore(balances:Map<string,SheetBalance>, ...names:string[]) {
-  return names.reduce<SheetBalance|null>((latest,name)=>{
-    const candidate=balances.get(name);
-    return candidate&&(!latest||candidate.balanceDate>latest.balanceDate)?candidate:latest;
-  },null);
-}
+type AdBalance = {balance:number;balanceDate:string;sourceStoreName:string;sourceUpdatedAt:null;syncStatus:"current"};
 
 function normalizeTopUpOwner(value?: string | null) {
   if (/client\s*approval/i.test(value ?? "")) return "client_approval";
@@ -176,9 +98,8 @@ async function readAdPerformance(storeIds:string[], tenantId:string, allStores:b
   }
 }
 
-type BalanceStore={id:string;name:string;sourceName?:string;bigsellerName?:string;storedName?:string;directoryName?:string;bigSellerName?:string};
-async function readBalances(visibleStores:BalanceStore[],tenantId:string) {
-  const result=new Map<string,SheetBalance>();
+async function readBalances(visibleStores:readonly {id:string}[],tenantId:string) {
+  const result=new Map<string,AdBalance>();
   if(!visibleStores.length)return result;
   const today=new Date(Date.now()+8*60*60*1000).toISOString().slice(0,10);
   const minimum=new Date(Date.parse(`${today}T00:00:00Z`)-3*86400000).toISOString().slice(0,10);
@@ -192,13 +113,6 @@ async function readBalances(visibleStores:BalanceStore[],tenantId:string) {
       result.set(row.store_id,{balance:cents/100,balanceDate:row.balance_date,sourceStoreName:row.source_store_name,sourceUpdatedAt:null,syncStatus:"current"});
     }
   } catch(error){console.error("[dashboard] Balance database read failed",error);}
-  if(deploymentTarget()==="staging"||visibleStores.every(store=>result.has(store.id)))return result;
-  const source=await readSheetBalances();
-  for(const store of visibleStores){
-    if(result.has(store.id))continue;
-    const value=balanceForStore(source,store.name,store.sourceName??"",store.bigsellerName??"",store.storedName??"",store.directoryName??"",store.bigSellerName??"");
-    if(value)result.set(store.id,value);
-  }
   return result;
 }
 
@@ -270,8 +184,8 @@ export async function GET(request: Request) {
     const snapshotRowsPromise=selectedStore&&plan.snapshot?supabaseRest<Array<{payload:Record<string,unknown>;imported_at:string}>>(`dashboard_snapshots?select=payload,imported_at&tenant_id=eq.${encodeURIComponent(membership.tenant_id)}&store_id=eq.${encodeURIComponent(selectedStore.id)}&order=imported_at.desc,id.desc&limit=1`):[];
     const canViewAdvertising=plan.advertising&&enabledModules.includes("advertising");
     const showTopUps=shouldShowAllStoresTopUps(allStoresRequested,membership.role,visibleStores.length,canViewAdvertising);
-    const [sheetBalances,productProfile,selectedCoFundVouchers,adPerformance,snapshotRows,actions] = await Promise.all([
-      canViewAdvertising&&(selectedStore||showTopUps)?readBalances(selectedStore?[selectedStore]:visibleStores,membership.tenant_id):Promise.resolve(new Map<string,SheetBalance>()),
+    const [balances,productProfile,selectedCoFundVouchers,adPerformance,snapshotRows,actions] = await Promise.all([
+      canViewAdvertising&&(selectedStore||showTopUps)?readBalances(selectedStore?[selectedStore]:visibleStores,membership.tenant_id):Promise.resolve(new Map<string,AdBalance>()),
       selectedStore&&plan.catalog?readCatalog(selectedStore.sourceName):Promise.resolve(null),
       selectedStore&&plan.vouchers?readCoFundVouchers(selectedStore.id,membership.tenant_id):Promise.resolve([]),
       readAdPerformance(authorizedAdStoreIds(visibleStores,selectedStore,canViewAdvertising),membership.tenant_id,allStoresRequested,plan.refresh),
@@ -281,11 +195,11 @@ export async function GET(request: Request) {
     const staticPayload=deploymentTarget()==="staging"?null:selectedStore?(storeSnapshots[selectedStore.sourceName]??storeSnapshots[selectedStore.bigsellerName]??null):null;
     const snapshotPayload=plan.snapshot?(snapshotRows[0]?.payload??staticPayload):null;
 
-    const sheetBalance=selectedStore?balanceForStore(sheetBalances,selectedStore.id):null;
+    const balance=selectedStore?balances.get(selectedStore.id):null;
     const adTopUpOverview=showTopUps?summarizeAllStoresTopUps(
       visibleStores.map(store=>({...store,topUpOwner:normalizeTopUpOwner(directory.byId.get(store.id)?.ads_top_up_owner)})),
       adPerformance.rows,
-      new Map(visibleStores.map(store=>[store.id,balanceForStore(sheetBalances,store.id)])),
+      new Map(visibleStores.map(store=>[store.id,balances.get(store.id)??null])),
     ):null;
     return dashboardResponse({
       customer: { id: "shopee-hub", name: "Shopee Hub" },
@@ -300,7 +214,7 @@ export async function GET(request: Request) {
       }),
       selectedStoreId: allStoresRequested ? "all" : selectedStore?.id ?? null,
       snapshot: snapshotPayload ? withoutAdCampaigns({ payload: snapshotPayload, importedAt: snapshotRows[0]?.imported_at ?? snapshotPayload.sourceUpdated ?? new Date().toISOString() }, canViewAdvertising) : null,
-      adBalance: canViewAdvertising && sheetBalance ? { ...sheetBalance, topUpOwner: normalizeTopUpOwner(selectedDirectory?.ads_top_up_owner) } : null,
+      adBalance: canViewAdvertising && balance ? { ...balance, topUpOwner: normalizeTopUpOwner(selectedDirectory?.ads_top_up_owner) } : null,
       adPerformance:adPerformance.daily,
       adPerformanceUpdatedAt:adPerformance.updatedAt,
       adTopUpOverview,
@@ -373,15 +287,15 @@ export async function GET(request: Request) {
   if (requestedStoreId && !allStoresRequested && !selectedStore) return Response.json({ error: "Store access denied" }, { status: 403 });
   const canViewAdvertising=plan.advertising&&enabledModules.includes("advertising");
   const showTopUps=shouldShowAllStoresTopUps(allStoresRequested,membership.role,visibleStores.length,canViewAdvertising);
-  const sheetBalancesPromise=canViewAdvertising&&(selectedStore||showTopUps)?readBalances(selectedStore?[selectedStore]:visibleStores,tenant.id):Promise.resolve(new Map<string,SheetBalance>());
+  const balancesPromise=canViewAdvertising&&(selectedStore||showTopUps)?readBalances(selectedStore?[selectedStore]:visibleStores,tenant.id):Promise.resolve(new Map<string,AdBalance>());
   const latest = !plan.snapshot||allStoresRequested ? [] : await db.select().from(dashboardSnapshots)
     .where(selectedStore
       ? and(eq(dashboardSnapshots.tenantId, tenant.id), eq(dashboardSnapshots.storeId, selectedStore.id))
       : eq(dashboardSnapshots.tenantId, tenant.id))
     .orderBy(desc(dashboardSnapshots.importedAt), desc(dashboardSnapshots.id))
     .limit(1);
-  const sheetBalances=await sheetBalancesPromise;
-  const sheetBalance = selectedStore ? balanceForStore(sheetBalances,selectedStore.id) : null;
+  const balances=await balancesPromise;
+  const balance = selectedStore ? balances.get(selectedStore.id) : null;
   const topUpOwner = selectedStore
     ? normalizeTopUpOwner(directoryById.get(selectedStore.id)?.adsTopUpOwner)
     : null;
@@ -415,7 +329,7 @@ export async function GET(request: Request) {
   const adTopUpOverview=showTopUps?summarizeAllStoresTopUps(
     visibleStores.map(store=>({...store,topUpOwner:normalizeTopUpOwner(directoryById.get(store.id)?.adsTopUpOwner)})),
     adPerformance.rows,
-    new Map(visibleStores.map(store=>[store.id,balanceForStore(sheetBalances,store.id)])),
+    new Map(visibleStores.map(store=>[store.id,balances.get(store.id)??null])),
   ):null;
   return dashboardResponse({
     customer: { id: tenant.id, name: tenant.name },
@@ -433,7 +347,7 @@ export async function GET(request: Request) {
     }),
     selectedStoreId: allStoresRequested ? "all" : (selectedStore?.id ?? null),
     snapshot: withoutAdCampaigns(latest[0] ?? null, canViewAdvertising),
-    adBalance: canViewAdvertising && sheetBalance ? { ...sheetBalance, topUpOwner } : null,
+    adBalance: canViewAdvertising && balance ? { ...balance, topUpOwner } : null,
     adPerformance:adPerformance.daily,
     adPerformanceUpdatedAt:adPerformance.updatedAt,
     adTopUpOverview,
