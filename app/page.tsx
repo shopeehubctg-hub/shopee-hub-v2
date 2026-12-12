@@ -3,7 +3,7 @@ import {CalculatorCountryAvailability} from "./calculator-country-availability";
 import {PortalSignOut} from "./portal-sign-out";
 import {SidebarNavigation} from "./sidebar-navigation";
 
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FakeSellerCase } from "./fake-seller-report";
 import {calculatorEntries,readBatchSession,writeBatchSession,type CalculatorBatch} from "./calculator-batch-entry";
 import type { PackagePrefill } from "./calculator-types";
@@ -23,6 +23,8 @@ import { PackageUpdates } from "./package-updates";
 import { canUsePackageUpdates, type PackageUpdate } from "./package-updates-model";
 import { OverviewStoreHealth, type OverviewHealthHighlight } from "./overview-store-health";
 import { OverviewLiveLeaderboard, type OverviewRankingHighlight } from "./overview-live-leaderboard";
+import { SalesByRegion } from "./sales-by-region";
+import type { SalesRegionReport } from "./store-sales-model";
 import { OverviewMobileNavigation } from "./overview-mobile-navigation";
 import "./overview-mobile.css";
 const PackageControl=lazy(()=>import("./package-control").then(module=>({default:module.PackageControl})));
@@ -135,6 +137,7 @@ export default function Home() {
   const [sidebarCollapsed,setSidebarCollapsed] = useState(false);
   const [shellData, setShellData] = useState<(DashboardResponse & { user: { email:string } }) | null>(null);
   const [dataRevision,setDataRevision]=useState(0);
+  const [regionSnapshot,setRegionSnapshot]=useState<{scope:string;report:SalesRegionReport}|null>(null);
   const [healthHighlight,setHealthHighlight]=useState<OverviewHealthHighlight>();
   const [rankingHighlight,setRankingHighlight]=useState<OverviewRankingHighlight>();
   const revisionCounter=useRef(0);
@@ -325,6 +328,7 @@ export default function Home() {
   function applyStoreSelection(id:string) {
     bootstrapController.current?.abort();++loadSequence.current;setLoading(false);
     setPackageActivityId(undefined);
+    if(id!==storeId)setRegionSnapshot(null);
     setStoreSelectionMade(true);setStoreId(id);
   }
   function selectStore(id:string){
@@ -430,6 +434,11 @@ export default function Home() {
   const canViewLeaderboard = salesOverview && allowedSections.includes("overview_leaderboard");
   const showPaymentInsights = salesOverview && allowedSections.includes("overview_payment_gateway");
   const canViewSales = salesOverview && allowedSections.includes("overview_store_sales");
+  const regionScope=JSON.stringify([data?.user.email,storeId,dataRevision]);
+  const receiveRegionSales=useCallback((report:SalesRegionReport|null)=>{
+    setRegionSnapshot(report?{scope:regionScope,report}:null);
+  },[regionScope]);
+  const regionReport=canViewSales&&regionSnapshot?.scope===regionScope?regionSnapshot.report:null;
   const currentHealthHighlight = healthHighlight?.storeId === storeId && healthHighlight.revision === dataRevision ? healthHighlight : undefined;
   const currentRankingHighlight = rankingHighlight?.revision === dataRevision ? rankingHighlight : undefined;
   const overviewHighlights = (showStoreHealth || canViewLeaderboard) && <div className="overview-mobile-highlights">
@@ -490,13 +499,14 @@ export default function Home() {
       {section === VOUCHER_PREVIEW_SECTION && canViewVoucherPreview && <VoucherPerformancePreview refreshKey={dataRevision} />}
       {needsModuleData&&!storeId?<div className="card" role="status">No stores are available. Select or add a store to view this module.</div>:!moduleReady?(currentModule?.error?<div className="card" role="alert"><p>{currentModule.error}</p><button type="button" onClick={()=>setModuleRetry(value=>value+1)}>Retry module</button></div>:<ModuleLoading/>):stagingSnapshotUnavailable?<div className="card" role="status"><h2>No data</h2><p>No Staging snapshot is available for this store.</p></div>:<>
       {section === "overview" && <div className="overview-flow">
-        <div className={`overview-performance${canViewSales && (showStoreHealth || canViewLeaderboard) ? " has-rail" : ""}`}>
+        <div className={`overview-performance${canViewSales && (regionReport || showStoreHealth || canViewLeaderboard) ? " has-rail" : ""}`}>
           {canViewSales && <div id="overview-sales" tabIndex={-1}>
             {allStoresSelected
-              ? <OverviewSales refreshKey={dataRevision} canView={canViewSales} highlights={overviewHighlights}/>
-              : <OverviewStoreSales key={storeId} storeId={storeId} refreshKey={dataRevision} canView={canViewSales} highlights={overviewHighlights}/>}
+              ? <OverviewSales refreshKey={dataRevision} canView={canViewSales} highlights={overviewHighlights} onRegionSales={receiveRegionSales}/>
+              : <OverviewStoreSales key={storeId} storeId={storeId} refreshKey={dataRevision} canView={canViewSales} highlights={overviewHighlights} onRegionSales={receiveRegionSales}/>}
           </div>}
           <div className="overview-performance-rail">
+            {regionReport&&<SalesByRegion key={regionScope} report={regionReport}/>}
             {showStoreHealth && <OverviewStoreHealth key={storeId} storeId={storeId} refreshKey={dataRevision} onHighlight={setHealthHighlight}/>}
             {canViewLeaderboard &&
               <OverviewLiveLeaderboard canView={canViewLeaderboard} refreshKey={dataRevision} onHighlight={setRankingHighlight}/>}

@@ -53,38 +53,3 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-
-.market-sales-breakdown .card-head {
-  align-items: baseline;
-  gap: 4px 12px;
-  flex-wrap: wrap;
-}
-.market-sales-breakdown .card-head .sales-muted,
-.market-sales-rows,
-.market-sales-row dd {
-  margin: 0;
-}
-.market-sales-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 12px;
-  padding-block: 12px;
-  border-top: 1px solid #e6ecef;
-}
-.market-sales-row dt { font-weight: 650; }
-.market-sales-row dd {
-  color: #0b4961;
-  text-align: end;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.market-sales-coverage {
-  grid-column: 1 / -1;
-  color: #536b7a;
-  font-size: 12px;
-}
-.market-sales-coverage:empty { display: none; }
-.market-sales-row .market-sales-coverage {
-  text-align: start;
-  font-weight: 400;
-}

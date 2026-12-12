@@ -63,3 +63,15 @@ test('Market Breakdown reads only enabled active authorized siblings and keeps n
   assert.equal(marketQueries.length,0);
  }finally{projectFixture=null;}
 });
+
+
+test('region shares use recorded sales and omit unknown or invalid denominators',()=>{
+ const shares=mod.module.exports.recordedMarketShares;
+ const market=(market,salesCents,status='ready')=>({market,salesCents,status});
+ assert.deepEqual(Object.fromEntries(shares([
+  market('MY',3),market('SG',1),market('TH',null,'missing'),market('PH',0),
+ ])),{MY:75,SG:25,PH:0});
+ assert.equal(shares([market('MY',0),market('SG',null,'needs-review')]).size,0);
+ assert.equal(shares([market('MY',100),market('SG',-1)]).size,0);
+ assert.equal(shares([market('MY',Number.MAX_SAFE_INTEGER),market('SG',1)]).size,0);
+});

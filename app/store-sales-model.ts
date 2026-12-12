@@ -90,3 +90,16 @@ export function summarizeProjectMarketSales(
   return {...result,reportedStores:0,storeDays:0,throughDate:null,status:'needs-review'};
  }
 }
+
+export type SalesRegionReport = { month: string; markets: ProjectMarketSales[] };
+
+export function recordedMarketShares(markets: readonly ProjectMarketSales[]) {
+ const recorded=markets.flatMap(({market,salesCents,status})=>
+  status==='ready'&&salesCents!==null?[{market,salesCents}]:[]);
+ if(recorded.some(market=>!Number.isSafeInteger(market.salesCents)||market.salesCents<0))return new Map<MarketCode,number>();
+ const total=recorded.reduce((sum,market)=>sum+BigInt(market.salesCents),BigInt(0));
+ if(total===BigInt(0)||total>BigInt(Number.MAX_SAFE_INTEGER))return new Map<MarketCode,number>();
+ return new Map(recorded.map(market=>[market.market,
+  Number((BigInt(market.salesCents)*BigInt(1000)+total/BigInt(2))/total)/10,
+ ]));
+}

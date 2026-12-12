@@ -3,6 +3,7 @@ import { getChatGPTUser } from '../../../chatgpt-auth';
 import { effectivePermissionModules } from '../../../permission-management';
 import { supabaseRest } from '../../../supabase-rest';
 import { summarizeAccessibleStoreSales,type AccessibleStoreSale } from '../../../store-sales-model';
+import {allMarketSales} from '../../../store-market-sales-server';
 export const dynamic='force-dynamic';
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 async function readStoreSales(path:string,max=10000){
@@ -38,15 +39,28 @@ const monthlyCompanySales=(rows:CompanySale[],endMonth:string)=>{
 };
 export async function GET(request:Request){
  try{
-  const actor=await getChatGPTUser();
-  if(!actor)return json({error:'Authentication required'},401);
+  const viewer=await getChatGPTUser();
+  if(!viewer)return json({error:'Authentication required'},401);
+  const actor=viewer;
   const members=await supabaseRest<Array<{id:number;tenant_id:string;role:'customer'|'manager'|'superadmin';active:boolean;module_access_mode:'role_default'|'custom';store_access_mode:'all'|'selected'}>>(`customer_users?select=id,tenant_id,role,active,module_access_mode,store_access_mode&email=eq.${encodeURIComponent(actor.email.toLowerCase())}&limit=1`);
-  const member=members[0];
-  if(!member?.active)return json({error:'Sales access required'},403);
+  const activeMember=members[0];
+  if(!activeMember?.active)return json({error:'Sales access required'},403);
+  const member=activeMember;
   const tenant=encodeURIComponent(member.tenant_id);
   const tenants=await supabaseRest<Array<{active:boolean}>>(`tenants?select=active&id=eq.${tenant}&limit=1`);
   if(!tenants[0]?.active)return json({error:'Active tenant access required'},403);
   const params=new URL(request.url).searchParams,requested=params.get('month'),period=params.get('period');
+  const wantsRegions=params.get('regions')==='1'&&!period;
+  const today=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
+  async function regionFields(month:string,authorized?:Set<string>){
+   if(!wantsRegions)return {};
+   try{
+    const next=new Date(month+'-01T00:00:00Z');next.setUTCMonth(next.getUTCMonth()+1);
+    const marketBreakdown=await allMarketSales(member.tenant_id,actor.email.toLowerCase(),
+     authorized??await restStoreAccessIds(member),month,next.toISOString().slice(0,10),today);
+    return marketBreakdown?{marketBreakdown}:{};
+   }catch{return {};}
+  }
   if(period&&period!=='monthly')return json({error:'Choose a valid period.'},400);
   if(requested&&!/^20\d{2}-(0[1-9]|1[0-2])$/.test(requested))return json({error:'Choose a valid month.'},400);
   if(member.role!=='superadmin'){
@@ -55,23 +69,30 @@ export async function GET(request:Request){
     supabaseRest<Array<{module_id:string;enabled:boolean}>>(`tenant_module_permissions?select=module_id,enabled&tenant_id=eq.${tenant}`),
    ]);
    if(!effectivePermissionModules(member,tenantRows,userRows).includes('overview_store_sales'))return json({error:'Store Daily Sales access required'},403);
-   const storeIds=[...await restStoreAccessIds(member)];
+   const authorized=await restStoreAccessIds(member);
+   const storeIds=[...authorized];
    if(!storeIds.length)return json({month:requested??'',latestDate:null,rows:[],sample:false,scope:'assigned',storeCount:0});
-   const storeFilter=`store_id=in.(${storeIds.map(encodeURIComponent).join(',')})`,today=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
+   const storeFilter=`store_id=in.(${storeIds.map(encodeURIComponent).join(',')})`;
    const latest=await supabaseRest<Array<{report_date:string}>>(`bigseller_store_daily?select=report_date&tenant_id=eq.${tenant}&${storeFilter}&report_date=lte.${today}&order=report_date.desc&limit=1`);
-   const month=requested||latest[0]?.report_date.slice(0,7)||'';if(!month)return json({month:'',latestDate:null,rows:[],sample:false,scope:'assigned',storeCount:storeIds.length});
+   const month=requested||latest[0]?.report_date.slice(0,7)||'';
+   if(!month)return json({month:wantsRegions?today.slice(0,7):'',latestDate:null,rows:[],sample:false,
+    scope:'assigned',storeCount:storeIds.length,...await regionFields(today.slice(0,7),authorized)});
    if(month>today.slice(0,7))return json({error:'Choose a valid month.'},400);
    const next=new Date(`${month}-01T00:00:00Z`);next.setUTCMonth(next.getUTCMonth()+1);
    if(period==='monthly'){
     const history=await readStoreSales(`bigseller_store_daily?select=store_id,report_date,marketplace,currency,gross_revenue::text,synced_at&tenant_id=eq.${tenant}&${storeFilter}&report_date=gte.${historyStart(month)}&report_date=lt.${next.toISOString().slice(0,10)}&report_date=lte.${today}&order=report_date.asc,store_id.asc`,50000);
     return json({period:'monthly',scope:'assigned',currency:'MYR',startMonth:historyStart(month).slice(0,7),endMonth:month,storeCount:storeIds.length,months:monthlyStoreSales(history,month)});
    }
-   const rows=await readStoreSales(`bigseller_store_daily?select=store_id,report_date,marketplace,currency,gross_revenue::text,synced_at&tenant_id=eq.${tenant}&${storeFilter}&report_date=gte.${month}-01&report_date=lt.${next.toISOString().slice(0,10)}&report_date=lte.${today}&order=report_date.asc,store_id.asc`);
-   return json({month,sample:false,scope:'assigned',storeCount:storeIds.length,...summarizeAccessibleStoreSales(rows,month)});
+   const [rows,regions]=await Promise.all([
+    readStoreSales(`bigseller_store_daily?select=store_id,report_date,marketplace,currency,gross_revenue::text,synced_at&tenant_id=eq.${tenant}&${storeFilter}&report_date=gte.${month}-01&report_date=lt.${next.toISOString().slice(0,10)}&report_date=lte.${today}&order=report_date.asc,store_id.asc`),
+    regionFields(month,authorized),
+   ]);
+   return json({month,sample:false,scope:'assigned',storeCount:storeIds.length,...summarizeAccessibleStoreSales(rows,month),...regions});
   }
   const latest=await supabaseRest<Array<{report_date:string}>>(`sales_overview_daily?select=report_date&tenant_id=eq.${tenant}&order=report_date.desc&limit=1`);
   const month=requested||latest[0]?.report_date.slice(0,7)||'';
-  if(!month)return json({month:'',latestDate:null,rows:[],sample:false});
+  if(!month)return json({month:wantsRegions?today.slice(0,7):'',latestDate:null,rows:[],sample:false,
+   ...await regionFields(today.slice(0,7))});
   const next=new Date(`${month}-01T00:00:00Z`);next.setUTCMonth(next.getUTCMonth()+1);
   if(period==='monthly'){
    const history=await readCompanySales(`sales_daily?select=report_date,platform,currency,mtd_gross_revenue::text,synced_at&tenant_id=eq.${tenant}&report_date=gte.${historyStart(month)}&report_date=lt.${next.toISOString().slice(0,10)}&order=report_date.asc`);
@@ -79,12 +100,13 @@ export async function GET(request:Request){
   }
   const bounds=`tenant_id=eq.${tenant}&report_date=gte.${month}-01&report_date=lt.${next.toISOString().slice(0,10)}`;
   const fields='report_date,day_all,day_shopee,day_lazada,day_tiktok,mtd_all,mtd_shopee,mtd_lazada,mtd_tiktok,synced_at,target,days_remaining,estimated_monthly,sales_difference,daily_sales_target,target_progress_pct';
-  const [rows,sources,currencies]=await Promise.all([
+  const [rows,sources,currencies,regions]=await Promise.all([
    supabaseRest<unknown[]>(`sales_overview_daily?select=${fields}&${bounds}&order=report_date.asc&limit=31`),
    supabaseRest<unknown[]>(`sales_daily?select=source&${bounds}&source=eq.staging-sample&limit=1`),
    supabaseRest<Array<{currency:string}>>(`sales_daily?select=currency&${bounds}&limit=124`),
+   regionFields(month),
   ]);
   if(currencies.some(r=>r.currency!=='MYR'))return json({error:'Sales currency needs review.'},503);
-  return json({month,latestDate:latest[0]?.report_date??null,rows,sample:sources.length>0,scope:'company'});
+  return json({month,latestDate:latest[0]?.report_date??null,rows,sample:sources.length>0,scope:'company',...regions});
  }catch{return json({error:'Unable to load sales. Please try again.'},503);}
 }

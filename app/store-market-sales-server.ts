@@ -6,14 +6,23 @@ import { supabaseRest } from './supabase-rest';
 
 type MarketSale = StoreSale & {store_id: string};
 
+type MarketScope={market:typeof MARKET_CODES[number];stores:string[]};
+type Directory={projects:StoreProject[];ungroupedStores:Array<{
+ id:string;market:typeof MARKET_CODES[number];serviceStatus:string;
+}>};
+
+async function readMarketDirectory(tenantId:string,actor:string) {
+ return supabaseRest<Directory>('rpc/read_store_projects',{
+  method:'POST',
+  body:JSON.stringify({p_tenant:tenantId,p_actor:actor,p_admin:false}),
+ });
+}
+
 export async function projectMarketSales(
  tenantId:string, actor:string, projectId:string, storeId:string, authorized:Set<string>,
  month:string, nextMonth:string, today:string,
 ):Promise<ProjectMarketSales[]|null>{
- const directory=await supabaseRest<{projects:StoreProject[]}>('rpc/read_store_projects',{
-  method:'POST',
-  body:JSON.stringify({p_tenant:tenantId,p_actor:actor,p_admin:false}),
- });
+ const directory=await readMarketDirectory(tenantId,actor);
  const project=directory.projects.find(item=>item.id===projectId);
  if(!project?.markets.some(market=>market.stores.some(store=>store.id===storeId&&store.serviceStatus==='active')))return null;
  const markets=MARKET_CODES.flatMap(market=>{
@@ -21,7 +30,30 @@ export async function projectMarketSales(
   const stores=country?.stores.filter(store=>store.serviceStatus==='active'&&authorized.has(store.id)).map(store=>store.id)??[];
   return stores.length?[{market,stores:[...new Set(stores)]}]:[];
  });
- if(markets.length<2)return null;
+ return markets.length>=2?readMarketSales(tenantId,markets,month,nextMonth,today):null;
+}
+
+export async function allMarketSales(
+ tenantId:string,actor:string,authorized:Set<string>,month:string,nextMonth:string,today:string,
+):Promise<ProjectMarketSales[]|null>{
+ if(!authorized.size)return null;
+ const directory=await readMarketDirectory(tenantId,actor);
+ // The database projection assigns market codes only to canonical Shopee storefronts.
+ const markets=MARKET_CODES.flatMap(market=>{
+  const stores=[
+   ...directory.ungroupedStores.filter(store=>store.market===market),
+   ...directory.projects.flatMap(project=>project.markets
+    .filter(country=>country.market===market&&country.enabled===true)
+    .flatMap(country=>country.stores)),
+  ].filter(store=>store.serviceStatus==='active'&&authorized.has(store.id)).map(store=>store.id);
+  return stores.length?[{market,stores:[...new Set(stores)]}]:[];
+ });
+ return markets.length?readMarketSales(tenantId,markets,month,nextMonth,today):null;
+}
+
+async function readMarketSales(
+ tenantId:string,markets:MarketScope[],month:string,nextMonth:string,today:string,
+):Promise<ProjectMarketSales[]>{
  const marketDays=month===today.slice(0,7)
   ? Math.max(0,Number(today.slice(-2))-1)
   : new Date(new Date(nextMonth+'T00:00:00Z').getTime()-86_400_000).getUTCDate();
