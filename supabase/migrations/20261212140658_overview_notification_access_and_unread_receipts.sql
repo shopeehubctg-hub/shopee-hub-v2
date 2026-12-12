@@ -12,6 +12,40 @@ create table public.package_notification_seen (
 alter table public.package_notification_seen enable row level security;
 revoke all on table public.package_notification_seen from public, anon, authenticated, service_role;
 
+-- Match the portal's existing effective access: explicit section grants depend on the member's
+-- actual Overview access. Role defaults continue to determine inherited Overview access.
+CREATE OR REPLACE FUNCTION public.permission_effective_modules(p_tenant text, p_user_id bigint)
+ RETURNS text[]
+ LANGUAGE sql
+ SET search_path TO ''
+AS $function$
+ with member as(select * from public.customer_users where id=p_user_id and tenant_id=p_tenant),
+ modules(id) as(select unnest(array['overview','design','calculator','packages','advertising','orders','health','protection','live_calendar','actions','overview_leaderboard','overview_leaderboard_all_stores','overview_store_sales','overview_payment_gateway'])),
+ base as(
+  select m.id from member u cross join modules m where m.id not like 'overview_%' and(
+   u.role='superadmin'
+   or exists(select 1 from public.user_module_permissions p where p.user_id=u.id and p.module_id=m.id and p.enabled and p.additive_grant)
+   or (m.id<>'health' and u.module_access_mode='custom' and exists(select 1 from public.user_module_permissions p where p.user_id=u.id and p.module_id=m.id and p.enabled and not p.additive_grant))
+   or (m.id='health' and u.role='customer' and u.module_access_mode='role_default'
+       and exists(select 1 from public.tenant_module_permissions t
+         where t.tenant_id=p_tenant and t.module_id='health' and t.enabled)
+       and not exists(select 1 from public.user_module_permissions p
+         where p.user_id=u.id and p.module_id='health' and p.exclude_inherited))
+   or (m.id<>'health' and u.module_access_mode='role_default' and case when m.id='live_calendar' then exists(select 1 from public.tenant_module_permissions t where t.tenant_id=p_tenant and t.module_id=m.id and t.enabled) else not exists(select 1 from public.tenant_module_permissions t where t.tenant_id=p_tenant and t.module_id=m.id and not t.enabled) end)
+  )
+ ), sections as(
+  select m.id from member u cross join modules m where m.id like 'overview_%' and(
+   u.role='superadmin' or(
+    exists(select 1 from base where id='overview')
+    and case when m.id='overview_leaderboard_all_stores' then
+      u.module_access_mode='custom' and exists(select 1 from public.user_module_permissions p where p.user_id=u.id and p.module_id=m.id and p.enabled and not p.additive_grant)
+      and exists(select 1 from public.user_module_permissions p where p.user_id=u.id and p.module_id='overview_leaderboard' and p.enabled and (p.additive_grant or u.module_access_mode='custom'))
+    else exists(select 1 from public.user_module_permissions p where p.user_id=u.id and p.module_id=m.id and p.enabled and (p.additive_grant or u.module_access_mode='custom')) end
+   )
+  )
+ ) select coalesce(array_agg(id order by id),array[]::text[]) from(select id from base union all select id from sections)x
+$function$;
+
 create or replace function public.save_user_access_with_overview_sections(
   p_tenant text, p_actor text, p_target_id bigint, p_payload jsonb, p_sections jsonb, p_dashboard_upload boolean
 )
@@ -20,8 +54,8 @@ declare
   actor_id bigint;
   original public.customer_users;
   saved public.customer_users;
-  before_modules text[];
-  after_modules text[];
+  base_modules text[];
+  final_modules text[];
   prior public.user_access_audit_log;
   v_request_id uuid;
   section_request_id uuid;
@@ -65,17 +99,16 @@ begin
     raise exception 'PERMISSION_REQUEST_CONFLICT';
   end if;
 
-  before_modules := public.permission_effective_modules(p_tenant,p_target_id);
   if p_dashboard_upload is null then
     perform public.save_user_access(p_tenant,p_actor,p_target_id,p_payload);
   else
     perform public.save_user_access_with_dashboard_upload(p_tenant,p_actor,p_target_id,p_payload,p_dashboard_upload);
   end if;
   select * into saved from public.customer_users where tenant_id=p_tenant and id=p_target_id;
-  after_modules := public.permission_effective_modules(p_tenant,p_target_id);
+  base_modules := public.permission_effective_modules(p_tenant,p_target_id);
 
   for item in select key,value::text::boolean as enabled from jsonb_each(p_sections - 'notificationCenter') order by key loop
-    if item.enabled and (not saved.active or not ('overview'=any(after_modules))
+    if item.enabled and (not saved.active or not ('overview'=any(base_modules))
       or (item.key='overview_store_sales' and (saved.store_access_mode<>'selected'
         or cardinality(public.permission_effective_stores(p_tenant,p_target_id))=0))) then
       raise exception 'PERMISSION_INVALID';
@@ -86,8 +119,19 @@ begin
       additive_grant=excluded.additive_grant,updated_at=excluded.updated_at;
   end loop;
 
+  final_modules := public.permission_effective_modules(p_tenant,p_target_id);
+  for item in select key,value::text::boolean as enabled from jsonb_each(p_sections - 'notificationCenter') loop
+    if item.enabled is distinct from (item.key=any(final_modules)) then
+      raise exception 'PERMISSION_INVALID';
+    end if;
+    if not item.enabled then
+      update public.feature_grant_notifications set acknowledged_at=now()
+        where tenant_id=p_tenant and user_id=p_target_id and module_id=item.key and acknowledged_at is null;
+    end if;
+  end loop;
+
   if p_sections ? 'notificationCenter' and (p_sections->>'notificationCenter')::boolean
-    and (not saved.active or not (array['overview','packages'] <@ after_modules)) then
+    and (not saved.active or not (array['overview','packages'] <@ base_modules)) then
     raise exception 'PERMISSION_INVALID';
   end if;
   update public.customer_users set
@@ -98,8 +142,8 @@ begin
   insert into public.user_access_audit_log
     (tenant_id,actor_user_id,target_user_id,actor_email,request_id,request_payload,before_value,after_value,result)
   values (p_tenant,actor_id,p_target_id,lower(p_actor),section_request_id,request_content,
-    jsonb_build_object('enabledModules',before_modules,'notificationCenter',original.can_view_notification_center),
-    jsonb_build_object('enabledModules',public.permission_effective_modules(p_tenant,p_target_id),
+    jsonb_build_object('enabledModules',base_modules,'notificationCenter',original.can_view_notification_center),
+    jsonb_build_object('enabledModules',final_modules,
       'notificationCenter',saved.can_view_notification_center),result);
   return result;
 end;
