@@ -463,6 +463,8 @@ export default function Home() {
         {section!=="account"&&<div className="toolbar">
           <StoreProjectSelector stores={data?.stores??[]} storeId={storeId} onSelect={selectStore} revision={dataRevision} projectEndpoint="/api/store-projects" placeholder={section==="packages"&&!storeSelectionMade}/>
           <button onClick={()=>load(storeId,true)} disabled={loading}>{loading?"Updating…":"Update data"}</button>
+          {salesOverview && canTrackPackageUpdates && allowedSections.includes("packages") &&
+            <PackageUpdates key={data.user.email} refreshKey={dataRevision} onOpen={openPackageUpdate}/>}
         </div>}
       </header>}
 
@@ -476,15 +478,13 @@ export default function Home() {
               : <OverviewStoreSales key={storeId} storeId={storeId} refreshKey={dataRevision} canView={canViewSales} highlights={overviewHighlights}/>}
           </div>}
           <div className="overview-performance-rail">
+            {showStoreHealth && <OverviewStoreHealth key={storeId} storeId={storeId} refreshKey={dataRevision} onHighlight={setHealthHighlight}/>}
             {salesOverview && (canViewLeaderboard || allStoresSelected) &&
               <OverviewLiveLeaderboard canView={canViewLeaderboard} refreshKey={dataRevision} onHighlight={setRankingHighlight}/>}
-            {showStoreHealth && <OverviewStoreHealth key={storeId} storeId={storeId} refreshKey={dataRevision} onHighlight={setHealthHighlight}/>}
           </div>
         </div>
         {showPaymentInsights &&
           <PaymentGateway key={`payment-gateway:${storeId}`} storeId={storeId} storePlatform={store?.platform} refreshKey={dataRevision}/>}
-        {salesOverview && canTrackPackageUpdates && allowedSections.includes("packages") &&
-          <PackageUpdates refreshKey={dataRevision} onOpen={openPackageUpdate}/>}
         <OverviewMobileNavigation sales={salesOverview} leaderboard={canViewLeaderboard}
           health={showStoreHealth} payments={showPaymentInsights}/>
       </div>}
