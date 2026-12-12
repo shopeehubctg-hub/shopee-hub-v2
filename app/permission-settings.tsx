@@ -7,7 +7,7 @@ import { StoreStatusControl } from "./store-status-control";
 import { StoreExchangeRateField } from "./store-exchange-rate-field";
 import { MARKET_CODES, MARKET_CONFIG, marketFromPlatform, type MarketCode } from "./markets";
 import { useFeePlans } from "./fee-plan-context";
-import { PORTAL_MODULES, OVERVIEW_LEADERBOARD_PERMISSION, OVERVIEW_STORE_SALES_PERMISSION, OVERVIEW_PAYMENT_GATEWAY_PERMISSION, RELEASABLE_PERMISSION_IDS, type PortalModuleId } from "./module-permissions";
+import { PORTAL_MODULES, OVERVIEW_LEADERBOARD_PERMISSION, OVERVIEW_STORE_SALES_PERMISSION, OVERVIEW_PAYMENT_GATEWAY_PERMISSION, OVERVIEW_SECTION_MODULES, RELEASABLE_PERMISSION_IDS, type OverviewSectionChanges, type PortalModuleId } from "./module-permissions";
 import { AccountSetupFields, accountSetupError, emptyAccountSetup, accountSetupPayload, resetAccountSetupSelection, malaysiaMonth, type AccountSetupDraft } from "./store-account-setup-fields";
 
 type Props = { staging?:boolean; accountSetupPreview?:boolean; initialEnabledModules: PortalModuleId[]; onStoreChanged?: () => void };
@@ -71,6 +71,8 @@ type PortalUser = {
   createdAt: string;
   canManagePermissions: boolean;
   canOpenDashboardUpload?: boolean;
+  canViewNotificationCenter?: boolean;
+  overviewSectionChanges?: OverviewSectionChanges;
   hasExplicitStoreHealth?: boolean;
   excludesInheritedStoreHealth?: boolean;
   storeHealthSelection?: boolean;
@@ -85,6 +87,7 @@ const SEPARATE_MODULES = [
 ] as const;
 const ACCESS_MODULES = [...PORTAL_MODULES, OVERVIEW_LEADERBOARD_PERMISSION, OVERVIEW_STORE_SALES_PERMISSION, OVERVIEW_PAYMENT_GATEWAY_PERMISSION];
 const BULK_FEATURES = [...ACCESS_MODULES, ...SEPARATE_MODULES];
+const OVERVIEW_SECTION_IDS = new Set<PortalModuleId>(["health", ...OVERVIEW_SECTION_MODULES.map(section => section.id)]);
 
 type PermissionAccess = { isSuperAdmin: boolean; canManageStores: boolean; canManageDefaults: boolean; grantableModules: PortalModuleId[] };
 type UserData = {
@@ -401,6 +404,19 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
         enabledModules = enabledModules.filter(id => id !== "health");
         if (storeHealthAccess) enabledModules.push("health");
       }
+      const overviewSections: OverviewSectionChanges = {};
+      if (isSuperAdmin && originalUser) {
+        if (editing.moduleAccessMode === "role_default") {
+          for (const {id} of OVERVIEW_SECTION_MODULES) {
+            const changed = editing.overviewSectionChanges?.[id];
+            if (changed !== undefined && changed !== originalUser.enabledModules.includes(id)) overviewSections[id] = changed;
+          }
+        }
+        if (editing.role === "manager" && editing.canViewNotificationCenter !== undefined &&
+            editing.canViewNotificationCenter !== originalUser.canViewNotificationCenter) {
+          overviewSections.notificationCenter = editing.canViewNotificationCenter;
+        }
+      }
       const payload = {
         id: editing.id, displayName: editing.displayName, active: editing.active,
         moduleAccessMode: isSuperAdmin ? editing.moduleAccessMode : "custom",
@@ -412,6 +428,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
         ...(isSuperAdmin && editing.role==="manager" &&
           Boolean(editing.canOpenDashboardUpload)!==Boolean(originalUser?.canOpenDashboardUpload)
           ? {canOpenDashboardUpload: Boolean(editing.canOpenDashboardUpload)} : {}),
+        ...(Object.keys(overviewSections).length ? { overviewSections } : {}),
         expectedVersion: editing.permissionsVersion,
       };
       const payloadText = JSON.stringify(payload);
@@ -1073,16 +1090,8 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                         Custom access
                       </button>
                     </div> : <p className="access-scope-note">Custom access</p>}
-                    {editing.moduleAccessMode !== "custom" && (dashboardUploadOption || allowStoreHealthCheck) &&
-                      <div className="access-check-grid modules">
-                        {allowStoreHealthCheck && <label>
-                          <input type="checkbox" checked={storeHealthChecked}
-                            disabled={saving || (!editing.active && !storeHealthChecked)}
-                            onChange={event => updateEditing({storeHealthSelection: event.currentTarget.checked})} />
-                          <span>Store Health</span>
-                        </label>}
-                        {dashboardUploadOption}
-                      </div>}
+                    {editing.moduleAccessMode !== "custom" && dashboardUploadOption &&
+                      <div className="access-check-grid modules">{dashboardUploadOption}</div>}
                     {isSuperAdmin && editing.role !== "superadmin" && (
                       <button type="button" className="edit-access" onClick={() => updateEditing({
                         moduleAccessMode: "custom", enabledModules: [...STANDARD_CLIENT_MODULES], storeHealthSelection: false,
@@ -1123,7 +1132,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                           </div>
                         </div>
                         <div className="access-check-grid modules">
-                        {grantableModules.map((module) => (
+                        {grantableModules.filter(module => !OVERVIEW_SECTION_IDS.has(module.id)).map((module) => (
                           <label key={module.id} style={module.id.startsWith("overview_")?{paddingLeft:24}:undefined}>
                             <input
                               type="checkbox"
@@ -1150,14 +1159,53 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                         ))}
                         {dashboardUploadOption}
                         </div>
-                        {editing.enabledModules.includes("overview_leaderboard")&&<label>Leaderboard stores
+                      </>
+                    )}
+                    <fieldset className="overview-access-sections">
+                      <legend>Overview sections</legend>
+                      <div className="access-check-grid modules">
+                        {OVERVIEW_SECTION_MODULES.map(module => {
+                          if (!isSuperAdmin && !grantableModules.some(option => option.id === module.id)) return null;
+                          const id = module.id;
+                          const custom = editing.moduleAccessMode === "custom";
+                          const checked = (custom ? undefined : editing.overviewSectionChanges?.[id]) ?? editing.enabledModules.includes(id);
+                          return <label key={id}>
+                            <input type="checkbox" checked={checked}
+                              disabled={saving || editing.role === "superadmin" || (!custom && !isSuperAdmin) ||
+                                (!checked && (!editing.active || !editing.enabledModules.includes("overview")))}
+                              onChange={event => {
+                                const enabled = event.currentTarget.checked;
+                                updateEditing(custom ? {enabledModules: enabled ? [...editing.enabledModules, id] : editing.enabledModules.filter(moduleId => moduleId !== id)} :
+                                  {overviewSectionChanges:{...editing.overviewSectionChanges,[id]:enabled}});
+                              }}/>
+                            <span>{module.label}</span>
+                          </label>;
+                        })}
+                        {(allowStoreHealthCheck || storeHealthChecked) && <label>
+                          <input type="checkbox" checked={storeHealthChecked}
+                            disabled={saving || editing.role === "superadmin" ||
+                              (!isSuperAdmin && !editing.hasExplicitStoreHealth) ||
+                              (!storeHealthChecked && (!allowStoreHealthCheck || !editing.active))}
+                            onChange={event => isSuperAdmin ? updateEditing({storeHealthSelection: event.currentTarget.checked}) :
+                              updateEditing({enabledModules: event.currentTarget.checked ? [...editing.enabledModules, "health"] : editing.enabledModules.filter(id => id !== "health")})}/>
+                          <span>Store Health</span>
+                        </label>}
+                        {isSuperAdmin && (editing.role === "manager" || editing.role === "superadmin") &&
+                          editing.canViewNotificationCenter !== undefined && <label>
+                          <input type="checkbox" checked={editing.role === "superadmin" || editing.canViewNotificationCenter}
+                            disabled={saving || editing.role === "superadmin" || (!editing.canViewNotificationCenter &&
+                              (!editing.active || !editing.enabledModules.includes("overview") || !editing.enabledModules.includes("packages")))}
+                            onChange={event => updateEditing({canViewNotificationCenter:event.currentTarget.checked})}/>
+                          <span>Notification Center</span>
+                        </label>}
+                      </div>
+                        {editing.moduleAccessMode === "custom" && editing.enabledModules.includes("overview_leaderboard")&&<label>Leaderboard stores
                           <select value={editing.enabledModules.includes("overview_leaderboard_all_stores")?"all":"assigned"} onChange={event=>updateEditing({enabledModules:event.target.value==="all"?[...editing.enabledModules.filter(id=>id!=="overview_leaderboard_all_stores"),"overview_leaderboard_all_stores"]:editing.enabledModules.filter(id=>id!=="overview_leaderboard_all_stores")})}>
                             <option value="assigned">Assigned stores only</option>
                             {(isSuperAdmin||access?.grantableModules.includes("overview_leaderboard_all_stores"))&&<option value="all">All participating stores</option>}
                           </select>
                         </label>}
-                      </>
-                    )}
+                    </fieldset>
                   </fieldset>
                   {userError && <p className="access-error" role="alert">{userError}</p>}
                   <button

@@ -26,6 +26,8 @@ test("the notification bell reflects the queue, opens details without acknowledg
 
   let status = 200;
   let fulfilled = false;
+  let read = false;
+  const token = "a".repeat(64);
   const calls = [];
   const opened = [];
   const first = {
@@ -39,12 +41,18 @@ test("the notification bell reflects the queue, opens details without acknowledg
     AbortController, Date, Intl, URLSearchParams,
     fetch: async (url, init) => {
       calls.push({url, init});
+      if (init.method === "POST") {
+        assert.deepEqual(JSON.parse(init.body), {readToken: token});
+        read = true;
+        return {status:200,ok:true,json:async () => ({marked:105})};
+      }
       const more = new URL(url, window.location.href).searchParams.has("before");
-      const result = status === 200
-        ? (more ? { entries: [{...first, versionId: "version-b", packageName: "Second Set", kind: "updated"}], next: null }
-          : { entries: fulfilled ? [] : [first], next: fulfilled ? null : next })
+      const item = {...first, notificationRead:read};
+      const page = status === 200
+        ? (more ? { entries: [{...item, versionId: "version-b", packageName: "Second Set", kind: "updated"}], next: null }
+          : { entries: fulfilled ? [] : [item], next: fulfilled ? null : next })
         : {};
-      return {status, ok: status === 200, json: async () => result};
+      return {status, ok: status === 200, json: async () => ({...page,unreadCount:fulfilled || read ? 0 : 105,readToken:token})};
     },
   });
   const {createRoot} = await import("react-dom/client");
@@ -56,8 +64,9 @@ test("the notification bell reflects the queue, opens details without acknowledg
     await render(1);
     const bell = document.querySelector(".package-notification-trigger");
     const drawer = document.querySelector("dialog");
-    assert.match(bell.getAttribute("aria-label"), /package updates pending/);
+    assert.match(bell.getAttribute("aria-label"), /105 unread/);
     assert.equal(drawer.open, false);
+    assert.equal(document.querySelector(".package-notification-dot").textContent,"99+");
     assert.equal(calls.length, 1);
     await act(async () => bell.click());
     assert.equal(drawer.open, true);
@@ -71,23 +80,29 @@ test("the notification bell reflects the queue, opens details without acknowledg
     assert.ok(document.querySelector(".package-notification-dot"));
     assert.equal(calls.length, 2, "opening an update uses local navigation, with no acknowledgement write");
 
-    fulfilled = true;
-    await render(2);
-    assert.equal(document.querySelector(".package-notification-dot"), null);
     await act(async () => bell.click());
-    assert.match(drawer.textContent, /No package updates to process/);
+    await act(async () => drawer.querySelector(".package-notification-actions button").click());
+    assert.equal(document.querySelector(".package-notification-dot"), null);
+    assert.match(drawer.textContent, /Starter Set/);
+    assert.equal(drawer.querySelector(".package-updates-list li").dataset.unread, "false");
+    assert.equal(calls.filter(({init}) => init.method === "POST").length,1);
     await act(async () => drawer.querySelector(".package-notification-close").click());
 
+    fulfilled = true;
+    await render(2);
+    await act(async () => document.querySelector(".package-notification-trigger").click());
+    assert.match(document.querySelector("dialog").textContent, /No package updates to process/);
+    await act(async () => document.querySelector(".package-notification-close").click());
+
     fulfilled = false;
+    read = false;
     await render(3);
     assert.ok(document.querySelector(".package-notification-dot"));
     status = 403;
     await render(4);
-    assert.equal(document.querySelector(".package-notification-dot"), null);
-    await act(async () => bell.click());
-    assert.match(drawer.textContent, /Could not load package updates/);
-    assert.doesNotMatch(drawer.textContent, /Starter Set|Second Set/);
-    assert.ok(calls.every(({url, init}) => url.startsWith("/api/package-updates?view=queue") && !init.method && init.cache === "no-store"));
+    assert.equal(document.querySelector(".package-notification-trigger"), null);
+    assert.doesNotMatch(document.body.textContent, /Starter Set|Second Set/);
+    assert.ok(calls.filter(({init}) => !init.method).every(({url, init}) => url.startsWith("/api/package-updates?view=queue") && init.cache === "no-store"));
   } finally {
     await act(async () => root.unmount());
     dom.window.close();
