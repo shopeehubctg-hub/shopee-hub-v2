@@ -604,3 +604,18 @@
 @media (prefers-reduced-motion: reduce) {
   #overview-sales .sales-chart-loading { animation: none; }
 }
+
+@media (max-width: 540px) {
+  #overview-sales .sales-target-card .sales-target-details {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #overview-sales .sales-target-card .sales-target-details > div {
+    display: grid;
+    align-content: start;
+    gap: 3px;
+    min-width: 0;
+  }
+  #overview-sales .sales-target-card .sales-target-details dd {
+    overflow-wrap: anywhere;
+  }
+}
