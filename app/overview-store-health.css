@@ -3,10 +3,13 @@
   gap: 10px;
   min-width: 0;
   padding: 14px 16px;
-  border: 1px solid #dce7ec;
+  border: 1px solid var(--line);
   border-radius: 16px;
-  --health-muted: #4d6373;
-  --health-alert: #a92b28;
+  --health-muted: color-mix(in srgb, var(--muted) 65%, var(--ink));
+  --health-tint: color-mix(in srgb, var(--navy) 7%, var(--card));
+  --health-line: color-mix(in srgb, var(--navy) 13%, var(--card));
+  --health-alert: color-mix(in srgb, var(--red) 83%, var(--ink));
+  --health-alert-tint: color-mix(in srgb, var(--red) 8%, var(--card));
 }
 
 .overview-health-head,
@@ -16,14 +19,22 @@
   align-items: baseline;
   gap: 4px 10px;
 }
-.overview-health-head { justify-content: space-between; }
-.overview-health-head h3 { color: var(--navy); margin: 0; font-size: 18px; }
-.overview-health-context, .overview-health-date, .overview-health-note {
+.overview-health-head {
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background-color: var(--navy);
+  background-image: linear-gradient(110deg, var(--navy) 30%, color-mix(in srgb, var(--navy) 86%, white));
+  color: white;
+}
+.overview-health-head h3 { color: inherit; margin: 0; font-size: 18px; }
+.overview-health-date { font-size: 12px; }
+.overview-health-date.is-old { color: color-mix(in srgb, var(--amber) 38%, white); }
+.overview-health-context, .overview-health-note {
   margin: 0;
   color: var(--health-muted);
   font-size: 12px;
 }
-.overview-health-date.is-old { color: #72511c; }
 .overview-health-link, .overview-health-expand {
   width: fit-content;
   border: 0;
@@ -36,12 +47,12 @@
 .overview-health-link { padding: 0; text-decoration: underline; }
 .overview-health-expand {
   min-height: 40px;
-  border: 1px solid #d6e4ea;
+  border: 1px solid var(--health-line);
   border-radius: 20px;
   padding: 7px 14px;
   font-size: 12px;
 }
-.overview-health-expand:hover { background: #edf5f7; }
+.overview-health-expand:hover { background: var(--health-tint); }
 .overview-health-expand:focus-visible,
 .overview-health-stores summary:focus-visible {
   outline: 2px solid var(--navy);
@@ -51,12 +62,12 @@
   display: grid;
   grid-template-columns: repeat(3,minmax(0,1fr));
   margin: 0;
-  background: #edf5f8;
-  border: 1px solid #e0ebf0;
+  background: var(--health-tint);
+  border: 1px solid var(--health-line);
   border-radius: 12px;
 }
 .overview-health-totals > div { padding: 9px 12px; }
-.overview-health-totals > div + div { border-inline-start: 1px solid #dbe8ee; }
+.overview-health-totals > div + div { border-inline-start: 1px solid var(--health-line); }
 .overview-health-totals dt { color: var(--health-muted); font-size: 12px; line-height: 1.3; }
 .overview-health-totals dd {
   margin: 3px 0 0;
@@ -69,7 +80,7 @@
 .overview-health-totals dd small { font-size: 12px; color: var(--health-muted); }
 .overview-health-totals .needs-attention dd { color: var(--health-alert); }
 .overview-health-stores { display: grid; min-width: 0; }
-.overview-health-stores details { min-width: 0; border-bottom: 1px solid #e4ecef; }
+.overview-health-stores details { min-width: 0; border-bottom: 1px solid var(--line); }
 .overview-health-stores summary {
   display: grid;
   grid-template-columns: minmax(0,1fr) auto auto;
@@ -99,14 +110,14 @@
   display: inline-block;
   padding: 3px 8px;
   border-radius: 14px;
-  background: #f0f3f5;
+  background: var(--paper);
   color: var(--health-muted);
   font-size: 11px;
   font-weight: 650;
   white-space: nowrap;
 }
-.overview-health-status.attention { background: #fff0ef; color: var(--health-alert); }
-.overview-health-status.no_flags { background: #edf5f8; color: var(--navy); }
+.overview-health-status.attention { background: var(--health-alert-tint); color: var(--health-alert); }
+.overview-health-status.no_flags { background: var(--health-tint); color: var(--navy); }
 .overview-health-metrics {
   display: grid;
   grid-template-columns: repeat(6,minmax(0,1fr));
@@ -114,10 +125,10 @@
   margin: 0;
   border-radius: 10px;
   overflow: hidden;
-  background: #e5edf0;
+  background: var(--health-line);
 }
 .overview-health-stores .overview-health-metrics { margin-bottom: 8px; }
-.overview-health-metrics > div { min-width: 0; background: #f3f7f9; padding: 8px; }
+.overview-health-metrics > div { min-width: 0; background: var(--health-tint); padding: 8px; }
 .overview-health-metrics dt { color: var(--health-muted); font-size: 11px; }
 .overview-health-metrics dd { margin: 3px 0 0; font-size: 14px; font-weight: 700; }
 .overview-health-metric { font-variant-numeric: tabular-nums; }
