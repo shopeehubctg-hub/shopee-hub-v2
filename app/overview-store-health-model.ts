@@ -23,6 +23,17 @@ export type OverviewStoreHealthData = {
   selectedStore: SelectedStore | null;
 };
 
+export type OverviewStoreCheck = {storeId: string; storeName: string; check: StoreHealthRow | null};
+export type OverviewStoreHealthDetail = OverviewStoreHealthData & {storeChecks: OverviewStoreCheck[]};
+
+export function detailStoreHealth(summary: OverviewStoreHealthData, data: StoreHealthData, eligible: ReadonlyMap<string, string>): OverviewStoreHealthDetail {
+  const byStore = new Map(data.stores.map(row => [row.storeId, row]));
+  const rank = {attention: 0, incomplete: 1, missing: 2, no_flags: 3};
+  const storeChecks = [...eligible].map(([storeId, storeName]) => ({storeId, storeName, check: byStore.get(storeId) ?? null}))
+    .sort((a, b) => rank[a.check?.state ?? "missing"] - rank[b.check?.state ?? "missing"] || a.storeName.localeCompare(b.storeName));
+  return {...summary, storeChecks};
+}
+
 const available = (row: StoreHealthRow) =>
   HEALTH_METRICS.filter(({key}) => row.metrics[key] !== null).length;
 const flagsFor = (row: StoreHealthRow, limit: number) =>

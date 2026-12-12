@@ -73,3 +73,34 @@ test('Overview health checks both modules and includes only active authorized Sh
  assert.equal(missing.counts.noFlags,0);
  assert.equal(missing.latestCheckDate,null);
 });
+
+test('full Overview health preserves Health-only access and returns six scoped metrics or an explicit missing check', async () => {
+ const req=(storeId='all')=>new Request('https://stage.test/api/store-health?view=overview&details=1&storeId='+storeId);
+ state.member.role='manager';
+ state.overviewGranted=true;
+ assert.equal((await api.GET(req())).status,403);
+ assert.ok(!state.reads.some(path=>path.startsWith('store_health_snapshots?')));
+ state.healthGranted=true;
+ state.overviewGranted=false;
+ state.registry=[{...registry[0],service_status:'active'},...['missing','foreign'].map(id=>({
+   id,tenant_id:'j-packaging',name:id,platform:'Shopee MY',service_status:'active',
+ }))];
+ state.allowedIds=['one','missing'];
+ state.health.push(metricRow({store_name:'foreign',rating:1}));
+ const response=await api.GET(req());
+ assert.equal(response.status,200);
+ assert.match(response.headers.get('cache-control'),/private.*no-store/);
+ const result=await response.json();
+ assert.deepEqual(result.storeChecks.map(row=>row.storeId),['one','missing']);
+ assert.deepEqual(result.storeChecks[0].check.metrics,{
+   penalty_points:0,nfr:0,lsr:0,fhr:100,response_rate:100,rating:4.95,
+ });
+ assert.deepEqual(result.storeChecks[0].check.flags,['response_rate']);
+ assert.equal(result.storeChecks[1].check,null);
+ assert.doesNotMatch(JSON.stringify(result),/foreign|secret|target_group/);
+ assert.equal((await api.GET(req('foreign'))).status,403);
+ const selected=await (await api.GET(req('one'))).json();
+ assert.deepEqual(selected.storeChecks.map(row=>row.storeId),['one']);
+ state.allowedIds=[];
+ assert.deepEqual((await (await api.GET(req())).json()).storeChecks,[]);
+});
