@@ -235,7 +235,7 @@ begin
       and not (p_action='revoke' and p_module in ('overview','health','overview_leaderboard','overview_leaderboard_all_stores','overview_store_sales','overview_payment_gateway') and exists(
         select 1 from public.user_module_permissions where user_id=target.id and enabled
           and (module_id=p_module or (p_module='overview_leaderboard' and module_id='overview_leaderboard_all_stores')
-            or (p_module='overview' and module_id='overview_payment_gateway'))
+            or (p_module='overview' and module_id in ('health','overview_payment_gateway')))
       ))
     then
       unchanged := unchanged+1;
@@ -265,6 +265,20 @@ begin
             updated_at=excluded.updated_at;
       end loop;
       expected_modules := before_modules || added_modules;
+      if p_module='overview' then
+        -- Restoring a parent can also restore previously assigned, dormant child grants.
+        expected_modules := expected_modules || array(
+          select p.module_id from public.user_module_permissions p
+          where p.user_id=target.id and p.enabled and (
+            (p.module_id='health' and p.additive_grant)
+            or (p.module_id in ('overview_leaderboard','overview_store_sales','overview_payment_gateway')
+              and (p.additive_grant or target.module_access_mode='custom'))
+            or (p.module_id='overview_leaderboard_all_stores' and not p.additive_grant and target.module_access_mode='custom'
+              and exists(select 1 from public.user_module_permissions lb where lb.user_id=target.id
+                and lb.module_id='overview_leaderboard' and lb.enabled))
+          )
+        );
+      end if;
     else
       if p_module='health' then
         insert into public.user_module_permissions(user_id,module_id,enabled,additive_grant,exclude_inherited,updated_at)
@@ -274,7 +288,7 @@ begin
         update public.user_module_permissions set enabled=false,additive_grant=false,updated_at=now()
           where user_id=target.id and enabled
             and (module_id=p_module or (p_module='overview_leaderboard' and module_id='overview_leaderboard_all_stores')
-              or (p_module='overview' and module_id='overview_payment_gateway'));
+              or (p_module='overview' and module_id in ('health','overview_payment_gateway')));
       end if;
       if p_module=any(public.permission_effective_modules(p_tenant,target.id)) then
         update public.user_module_permissions set enabled=false,updated_at=now()
