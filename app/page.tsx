@@ -461,9 +461,15 @@ export default function Home() {
   </section></main>;
   return <main className={`app-shell${sidebarCollapsed?" sidebar-collapsed":""}${section==="overview"?" overview-shell":""}${section==="advertising"&&allStoresSelected?" advertising-all-shell":""}`}>
     <FeatureAnnouncementDialog />
+    <button type="button" className="sidebar-toggle"
+      aria-expanded={!sidebarCollapsed} aria-controls="dashboard-navigation"
+      aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+      title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+      onClick={() => setSidebarCollapsed(current => !current)}>
+      {sidebarCollapsed ? "›" : "‹"}
+    </button>
     <aside className="side">
       <div className="logo"><img src="/shopee-hub-logo-transparent.png" alt="ShopeeHub"/><small>STORE COMMAND CENTER</small></div>
-      <button className="sidebar-toggle" onClick={()=>setSidebarCollapsed(current=>!current)} aria-label={sidebarCollapsed?"Expand sidebar":"Collapse sidebar"} title={sidebarCollapsed?"Expand sidebar":"Collapse sidebar"}>{sidebarCollapsed?"›":"‹"}</button>
       <SidebarNavigation items={nav} section={section} onSelect={setSection} userKey={data.user.email} collapsed={sidebarCollapsed}/>
       <div className="fleet contact-card"><p>Contact Shopee Hub Specialist</p><strong>{allStoresSelected ? "Select a project" : (store?.contacts.length ? store.name : "Link unavailable")}</strong><div>{!allStoresSelected && store?.contacts.map(contact=><a key={contact.href} href={contact.href} target="_blank" rel="noopener noreferrer" title={contact.project}>{store.contacts.length > 1 ? contact.project : "Contact"} →</a>)}{!allStoresSelected && store?.storeGroupLink && <a href={store.storeGroupLink} target="_blank" rel="noopener noreferrer">Store group →</a>}</div></div>
       <p className="access">{data.access?.role === "superadmin" ? "Super Admin access" : "Private access"}<br/><b>{data.user.email}</b></p>
