@@ -110,7 +110,7 @@ export function PaymentGateway({ storeId, storePlatform, refreshKey }: { storeId
     }
   }
 
-  return <section id="payment-gateway" className="card pg-page" aria-labelledby="pg-title">
+  return <section id="payment-gateway" tabIndex={-1} className="card pg-page" aria-labelledby="pg-title">
     <header className="pg-heading">
       <div>
         <h2 id="pg-title">{OVERVIEW_PAYMENT_GATEWAY_PERMISSION.label}</h2>
