@@ -120,20 +120,42 @@
 .overview-health-status.no_flags { background: var(--health-tint); color: var(--navy); }
 .overview-health-metrics {
   display: grid;
-  grid-template-columns: repeat(6,minmax(0,1fr));
-  gap: 2px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
   margin: 0;
-  border-radius: 10px;
-  overflow: hidden;
-  background: var(--health-line);
 }
-.overview-health-stores .overview-health-metrics { margin-bottom: 8px; }
-.overview-health-metrics > div { min-width: 0; background: var(--health-tint); padding: 8px; }
-.overview-health-metrics dt { color: var(--health-muted); font-size: 11px; }
-.overview-health-metrics dd { margin: 3px 0 0; font-size: 14px; font-weight: 700; }
-.overview-health-metric { font-variant-numeric: tabular-nums; }
+.overview-health-stores .overview-health-metrics { margin: 2px 0 10px; }
+.overview-health-metrics > div {
+  display: grid;
+  align-content: space-between;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--health-line);
+  border-radius: 8px;
+  background: var(--health-tint);
+}
+.overview-health-metrics dt {
+  color: var(--health-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.overview-health-metrics dd { margin: 0; }
+.overview-health-metric {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  color: var(--navy);
+  font-size: 16px;
+  line-height: 1.25;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.overview-health-metric > span { white-space: nowrap; }
+.overview-health-metric[data-missing] { color: var(--health-muted); font-size: 12px; font-weight: 550; }
 .overview-health-metric.flagged { color: var(--health-alert); }
-.overview-health-metric small { margin-inline-start: 4px; font-size: 10px; font-weight: 650; }
+.overview-health-metric small { font-size: 10px; font-weight: 650; }
 
 @media (max-width: 680px) {
   .overview-health.card { padding: 12px; border-radius: 20px; }
@@ -141,5 +163,4 @@
   .overview-health-totals dt { font-size: 11px; }
   .overview-health-totals dd { font-size: 20px; }
   .overview-health-status { padding-inline: 6px; }
-  .overview-health-metrics { grid-template-columns: repeat(3,minmax(0,1fr)); }
 }
