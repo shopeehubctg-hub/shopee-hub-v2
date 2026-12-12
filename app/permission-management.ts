@@ -24,7 +24,7 @@ export function samePermissionOrigin(request: Request) {
 
 export function effectivePermissionModules(member: Pick<PermissionMember, "role" | "module_access_mode">,
   tenantRows: Array<{module_id: string; enabled: boolean}>, userRows: Array<{module_id: string; enabled: boolean; additive_grant?: boolean; exclude_inherited?: boolean}>) {
-  return effectiveAccessIds(member.role,member.module_access_mode,new Map(tenantRows.map(row=>[row.module_id,row.enabled])),new Set(userRows.filter(row=>row.enabled&&!row.additive_grant).map(row=>row.module_id)),new Set(userRows.filter(row=>row.enabled&&row.additive_grant).map(row=>row.module_id)),userRows.some(row=>row.module_id==="health"&&row.exclude_inherited));
+  return effectiveAccessIds(member.role,member.module_access_mode,new Map(tenantRows.map(row=>[row.module_id,row.enabled])),new Set(userRows.filter(row=>row.enabled&&!row.additive_grant).map(row=>row.module_id)),new Set(userRows.filter(row=>row.enabled&&row.additive_grant).map(row=>row.module_id)));
 }
 
 export async function permissionManagement(request?: Request): Promise<PermissionContext | {error: Response}> {
@@ -56,6 +56,7 @@ export function manageablePermissionUser(auth: PermissionContext, target: Permis
 export function permissionSaveError(error: unknown) {
   const message = error instanceof Error ? error.message : "";
   if(/STORE_SERVICE_INACTIVE|STORE_ACCESS_REGRANT_REQUIRED/.test(message))return Response.json({error:"This store is inactive or requires explicit access approval. Refresh the store selection."},{status:409});
+  if (/PERMISSION_OVERVIEW_REQUIRED/.test(message)) return Response.json({error:"Enable Overview before granting Store Health."}, {status:400});
   if (/PERMISSION_INHERITED_HEALTH/.test(message)) return Response.json({error:"Ask a Super Admin to edit this user’s inherited Store Health access."}, {status:403});
   if (/PERMISSION_ACCESS_DENIED|PERMISSION_SCOPE|PERMISSION_PROTECTED/.test(message)) return Response.json({error: "This change is outside your authorized access. Refresh Permission Settings."}, {status: 403});
   if (/PERMISSION_VERSION|PERMISSION_REQUEST_CONFLICT/.test(message)) return Response.json({error: "This user changed. Refresh Permission Settings before saving."}, {status: 409});

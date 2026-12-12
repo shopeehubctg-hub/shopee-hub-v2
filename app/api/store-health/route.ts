@@ -28,7 +28,7 @@ export async function GET(request:Request){
     const modules = await supabaseRest<string[]>('rpc/permission_effective_modules', {
       method:'POST',body:JSON.stringify({p_tenant:member.tenant_id,p_user_id:userId}),
     });
-    if (!modules.includes('health') || (overview && !details && !modules.includes('overview'))) {
+    if (!modules.includes('overview') || !modules.includes('health')) {
       return Response.json({error:'Store Health access is unavailable.'},{status:403,headers});
     }
   }

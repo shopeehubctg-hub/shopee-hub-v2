@@ -1,4 +1,4 @@
-import { ALL_PORTAL_MODULE_IDS, OVERVIEW_SECTION_MODULES, isClientDefaultEnabled } from "../../../module-permissions";
+import { CLIENT_DEFAULT_MODULE_IDS, OVERVIEW_SECTION_MODULES, isClientDefaultEnabled } from "../../../module-permissions";
 import { canonicalStoreId } from "../../../live-calendar-model";
 import { supabaseRest } from "../../../supabase-rest";
 import { supabaseConfig } from "../../../supabase-rest";
@@ -102,7 +102,7 @@ async function portalUsers(auth: PermissionContext){
     ),
   ]);
   const configured = new Map(tenantModules.map(row => [row.module_id, row.enabled]));
-  const clientDefaults = ALL_PORTAL_MODULE_IDS.filter(id => isClientDefaultEnabled(id, configured));
+  const clientDefaults = CLIENT_DEFAULT_MODULE_IDS.filter(id => isClientDefaultEnabled(id, configured));
   const allowedStores=tenantStores.filter(store=>auth.storeIds.includes(store.id));
   const exposedUsers=users.flatMap(user=>{
     const rows=moduleRows.filter(row=>row.user_id===user.id);
@@ -116,7 +116,6 @@ async function portalUsers(auth: PermissionContext){
       moduleAccessMode:user.module_access_mode,storeAccessMode:user.store_access_mode,createdAt:user.created_at,
       enabledModules,storeIds,canManagePermissions:user.role==="superadmin"||delegated,editable,
       hasExplicitStoreHealth:rows.some(row=>row.module_id==="health"&&row.enabled&&row.additive_grant),
-      excludesInheritedStoreHealth:rows.some(row=>row.module_id==="health"&&row.exclude_inherited),
       canOpenDashboardUpload:user.role==="manager"&&user.can_open_dashboard_upload===true,
       canViewNotificationCenter:user.can_view_notification_center,
       permissionsVersion:user.permissions_version}];

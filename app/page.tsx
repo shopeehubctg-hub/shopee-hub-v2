@@ -153,8 +153,8 @@ export default function Home() {
   );
   const allowedSections = shellData?.access?.enabledModules ?? [];
   const canViewVoucherPreview = shellData?.environment === "staging" && Boolean(shellData.access);
-  const canOpenOverview = allowedSections.includes("overview") || allowedSections.includes("health");
-  const fallbackSection = allowedSections[0] === "health" ? "overview" : allowedSections[0];
+  const canOpenOverview = allowedSections.includes("overview");
+  const fallbackSection = allowedSections[0];
   const canViewRequestedSection = requestedSection === VOUCHER_PREVIEW_SECTION ? canViewVoucherPreview
     : requestedSection === "live_sales_monitor" ? castEnvironment
     : requestedSection === "account" ? shellData?.access?.role === "superadmin"
@@ -426,7 +426,7 @@ export default function Home() {
   const visibleClientActionsBase = [...driveActions, ...clientActions];
   const visibleClientActions = generatedTopUpAction ? [generatedTopUpAction, ...visibleClientActionsBase.filter((action:ClientAction)=>action.type !== "Top-up" || !action.generated)] : visibleClientActionsBase;
   const fakeSellerCases = Array.isArray(live.fakeSellerCases) ? live.fakeSellerCases as FakeSellerCase[] : isStaging?[]:undefined;
-  const showStoreHealth = section === "overview" && Boolean(storeId) && allowedSections.includes("health");
+  const showStoreHealth = section === "overview" && canOpenOverview && Boolean(storeId) && allowedSections.includes("health");
   const canViewLeaderboard = salesOverview && allowedSections.includes("overview_leaderboard");
   const showPaymentInsights = salesOverview && allowedSections.includes("overview_payment_gateway");
   const canViewSales = salesOverview && allowedSections.includes("overview_store_sales");
@@ -442,7 +442,6 @@ export default function Home() {
   </div>;
   const nav = useMemo(() => {
     const allowed = new Set(data?.access?.enabledModules ?? []);
-    if (allowed.has("health")) allowed.add("overview");
     const items: (readonly [string, string])[] = PORTAL_MODULES.filter(({ id }) => id !== "health" && allowed.has(id)).map(({ id, label }) => [id, id === "packages" ? "Packages & Pricing" : label] as const);
     if (canWatchCast) items.push(["live_sales_monitor", "Live Sales Monitor"] as const);
     if (canViewVoucherPreview) items.push([VOUCHER_PREVIEW_SECTION, "Voucher Performance"] as const);
