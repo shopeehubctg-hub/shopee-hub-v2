@@ -801,11 +801,13 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
               <label className="directory-search"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input type="search" aria-label="Search stores" placeholder="Search stores…" value={storeSearch} onInput={event=>setStoreSearch(event.currentTarget.value)} onChange={event=>setStoreSearch(event.target.value)}/></label>
               <select aria-label="Filter stores by country" value={storeCountry} onChange={event=>setStoreCountry(event.target.value as "all"|MarketCode)}><option value="all">All countries</option>{MARKET_CODES.map(market=><option key={market} value={market}>{MARKET_CONFIG[market].name}</option>)}</select>
               <select aria-label="Filter stores by service status" value={storeService} onChange={event=>setStoreService(event.target.value)}><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Paused</option><option value="ended">Service ended</option></select>
-              {isSuperAdmin&&<button type="button" className="directory-billing-filter" aria-pressed={pendingBillingOnly} onClick={()=>{
-                if(!pendingBillingOnly){setStoreSearch("");setStoreCountry("all");setStoreService("all");}
-                setPendingBillingOnly(!pendingBillingOnly);
-              }}>Billing pending ({pendingBillingCount})</button>}
-              {(storeSearch||storeCountry!=="all"||storeService!=="all"||pendingBillingOnly)&&<button type="button" className="directory-clear" onClick={()=>{setStoreSearch("");setStoreCountry("all");setStoreService("all");setPendingBillingOnly(false);}}>Reset</button>}
+              {(isSuperAdmin||storeSearch||storeCountry!=="all"||storeService!=="all"||pendingBillingOnly)&&<div className="directory-filter-actions">
+                {isSuperAdmin&&<button type="button" className="directory-billing-filter" aria-pressed={pendingBillingOnly} onClick={()=>{
+                  if(!pendingBillingOnly){setStoreSearch("");setStoreCountry("all");setStoreService("all");}
+                  setPendingBillingOnly(!pendingBillingOnly);
+                }}>Billing pending ({pendingBillingCount})</button>}
+                {(storeSearch||storeCountry!=="all"||storeService!=="all"||pendingBillingOnly)&&<button type="button" className="directory-clear" onClick={()=>{setStoreSearch("");setStoreCountry("all");setStoreService("all");setPendingBillingOnly(false);}}>Reset</button>}
+              </div>}
             </div>
             <table className="store-directory-table" aria-label="Store directory"><colgroup><col/><col className="directory-country-col"/><col className="directory-platform-col"/><col className="directory-status-col"/><col className="directory-actions-col"/></colgroup><thead><tr><th scope="col">Store</th><th scope="col" className="directory-country">Country</th><th scope="col" className="directory-platform">Platform</th><th scope="col">Service</th><th scope="col" className="directory-actions">Actions</th></tr></thead><tbody>
             {visibleStores.map(store=> {

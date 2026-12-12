@@ -120,3 +120,17 @@
   font-weight: 700;
   white-space: nowrap;
 }
+
+.directory-filter-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 760px) {
+  .permission-page .directory-filters > select {
+    flex: 1 1 120px;
+    max-width: none;
+  }
+  .directory-filter-actions { flex-basis: 100%; }
+}
