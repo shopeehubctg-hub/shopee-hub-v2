@@ -30,6 +30,7 @@ const LiveCalendar=lazy(()=>import("./live-calendar").then(module=>({default:mod
 const AccountPanel=lazy(()=>import("./account-panel").then(module=>({default:module.AccountPanel})));
 const StoreHealth=lazy(()=>import("./store-health").then(module=>({default:module.StoreHealth})));
 const OverviewStoreSales=lazy(()=>import("./overview-store-sales").then(module=>({default:module.OverviewStoreSales})));
+const OverviewStoreHealth=lazy(()=>import("./overview-store-health").then(module=>({default:module.OverviewStoreHealth})));
 const OverviewSales=lazy(()=>import("./overview-sales").then(module=>({default:module.OverviewSales})));
 const LateShipmentOrders=lazy(()=>import("./late-shipment-orders").then(module=>({default:module.LateShipmentOrders})));
 const PaymentGateway=lazy(()=>import("./payment-gateway").then(module=>({default:module.PaymentGateway})));
@@ -433,6 +434,9 @@ export default function Home() {
   const target = live.target;
   const losses = live.losses;
   const fakeSellerCases = Array.isArray(live.fakeSellerCases) ? live.fakeSellerCases as FakeSellerCase[] : isStaging?[]:undefined;
+  const overviewHealth = salesOverview && allowedSections.includes("health")
+    ? <Suspense fallback={null}><OverviewStoreHealth key={storeId} storeId={allStoresSelected ? "all" : storeId} refreshKey={dataRevision} onOpen={() => setSection("health")}/></Suspense>
+    : undefined;
   const nav = useMemo(() => {
     const allowed = new Set(data?.access?.enabledModules ?? []);
     const items: (readonly [string, string])[] = PORTAL_MODULES.filter(({ id }) => allowed.has(id)).map(({ id, label }) => [id, id === "packages" ? "Packages & Pricing" : label] as const);
@@ -475,7 +479,7 @@ export default function Home() {
       {section === VOUCHER_PREVIEW_SECTION && canViewVoucherPreview && <VoucherPerformancePreview refreshKey={dataRevision} />}
       {needsModuleData&&!storeId?<div className="card" role="status">No stores are available. Select or add a store to view this module.</div>:!moduleReady?(currentModule?.error?<div className="card" role="alert"><p>{currentModule.error}</p><button type="button" onClick={()=>setModuleRetry(value=>value+1)}>Retry module</button></div>:<ModuleLoading/>):stagingSnapshotUnavailable?<div className="card" role="status"><h2>No data</h2><p>No Staging snapshot is available for this store.</p></div>:<>
       {salesOverview && canTrackPackageUpdates && allowedSections.includes("packages") && <PackageUpdates refreshKey={dataRevision} onOpen={openPackageUpdate} />}
-      {salesOverview && (allStoresSelected ? <OverviewSales refreshKey={dataRevision} canView={shellData?.access?.role==="superadmin"||shellData?.access?.enabledModules.includes("overview_store_sales")} canViewLeaderboard={shellData?.access?.role==="superadmin"||shellData?.access?.enabledModules.includes("overview_leaderboard")}/> : <OverviewStoreSales key={storeId} storeId={storeId} refreshKey={dataRevision} canView={shellData?.access?.role==="superadmin"||shellData?.access?.enabledModules.includes("overview_store_sales")}/>)}
+      {salesOverview && (allStoresSelected ? <OverviewSales healthSummary={overviewHealth} refreshKey={dataRevision} canView={shellData?.access?.role==="superadmin"||shellData?.access?.enabledModules.includes("overview_store_sales")} canViewLeaderboard={shellData?.access?.role==="superadmin"||shellData?.access?.enabledModules.includes("overview_leaderboard")}/> : <OverviewStoreSales healthSummary={overviewHealth} key={storeId} storeId={storeId} refreshKey={dataRevision} canView={shellData?.access?.role==="superadmin"||shellData?.access?.enabledModules.includes("overview_store_sales")}/>)}
       {salesOverview && allowedSections.includes("overview_payment_gateway") &&
         <PaymentGateway key={`payment-gateway:${storeId}`} storeId={storeId} storePlatform={store?.platform} refreshKey={dataRevision}/>}
       {section==="overview" && !salesOverview && <div className="page">
