@@ -71,11 +71,14 @@ test('sales UI uses latest MTD snapshot, uses latest month/platform, and disting
  for(const key of ['window','document','navigator','HTMLElement','Event','MouseEvent'])Object.defineProperty(globalThis,key,{configurable:true,value:dom.window[key]});
  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
  const {createRoot}=await import('react-dom/client');const root=createRoot(document.getElementById('root'));
+ const paymentInsights=React.createElement('section',{id:'payment-gateway'},'Payment Insights');
  let resolve;globalThis.fetch=(url)=>url.includes('live-leaderboard')?Promise.resolve({ok:true,json:async()=>({status:'pending',shops:[]})}):new Promise(r=>resolve=r);
- await act(async()=>root.render(React.createElement(OverviewSales,{canView:true})));
+ await act(async()=>root.render(React.createElement(OverviewSales,{canView:true,paymentInsights})));
+ assert.ok(document.querySelector('.overview-analysis #payment-gateway'));
  assert.match(document.body.textContent,/Loading sales/);assert.doesNotMatch(document.body.textContent,/No sales data/);
  const row=(day,mtd)=>({report_date:`2026-10-${day}`,synced_at:'2026-10-29T02:00:00Z',day_all:100,day_shopee:100,day_lazada:0,day_tiktok:null,mtd_all:mtd,mtd_shopee:mtd,mtd_lazada:0,mtd_tiktok:null,target:1000,days_remaining:3,estimated_monthly:310,sales_difference:700,daily_sales_target:233.33,target_progress_pct:30});
  await act(async()=>resolve({ok:true,json:async()=>({month:'2026-10',rows:[row('27',200),row('28',300)],sample:true})}));
+ assert.equal(document.querySelector('.sales-target-card').nextElementSibling.id,'payment-gateway');
  assert.match(document.body.textContent,/Sample data/);assert.match(document.querySelector('.sales-metrics').textContent,/300.00/);assert.doesNotMatch(document.querySelector('.sales-metrics').textContent,/500.00/);
  assert.equal(document.querySelector('.sales-toolbar select'),null);assert.equal(document.querySelector('input[type=month]'),null);
  assert.match(document.querySelector('[aria-label="Daily sales chart"]').getAttribute('aria-label'),/Daily/);

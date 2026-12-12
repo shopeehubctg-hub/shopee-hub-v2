@@ -21,8 +21,9 @@ function MetricValue({row, metric}: {row: OverviewStoreCheck; metric: HealthMetr
   const value = row.check?.metrics[metric] ?? null;
   const flagged = row.check?.flags.includes(metric);
   return <span className={flagged ? "overview-health-metric flagged" : "overview-health-metric"}
-    aria-label={flagged ? "Flagged: " + (value === null ? "Not available" : healthMetricText(value, metric)) : undefined}>
-    {healthMetricText(value, metric)}{flagged && <small>Flagged</small>}
+    data-missing={value===null || undefined}>
+    <span>{value===null ? "No data" : healthMetricText(value, metric)}</span>
+    {flagged && <small>Flagged</small>}
   </span>;
 }
 
@@ -85,9 +86,9 @@ export function OverviewStoreHealth({storeId, refreshKey, onHighlight}: {
   return <section id="store-health" tabIndex={-1} className="overview-health card" aria-labelledby="overview-health-title" aria-busy={!current}>
     <header className="overview-health-head">
       <h3 id="overview-health-title">Store Health</h3>
-      {data?.latestCheckDate && <span className={data.olderThanWeek ? "overview-health-date is-old" : "overview-health-date"}>
+      {data?.latestCheckDate && <time dateTime={data.latestCheckDate} className={data.olderThanWeek ? "overview-health-date is-old" : "overview-health-date"}>
         Checked {dateLabel(data.latestCheckDate)}
-      </span>}
+      </time>}
     </header>
     {!current ? <p className="overview-health-note" role="status">Loading store health…</p>
       : current.error ? <p className="overview-health-note" role="alert">Couldn't load store health. <button type="button" className="overview-health-link" onClick={() => setRetry(value => value + 1)}>Retry</button></p>

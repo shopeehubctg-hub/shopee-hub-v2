@@ -434,6 +434,8 @@ export default function Home() {
   const canViewLeaderboard = salesOverview && allowedSections.includes("overview_leaderboard");
   const showPaymentInsights = salesOverview && allowedSections.includes("overview_payment_gateway");
   const canViewSales = salesOverview && allowedSections.includes("overview_store_sales");
+  const paymentInsights = showPaymentInsights &&
+    <PaymentGateway key={storeId} storeId={storeId} storePlatform={store?.platform} refreshKey={dataRevision}/>;
   const regionScope=JSON.stringify([data?.user.email,storeId,dataRevision]);
   const receiveRegionSales=useCallback((report:SalesRegionReport|null)=>{
     setRegionSnapshot(report?{scope:regionScope,report}:null);
@@ -502,8 +504,8 @@ export default function Home() {
         <div className={`overview-performance${canViewSales && (regionReport || showStoreHealth || canViewLeaderboard) ? " has-rail" : ""}`}>
           {canViewSales && <div id="overview-sales" tabIndex={-1}>
             {allStoresSelected
-              ? <OverviewSales refreshKey={dataRevision} canView={canViewSales} highlights={overviewHighlights} onRegionSales={receiveRegionSales}/>
-              : <OverviewStoreSales key={storeId} storeId={storeId} refreshKey={dataRevision} canView={canViewSales} highlights={overviewHighlights} onRegionSales={receiveRegionSales}/>}
+              ? <OverviewSales refreshKey={dataRevision} canView={canViewSales} highlights={overviewHighlights} paymentInsights={paymentInsights} onRegionSales={receiveRegionSales}/>
+              : <OverviewStoreSales key={storeId} storeId={storeId} refreshKey={dataRevision} canView={canViewSales} highlights={overviewHighlights} paymentInsights={paymentInsights} onRegionSales={receiveRegionSales}/>}
           </div>}
           <div className="overview-performance-rail">
             {regionReport&&<SalesByRegion key={regionScope} report={regionReport}/>}
@@ -512,8 +514,7 @@ export default function Home() {
               <OverviewLiveLeaderboard canView={canViewLeaderboard} refreshKey={dataRevision} onHighlight={setRankingHighlight}/>}
           </div>
         </div>
-        {showPaymentInsights &&
-          <PaymentGateway key={`payment-gateway:${storeId}`} storeId={storeId} storePlatform={store?.platform} refreshKey={dataRevision}/>}
+        {!canViewSales && paymentInsights}
         {!canViewSales && !canViewLeaderboard && !showStoreHealth && !showPaymentInsights &&
           <p className="card" role="status">No Overview reports are available for this account.</p>}
         <OverviewMobileNavigation sales={canViewSales} leaderboard={canViewLeaderboard}

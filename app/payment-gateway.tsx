@@ -142,15 +142,12 @@ export function PaymentGateway({ storeId, storePlatform, refreshKey }: { storeId
           <div><dt>SPayLater share</dt><dd>{report.totalOrders ? shares.format(reportShare(report.spayLaterOrders, report.totalOrders)) : "—"}</dd></div>
         </dl>
         <p className="pg-period">{dayName.format(date(period.from))} – {dayName.format(date(period.to))}{coverageLabel && <span className={coverage?.reportingStores === coverage?.eligibleStores ? "" : "pg-coverage-partial"}>{coverageLabel}</span>}{data.sample && <span className="pg-sample">Staging sample data</span>}</p>
-        <details className="pg-details">
-          <summary>Payment breakdown</summary>
-          <div className="pg-breakdowns">
-            <Breakdown title="Payment Method Breakdown" column="Payment method" share="% of total" rows={report.methods} total={report.totalOrders} />
-            {report.spayLaterOrders
-              ? <Breakdown title="SPayLater Instalments" column="Instalment plan" share="% of SPayLater" rows={report.installments} total={report.spayLaterOrders} />
-              : <section className="pg-breakdown"><div className="pg-table-wrap"><h3>SPayLater Instalments</h3><p className="pg-status">No SPayLater orders this period.</p></div></section>}
-          </div>
-        </details>
+        <div className="pg-breakdowns">
+          <Breakdown title="Payment methods" column="Payment method" share="% of total" rows={report.methods} total={report.totalOrders} />
+          {report.spayLaterOrders
+            ? <Breakdown title="SPayLater Instalments" column="Instalment plan" share="% of SPayLater" rows={report.installments} total={report.spayLaterOrders} />
+            : <section className="pg-breakdown"><div className="pg-table-wrap"><h3>SPayLater Instalments</h3><p className="pg-status">No SPayLater orders this period.</p></div></section>}
+        </div>
       </>}
   </section>;
 }

@@ -22,7 +22,7 @@
 }
 .pg-controls select { background: var(--card); color: var(--ink); }
 .pg-controls .pg-download { background: var(--navy); color: white; font-size: 13px; font-weight: 700; }
-.pg-page :is(button, select, summary):focus-visible { outline: 2px solid var(--navy); outline-offset: 3px; }
+.pg-page :is(button, select):focus-visible { outline: 2px solid var(--navy); outline-offset: 3px; }
 .pg-summary {
   display: grid;
   grid-template-columns: repeat(3,minmax(0,1fr));
@@ -41,19 +41,9 @@
 .pg-status p, .pg-error { margin: 0; }
 .pg-status button { margin-top: 8px; }
 .pg-error { margin-top: 10px; color: var(--red); }
-.pg-details { margin-top: 8px; }
-.pg-details > summary {
-  width: fit-content;
-  padding: 10px 4px;
-  color: var(--navy);
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.pg-details > summary:hover { text-decoration: underline; }
 .pg-breakdowns {
   display: grid;
-  margin-top: 6px;
+  margin-top: 12px;
   grid-template-columns: repeat(2,minmax(0,1fr));
   gap: 12px;
 }
