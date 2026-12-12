@@ -55,9 +55,11 @@ export function applyAccountSettings(account:AccountResponse,settings:AccountSet
     row.mappingEffectiveMonth=currentMapping?.effective_month.slice(0,7)??null;row.rateEffectiveMonth=currentRule?.effective_month.slice(0,7)??null;
     row.rateRule=currentRule?.fee_rule??null;row.calculatedFee=null;
     if(currentRule?.market)row.market=currentRule.market;
-    if(currentRule?.input_currency)row.salesCurrency=currentRule.input_currency;
+    const inputCurrency=currentRule?.input_currency??current?.input_currency;
+    if(inputCurrency)row.salesCurrency=inputCurrency;
     row.clientType=currentRule?.client_type;row.rateCard=currentRule?.rate_card;
-    row.fxPolicy=currentRule?.fx_policy;row.fxRate=currentRule?.fx_rate;
+    const savedFx=currentRule?.fx_policy?currentRule:current;
+    row.fxPolicy=savedFx?.fx_policy;row.fxRate=savedFx?.fx_rate;
     row.calculationStatus=row.rateRule?'pending_statement':'pending_rule';
     if(currentMapping?.store_id&&storeNames.has(currentMapping.store_id)) { row.storeId=currentMapping.store_id;row.storeName=storeNames.get(currentMapping.store_id)!;row.mappingStatus='resolved';row.mappingReason='Manually selected by Super Admin';row.candidates=[{mappingId:'',username:'',storeId:currentMapping.store_id,storeName:row.storeName}];if(row.status==='pending_mapping')row.status=row.rateRule?'pending_statement':'pending_terms'; }
   }

@@ -7,8 +7,16 @@ export type PreviewRateSource={records:SourceRateMapping[];fxRates?:Array<{servi
 const emptySource:PreviewRateSource={records:[]};
 export function sourceProjectRate(row:AccountStoreRow,month:string,data:PreviewRateSource=emptySource){
  if(row.previewRateDefaultsEligible!==true)return undefined;
- const matches=data.records.filter(record=>record.rosterKey===row.rosterKey&&record.project===row.project&&record.currency===row.currency&&(!row.market||record.market===row.market)&&record.effectiveMonth<=month&&(row.currency==='MYR'||record.market==='SG'));
- return matches.length===1?matches[0]:undefined;
+ const matches=data.records.filter(record=>record.rosterKey===row.rosterKey&&record.project===row.project&&
+  (!row.market||record.market===row.market)&&record.effectiveMonth<=month);
+ const eligible=matches.filter(record=>{
+  if(record.currency===row.currency&&(row.currency==='MYR'||record.market==='SG'))return true;
+  // A legacy Internal SG unit can keep a MYR ledger with audited SGD sales and fixed FX.
+  return row.market==='SG'&&row.currency==='MYR'&&row.salesCurrency==='SGD'&&
+   record.market==='SG'&&record.currency==='SGD'&&record.clientType==='Internal'&&
+   record.fxPolicy==='fixed'&&record.fxRate==='3.2';
+ });
+ return eligible.length===1?eligible[0]:undefined;
 }
 export function projectSalesCurrency(row:AccountStoreRow):AccountCurrency{return row.salesCurrency??row.currency;}
 function bnmStore(row:AccountStoreRow){return row.previewMarketFxEligible===true&&((row.market==='TH'&&projectSalesCurrency(row)==='THB')||(row.market==='PH'&&projectSalesCurrency(row)==='PHP'));}

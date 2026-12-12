@@ -27,6 +27,7 @@ export function accountSaveError(error:unknown){
  const message=error instanceof Error?error.message:'';
  if(/VERSION_CONFLICT|REQUEST_CONFLICT|CARD_STALE|CARD_ARCHIVED/.test(message))return Response.json({error:'This rate card or record changed. Refresh and try again.'},{status:409});
  if(/ACCESS_DENIED/.test(message))return Response.json({error:'Super Admin access required'},{status:403});
+ if(/STORE_SETUP_INVALID/.test(message))return Response.json({error:'Check the market currency and exchange rate for each selected record. No rates were saved.'},{status:400});
  if(/ACCOUNT_INVALID|ACCOUNT_PAST_MONTH|CARD_INVALID|ACCOUNT_LOCKED/.test(message))return Response.json({error:'Check the rate card, selected records and effective Invoice Month.'},{status:400});
  if(/"code":"(PGRST202|PGRST204|PGRST205|42P01|42883|42703)"/.test(message))return Response.json({error:'Account saving is unavailable. No partial changes were saved.'},{status:503});
  return Response.json({error:'Unable to save Account. Please try again.'},{status:503});

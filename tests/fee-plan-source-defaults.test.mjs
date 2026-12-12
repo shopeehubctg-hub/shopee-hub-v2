@@ -30,3 +30,14 @@ test('project amounts select independent tiers even for a shared entity, never a
  const records=config.records.filter(record=>record.planId==='internal-new').slice(0,2);const [a,b]=records.map(rowFor);const memory={'fee-preview-amounts':{[`2026-10:${a.rosterKey}`]:'10000',[`2026-10:${b.rosterKey}`]:'199999.99'}};
  assert.equal(monthlyFeePreview(a,'2026-10',plans,memory).calculation.fee,'350.00');assert.equal(monthlyFeePreview(b,'2026-10',plans,memory).calculation.fee,'5000.00');assert.equal(a.entity,b.entity);assert.equal(a.expectedNetFee,null);
 });
+
+test('audited Internal SG defaults allow SGD sales on a MYR ledger only with matching market and identity',()=>{
+ const verified=config.records.find(record=>record.rosterKey==='roster-2026-10-sg-9');
+ const row={...rowFor(verified),currency:'MYR',salesCurrency:'SGD',market:'SG'};
+ assert.equal(monthlyFeePreview(row,'2027-01',plans,{}).plan.id,'internal-3');
+ for(const patch of [{market:'MY'},{salesCurrency:'MYR'},{project:'Different SG'},{previewRateDefaultsEligible:false}]){
+  assert.equal(monthlyFeePreview({...row,...patch},'2027-01',plans,{}).plan,undefined);
+ }
+ const duplicate={...config,records:[...config.records,verified]};
+ assert.equal(monthlyFeePreview(row,'2027-01',plans,{},duplicate).plan,undefined);
+});

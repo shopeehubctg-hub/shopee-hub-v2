@@ -31,7 +31,7 @@ export async function PUT(request:Request){try{
   const clientType=row.clientType??source?.clientType;
   if(clientType&&clientType!==card.clientType||card.currency!==projectFeeCurrency(row,body.effectiveMonth as string,defaults))throw Error('ACCOUNT_INVALID');
   const inputCurrency=projectSalesCurrency(row);const currency=projectFeeCurrency(row,body.effectiveMonth as string,defaults);
-  const storedFxRate=row.fxRate??source?.fxRate;
+  const storedFxRate=row.fxPolicy?row.fxRate:(row.fxRate??source?.fxRate);
   const fixedRate=storedFxRate?.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
   const fxPolicy=row.fxPolicy??(row.market==='TH'||row.market==='PH'?'bnm-service-average':source?.fxPolicy??'none');
   if(inputCurrency!==currency&&fxPolicy==='none')throw Error('ACCOUNT_INVALID: Set an exchange-rate policy first');

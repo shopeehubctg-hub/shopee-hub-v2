@@ -26,3 +26,43 @@ test('assignment sends only server-resolved tenant units and one atomic batch, n
 test('unknown, duplicate and partially invalid batches never call a write RPC',async()=>{for(const unitKeys of [['store:thai','unknown'],['store:thai','store:thai'],[]]){setup();assert.equal((await assignments.PUT(request({...assignment,unitKeys},'PUT'))).status,400);assert.equal(writes.length,0);}setup({error:'ACCOUNT_REQUEST_CONFLICT'});assert.equal((await assignments.PUT(request(assignment,'PUT'))).status,409);});
 
 test('assignment enforces server-known client type and billing currency before RPC, even with forged clientType',async()=>{setup();globalThis.__accountSnapshot=async()=>Response.json({settingsAvailable:true,stores:[{id:'store:thai',rosterKey:'store:thai',storeId:'thai',project:'Thai shop',entity:'Thai company',currency:'THB',market:'TH',salesCurrency:'THB',previewMarketFxEligible:true,clientType:'External',latestSettingsVersion:'0'}]});assert.equal((await assignments.PUT(request({...assignment,clientType:'Internal'},'PUT'))).status,400);assert.equal(writes.length,0);setup();rows[0].currency='SGD';rows[0].fee_rule={...rule,currency:'SGD'};assert.equal((await assignments.PUT(request(assignment,'PUT'))).status,400);assert.equal(writes.length,0);});
+
+test('bulk rate assignment keeps SG sales currency and audited fixed FX on a MYR ledger',async()=>{
+ setup();
+ const sg='roster-2026-10-sg-9';
+ const sgRow={id:sg,rosterKey:sg,project:'MFORMULA SG',entity:'Company SG',market:'SG',currency:'MYR',salesCurrency:'SGD',
+  previewRateDefaultsEligible:true,storeId:null,latestSettingsVersion:'1'};
+ globalThis.__accountSnapshot=async()=>Response.json({settingsAvailable:true,stores:[
+  sgRow,
+  {id:'roster-2026-10-my-32',rosterKey:'roster-2026-10-my-32',project:'MFORMULA',entity:'Company MY',market:'MY',
+   currency:'MYR',salesCurrency:'MYR',previewRateDefaultsEligible:true,storeId:'shopee-mformula-official',latestSettingsVersion:'3'},
+ ]});
+ const batch={...assignment,unitKeys:['roster-2026-10-my-32',sg],
+  expectedVersions:{'roster-2026-10-my-32':'3',[sg]:'1'}};
+ const result=await assignments.PUT(request(batch,'PUT'));
+ assert.equal(result.status,200);
+ assert.equal(writes.length,1);
+ const units=writes[0].body.p_units;
+ assert.equal(units[0].inputCurrency,'MYR');
+ assert.equal(units[0].fxPolicy,'none');
+ assert.equal(units[1].currency,'MYR');
+ assert.equal(units[1].inputCurrency,'SGD');
+ assert.equal(units[1].fxPolicy,'fixed');
+ assert.equal(units[1].fxRate,'3.2');
+ assert.equal(units[1].storeId,null);
+
+ sgRow.fxPolicy='none';
+ assert.equal((await assignments.PUT(request(batch,'PUT'))).status,400);
+ assert.equal(writes.length,1);
+ sgRow.fxPolicy='bnm-service-average';
+ assert.equal((await assignments.PUT(request(batch,'PUT'))).status,200);
+ assert.equal(writes[1].body.p_units[1].fxPolicy,'bnm-service-average');
+ assert.equal(writes[1].body.p_units[1].fxRate,undefined);
+});
+
+test('invalid market setup returns an actionable validation error for the atomic batch',async()=>{
+ setup({error:'STORE_SETUP_INVALID'});
+ const response=await assignments.PUT(request(assignment,'PUT'));
+ assert.equal(response.status,400);
+ assert.match((await response.json()).error,/market currency and exchange rate.*No rates were saved/);
+});

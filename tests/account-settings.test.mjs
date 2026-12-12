@@ -50,3 +50,21 @@ test('canonical billing units ignore incompatible mapping history without losing
  // Non-canonical roster units remain editable across stores and months.
  const ordinary=applyAccountSettings(account('2026-11'),[version(1,'2026-10','mapping','shopee-a',null),version(2,'2026-11','mapping','shopee-b',null)],names).stores[0];assert.equal(ordinary.storeId,'shopee-b');assert.equal(ordinary.mappingEffectiveMonth,'2026-11');
 });
+
+test('a company-only SG unit keeps its recorded sales currency before a rate is assigned',()=>{
+ const company={...version(1,'2026-11','company',null,null),roster_key:'roster-2026-10-sg-9',
+  roster_project:'MFORMULA SG',market:'SG',input_currency:'SGD'};
+ const row=applyAccountSettings(account('2027-01'),[company],new Map(),'j-packaging').stores[0];
+ assert.equal(row.currency,'MYR');
+ assert.equal(row.salesCurrency,'SGD');
+ assert.equal(row.rateRule,null);
+});
+
+test('company metadata uses the effective snapshot and preserves an explicit saved FX policy',()=>{
+ const current={...version(1,'2026-11','company',null,null),roster_key:'roster-2026-10-sg-9',
+  roster_project:'MFORMULA SG',market:'SG',input_currency:'SGD',fx_policy:'bnm-service-average'};
+ const future={...current,version:'2',effective_month:'2027-02-01',input_currency:'MYR',fx_policy:'none'};
+ const row=applyAccountSettings(account('2027-01'),[current,future],new Map(),'j-packaging').stores[0];
+ assert.equal(row.salesCurrency,'SGD');
+ assert.equal(row.fxPolicy,'bnm-service-average');
+});
