@@ -92,7 +92,7 @@ test("Shopee Open Platform stays outside the active dashboard path", async () =>
   assert.match(dashboard,/readAdPerformance\(authorizedAdStoreIds/);
 });
 
-test("balance CSV requires the named Ad Balance column and recent dates", async () => {
+test("balance parsing preserves named inputs and Dashboard reads balances from Supabase", async () => {
   const header=["Date","Store Name","Spend","Sales","ROAS","Views","Clicks","CTR","Conversion","Sold","ACOS","Ad Balance (RM)"];
   assert.deepEqual(balanceCsvColumns(header),{dateIndex:0,storeIndex:1,balanceIndex:11});
   assert.deepEqual(balanceCsvColumns(["Date\tStore Name\tAd Balance (RM)","",""]),{dateIndex:0,storeIndex:1,balanceIndex:2});
@@ -115,9 +115,8 @@ test("balance CSV requires the named Ad Balance column and recent dates", async 
   assert.equal(parseAdBalance(""),null);
   assert.equal(parseAdBalance("Spend: 55"),null);
   const route=await readFile(new URL("../app/api/dashboard/route.ts",import.meta.url),"utf8");
-  assert.match(route,/export\?format=csv&gid=421872532/);
-  assert.doesNotMatch(route,/export\?format=csv&gid=896889002/);
-  assert.doesNotMatch(route,/sheet=Sheet1/);
+  assert.match(route,/supabaseRest<[^\n]+\(\x60ad_balances\?/);
+  assert.doesNotMatch(route,/AD_BALANCE_SHEET_CSV|readSheetBalances/);
 });
 
 test("Apps Script skips an empty AdBalance tab without writing balances", async () => {
