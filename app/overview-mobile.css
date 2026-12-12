@@ -94,7 +94,11 @@
 
   .overview-performance.has-rail #overview-sales .sales-overview { display: contents; }
   .overview-performance.has-rail .overview-masthead { grid-column: 1 / -1; grid-row: 1; }
-  .overview-performance.has-rail .overview-analysis { grid-column: 1; grid-row: 2; }
+  .overview-performance.has-rail .overview-analysis {
+    grid-column: 1;
+    grid-row: 2;
+    align-self: start;
+  }
   .overview-performance.has-rail > .overview-performance-rail { grid-column: 2; grid-row: 2; }
 }
 
