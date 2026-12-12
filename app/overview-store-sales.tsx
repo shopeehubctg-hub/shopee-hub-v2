@@ -1,11 +1,11 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useState,type ReactNode} from 'react';
 import './overview-design.css';
 type Day={date:string;salesCents:number;canceledCents:number;canceledOrders:number;mtdCents:number};
 type Sales={store:{id:string;name:string};month:string;days:Day[];latest:string|null;coveredDays:number;elapsedDays:number;complete:boolean;totals:{salesCents:number;canceledCents:number;canceledOrders:number};updated:string|null};
 const money=(cents:number|null)=>cents===null?'—':new Intl.NumberFormat('en-MY',{style:'currency',currency:'MYR'}).format(cents/100);
 const date=(s:string)=>new Date(s+'T00:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
-export function OverviewStoreSales({storeId,canView=false,refreshKey=0}:{storeId:string;canView?:boolean;refreshKey?:number}){
+export function OverviewStoreSales({storeId,canView=false,refreshKey=0,healthSummary}:{storeId:string;canView?:boolean;refreshKey?:number;healthSummary?:ReactNode}){
  const [data,setData]=useState<Sales|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[retry,setRetry]=useState(0),[mode,setMode]=useState<'daily'|'monthly'>('daily'),[selected,setSelected]=useState('');
  useEffect(()=>{const controller=new AbortController();Promise.resolve().then(()=>{if(controller.signal.aborted)return;setData(null);setSelected('');setError('');setLoading(Boolean(canView&&storeId&&storeId!=='all'));});if(!canView||!storeId||storeId==='all')return()=>controller.abort();
   fetch('/api/overview/store-sales?storeId='+encodeURIComponent(storeId),{cache:'no-store',signal:controller.signal}).then(async r=>{const value=await r.json();if(!r.ok)throw Error(value.error||'Unable to load store sales.');if(value.store?.id!==storeId)throw Error('Store selection changed. Please retry.');if(!controller.signal.aborted)setData(value);}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();
@@ -25,6 +25,9 @@ export function OverviewStoreSales({storeId,canView=false,refreshKey=0}:{storeId
  </header>
  {!canView?<section className="card sales-locked-panel"><h3>Store Sales</h3><div className="sales-locked"><span role="img" aria-label="Locked">🔒</span> ••••••</div><p className="sales-muted">Sales data is restricted.</p></section>:loading?<div className="card" role="status">Loading store sales…</div>:error?<div className="card" role="alert"><p>{error}</p><button type="button" onClick={()=>setRetry(v=>v+1)}>Retry</button></div>:!days.length?<div className="card" role="status"><h3>No store sales data</h3><p>No daily sales have been imported for this store.</p></div>:<>
  <section className="metric-grid store-sales-metrics" aria-label="Store sales summary"><article className="metric"><span>{visible!.complete?'Month to Date':'Recorded Sales'}</span><strong>{money(visible!.totals.salesCents)}</strong><small>{visible!.complete?visible!.month:'Partial month'}</small></article><article className="metric"><span>Latest Daily Sales</span><strong>{money(days.at(-1)!.salesCents)}</strong><small>{date(days.at(-1)!.date)}</small></article><article className="metric"><span>Cancelled Sales</span><strong>{money(visible!.totals.canceledCents)}</strong><small>{visible!.totals.canceledOrders} cancelled orders</small></article></section>
+ </>}
+ {healthSummary}
+ {canView && !loading && !error && days.length > 0 && <>
  <section className="card sales-trend"><div className="card-head"><h3>Sales Trend</h3><div className="sales-trend-tabs" role="group" aria-label="Store sales measure">{(['daily','monthly'] as const).map(value=><button type="button" key={value} onClick={()=>setMode(value)} aria-pressed={mode===value}>{value==='daily'?'Daily':'Monthly'}</button>)}</div></div>
  <p className="sales-muted">{mode==='daily'?'Daily gross sales':'Cumulative gross sales'} · {visible!.month}{!visible!.complete?' · Recorded days only':''}</p>
  <div className="sales-chart" role="group" aria-label="Store sales chart">{chart.map(({date:d,row})=>{const v=row?(mode==='daily'?row.salesCents:row.mtdCents):null;return <button type="button" key={d} className={`sales-day ${d===current?.date?'selected':''}`} disabled={!row} onClick={()=>setSelected(d)} aria-pressed={d===current?.date} aria-label={`${date(d)}: ${v===null?'No data':money(v)}`} title={`${date(d)}: ${v===null?'No data':money(v)}`}><span className="sales-bar-area"><i style={{height:v===null||v<=0?'0%':`${Math.max(1,v/max*100)}%`}}/></span><small>{Number(d.slice(-2))}</small></button>;})}</div>

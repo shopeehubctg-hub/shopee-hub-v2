@@ -10,7 +10,7 @@ test('unknown/ambiguous names, unauthorized stores, invalid/future dates and con
 const api=await load('app/api/store-health/route.ts',[{name:'health-adapters',setup(b){b.onResolve({filter:/^(server-only|.*\/(chatgpt-auth|supabase-rest))$/},args=>({path:args.path.split('/').at(-1),namespace:'health-test'}));b.onLoad({filter:/.*/,namespace:'health-test'},({path})=>({contents:path==='server-only'?'':path==='chatgpt-auth'?'export const getChatGPTUser=async()=>globalThis.healthFixture.actor;':'export const supabaseRest=async(path,init)=>globalThis.healthFixture.rest(path,init);'}));}}]);
 let state;beforeEach(()=>{process.env.VERCEL_ENV='preview';process.env.DASHBOARD_ENVIRONMENT='staging';process.env.SUPABASE_URL='https://ubjfuveoqbvouryldqfu.supabase.co';process.env.SUPABASE_SECRET_KEY='synthetic-health-test-secret';process.env.STAGING_SUPABASE_SECRET_SHA256=createHash('sha256').update(process.env.SUPABASE_SECRET_KEY).digest('hex');delete process.env.DATABASE_URL;state={actor:{email:'admin@example.invalid'},member:{id:1,tenant_id:'j-packaging',active:true,role:'superadmin'},tenantActive:true,reads:[],registry:[...registry],health:[metricRow({failing:[{key:'response_rate',line:'secret raw notification'}],status:'sent',target_group_names:['secret-group']})]};state.rest=async(path,init)=>{state.reads.push(path);if(path==='rpc/permission_effective_stores')return state.allowedIds??['one'];if(path==='rpc/permission_effective_modules'){
  assert.deepEqual(JSON.parse(init.body),{p_tenant:state.member.tenant_id,p_user_id:state.member.id});
- return state.healthGranted?['health']:[];
+ return [...(state.healthGranted?['health']:[]),...(state.overviewGranted?['overview']:[])];
 }assert.equal(init,undefined);if(path.startsWith('customer_users?'))return [state.member];if(path.startsWith('tenants?'))return [{active:state.tenantActive}];if(path.startsWith('stores?'))return state.registry;if(path.startsWith('link_directory_stores?'))return [];if(path.startsWith('store_health_snapshots?')){assert.doesNotMatch(path,/target_group_names|status_note|sent_at/);const params=new URL(path,'https://rest.test').searchParams;if(params.get('select')==='check_date')return state.health.filter(row=>row.check_date<=params.get('check_date').slice(4)).sort((a,b)=>b.check_date.localeCompare(a.check_date)).slice(0,1).map(row=>({check_date:row.check_date}));return state.health.filter(row=>row.check_date===params.get('check_date').slice(3));}throw Error('Unexpected '+path);};globalThis.healthFixture=state;});
 const request=(id='all')=>new Request('https://stage.test/api/store-health?storeId='+id);
 test('API guards isolated deployment, active owner membership, feature grant and active tenant before reading unscoped health source',async()=>{for(const update of [()=>state.actor=null,()=>state.member.active=false,()=>state.member.role='manager',()=>state.member.tenant_id='test-staging',()=>state.tenantActive=false]){update();const response=await api.GET(request());assert.ok([401,403].includes(response.status));assert.ok(!state.reads.some(path=>path.startsWith('store_health_snapshots?')));state.actor={email:'admin@example.invalid'};state.member={id:1,tenant_id:'j-packaging',active:true,role:'superadmin'};state.tenantActive=true;state.reads=[];}
@@ -36,4 +36,40 @@ test('ordinary members need the feature and see only currently authorized stores
  assert.equal((await api.GET(request('other'))).status,403);
  state.allowedIds=[];
  assert.deepEqual((await (await api.GET(request())).json()).stores,[]);
+});
+
+test('Overview health checks both modules and includes only active authorized Shopee stores in coverage', async () => {
+ const req=(storeId='all')=>new Request('https://stage.test/api/store-health?view=overview&storeId='+storeId);
+ state.member.role='manager';
+ state.healthGranted=true;
+ assert.equal((await api.GET(req())).status,403);
+ assert.ok(!state.reads.some(path=>path.startsWith('store_health_snapshots?')));
+ state.overviewGranted=true;
+ const registered=(id,platform='Shopee MY',service_status='active')=>({
+   id,tenant_id:'j-packaging',name:id,platform,service_status,
+ });
+ state.registry=[{...registry[0],service_status:'active'},registered('incomplete'),registered('missing'),
+   registered('ended','Shopee MY','ended'),registered('foreign'),registered('lazada','Lazada MY')];
+ state.allowedIds=['one','incomplete','missing','ended','lazada'];
+ state.health.push(metricRow({store_name:'incomplete',nfr:null}),metricRow({store_name:'ended'}),metricRow({store_name:'foreign'}));
+ const response=await api.GET(req());
+ assert.equal(response.status,200);
+ assert.match(response.headers.get('cache-control'),/private.*no-store/);
+ const summary=await response.json();
+ assert.equal(summary.eligibleStores,3);
+ assert.equal(summary.reportedStores,2);
+ assert.equal(summary.metricsAvailable,11);
+ assert.equal(summary.expectedMetrics,18);
+ assert.deepEqual(summary.counts,{attention:1,incomplete:1,missing:1,noFlags:0});
+ assert.deepEqual(summary.flaggedStores.map(store=>store.id),['one']);
+ assert.equal(summary.stores,undefined);
+ assert.equal((await api.GET(req('foreign'))).status,403);
+ const single=await (await api.GET(req('one'))).json();
+ assert.equal(single.eligibleStores,1);
+ assert.equal(single.selectedStore.state,'attention');
+ assert.deepEqual(single.selectedStore.flags,[{key:'response_rate',value:100}]);
+ const missing=await (await api.GET(req('missing'))).json();
+ assert.equal(missing.reportedStores,0);
+ assert.equal(missing.counts.noFlags,0);
+ assert.equal(missing.latestCheckDate,null);
 });
