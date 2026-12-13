@@ -93,7 +93,9 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
   const cofundNow = useCoFundClock(coFundVouchers);
   const selectedCoFund = maximumCoFundVoucher(coFundVouchers,new Date(cofundNow)) as CoFundVoucher|null;
   const cofundVoucher = positive(selectedCoFund?.discountAmount ?? 0);
-  const cofundUnverified = Boolean(storeId) && coFundVerified !== true;
+  const [cofundOverride,setCofundOverride]=useState(false);
+  useEffect(()=>setCofundOverride(false),[storeId,coFundVerified,coFundObservedAt]);
+  const cofundUnverified = Boolean(storeId) && coFundVerified !== true && !cofundOverride;
   useEffect(()=>setPriceReview(null),[cofundVoucher,coFundVerified,coFundObservedAt]);
   const autoTopUpEligible = autoTopUpEligibleForStore(storeName);
   const autoTopUpRate = autoTopUpEligible ? 5 : 0;
@@ -275,7 +277,8 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
           <label>Seller Bear Shipping (RM)<input type="number" min="0" step=".01" value={fees.sellerShipping} onChange={event=>updateFee("sellerShipping",event.target.value)}/></label>
           <label>Meta Shipping Fee (RM)<input type="number" min="0" step=".01" value={fees.facebookShipping} onChange={event=>updateFee("facebookShipping",event.target.value)}/></label>
           <label>CoFund Voucher (RM)<div className="auto-profile-value">{cofundVoucher.toFixed(2)}</div>
-            {storeId && <small>{coFundVerified && coFundObservedAt ? `Availability checked ${new Date(coFundObservedAt).toLocaleString("en-MY",{timeZone:"Asia/Kuala_Lumpur"})} MYT` : "Co-Fund availability is not verified. Prices cannot be saved until checked."}</small>}</label>
+            {storeId && <small>{coFundVerified && coFundObservedAt ? `Availability checked ${new Date(coFundObservedAt).toLocaleString("en-MY",{timeZone:"Asia/Kuala_Lumpur"})} MYT` : "Co-Fund availability is not verified. Check this amount before saving prices."}</small>}</label>
+          {storeId && coFundVerified !== true && <label><input type="checkbox" checked={cofundOverride} onChange={e=>setCofundOverride(e.target.checked)}/> I checked this Co-Fund amount</label>}
         </div>
       </div>
     </section>
