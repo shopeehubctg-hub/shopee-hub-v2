@@ -287,3 +287,12 @@ export const coFundVouchers = pgTable("co_fund_vouchers", {
   createdAt:createdAt(),
   updatedAt:timestamp("updated_at", {withTimezone:true,mode:"string"}).notNull().defaultNow(),
 },table=>[index("co_fund_vouchers_campaign_date_idx").on(table.campaignDate),index("co_fund_vouchers_store_id_idx").on(table.storeId)]);
+
+export const cofundAuditSnapshots = pgTable("cofund_audit_snapshots", {
+  id:bigserial("id",{mode:"number"}).primaryKey(),
+  tenantId:text("tenant_id").notNull().references(()=>tenants.id),
+  storeId:text("store_id").notNull().references(()=>stores.id),
+  observedAt:timestamp("observed_at",{withTimezone:true,mode:"string"}).notNull(),
+  vouchers:jsonb("vouchers").notNull(),
+  createdAt:createdAt(),
+},table=>[uniqueIndex("cofund_audit_snapshots_identity_idx").on(table.tenantId,table.storeId,table.observedAt),index("cofund_audit_snapshots_store_latest_idx").on(table.tenantId,table.storeId,table.observedAt,table.id)]);
