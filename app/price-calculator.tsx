@@ -92,11 +92,17 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
   const transactionRate = fees.isSpayLater?4.86:3.78;
   const cofundNow = useCoFundClock(coFundVouchers);
   const selectedCoFund = maximumCoFundVoucher(coFundVouchers,new Date(cofundNow)) as CoFundVoucher|null;
-  const cofundVoucher = positive(selectedCoFund?.discountAmount ?? 0);
+  const recordedCofund = positive(selectedCoFund?.discountAmount ?? 0);
   const [cofundOverride,setCofundOverride]=useState(false);
-  useEffect(()=>setCofundOverride(false),[storeId,coFundVerified,coFundObservedAt]);
-  const cofundUnverified = Boolean(storeId) && coFundVerified !== true && !cofundOverride;
-  useEffect(()=>setPriceReview(null),[cofundVoucher,coFundVerified,coFundObservedAt]);
+  const [overrideBase,setOverrideBase]=useState<number|null>(null);
+  const [manualCofund,setManualCofund]=useState("");
+  useEffect(()=>{setCofundOverride(false);setOverrideBase(null);setManualCofund("");},[storeId,coFundVerified,coFundObservedAt,recordedCofund]);
+  const manualValid=/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(manualCofund) && Number.isFinite(Number(manualCofund));
+  const cofundUnverified = Boolean(storeId) && coFundVerified !== true && !(cofundOverride && manualValid && overrideBase===recordedCofund);
+  const cofundVoucher = coFundVerified !== true && !cofundUnverified && cofundOverride && manualValid ? Number(manualCofund) : recordedCofund;
+  const [reviewVoucherKey,setReviewVoucherKey]=useState("");
+  const voucherKey=JSON.stringify([cofundVoucher,coFundVerified,coFundObservedAt,cofundOverride,manualCofund,recordedCofund]);
+  useEffect(()=>setPriceReview(null),[cofundVoucher,coFundVerified,coFundObservedAt,cofundOverride,manualCofund]);
   const autoTopUpEligible = autoTopUpEligibleForStore(storeName);
   const autoTopUpRate = autoTopUpEligible ? 5 : 0;
   const calculations = useMemo(()=>packages.map(row=>{
@@ -201,7 +207,7 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
   const groupRows=(id:number)=>readyPackages.filter(item=>item.calculatorGroupId===`calculator-row-${id}`);
   const selectedPackages=selectedRows.flatMap(groupRows);
   const selectedReady=selectedRows.length>0 && selectedRows.every(id=>groupRows(id).length===SCENARIOS.length);
-  function reviewSelectedPrices(){setPriceReview(selectedRows.map(id=>({id:`calculator-row-${id}`,name:packages.find(p=>p.id===id)!.name,scenarios:groupRows(id).map(item=>item.calculatorSettings)})));}
+  function reviewSelectedPrices(){setReviewVoucherKey(voucherKey);setPriceReview(selectedRows.map(id=>({id:`calculator-row-${id}`,name:packages.find(p=>p.id===id)!.name,scenarios:groupRows(id).map(item=>item.calculatorSettings)})));}
 
   const ladderReviews = useMemo(()=>SCENARIOS.map(mode=>({mode,rows:reviewPriceLadder(calculations.flatMap(({row,scenarios})=>{
     const scenario = scenarios.find(item=>item.mode===mode);
@@ -278,7 +284,8 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
           <label>Meta Shipping Fee (RM)<input type="number" min="0" step=".01" value={fees.facebookShipping} onChange={event=>updateFee("facebookShipping",event.target.value)}/></label>
           <label>CoFund Voucher (RM)<div className="auto-profile-value">{cofundVoucher.toFixed(2)}</div>
             {storeId && <small>{coFundVerified && coFundObservedAt ? `Availability checked ${new Date(coFundObservedAt).toLocaleString("en-MY",{timeZone:"Asia/Kuala_Lumpur"})} MYT` : "Co-Fund availability is not verified. Check this amount before saving prices."}</small>}</label>
-          {storeId && coFundVerified !== true && <label><input type="checkbox" checked={cofundOverride} onChange={e=>setCofundOverride(e.target.checked)}/> I checked this Co-Fund amount</label>}
+          {storeId && coFundVerified !== true && <label><input type="checkbox" checked={cofundOverride && overrideBase===recordedCofund} onChange={e=>{setCofundOverride(e.target.checked);setOverrideBase(e.target.checked?recordedCofund:null);}}/> Enter a manually verified Co-Fund amount</label>}
+          {storeId && coFundVerified !== true && cofundOverride && <label>Verified amount (RM)<input type="number" min="0" step=".01" value={manualCofund} onChange={e=>setManualCofund(e.target.value)}/></label>}
         </div>
       </div>
     </section>
@@ -333,6 +340,6 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
       </article>)}</div>
     </section>
     {ladderReviews.length>0&&<section className="package-ladder-review card"><div className="calculator-section-head"><div><p className="kicker">STEP 3 · PACKAGE PPU COMPARISON</p><h3>Package Price Per Unit (PPU) Review</h3><span>Shows packages with Main Product Qty</span></div></div><div className="ladder-sheet"><div className="ladder-sheet-head"><span>Package</span><span>Qty</span><span>Non-Campaign Price Per Unit</span><span>Non-Campaign Level</span><span>Campaign Price Per Unit</span><span>Campaign Level</span></div>{packages.flatMap(row=>{const nonCampaign=ladderRowsByMode.get("nonCampaign")?.get(row.name);const campaign=ladderRowsByMode.get("campaign")?.get(row.name);if(!nonCampaign||!campaign)return[];return [<div className="ladder-sheet-row" key={row.id}><b>{row.name}</b><span>{positive(row.mainProductQuantity)}</span><strong>{money(nonCampaign.ppu)}</strong><em className={nonCampaign.status}>{nonCampaign.label}</em><strong>{money(campaign.ppu)}</strong><em className={campaign.status}>{campaign.label}</em></div>];})}</div></section>}
-    {priceReview&&<PackagePricingReview storeId={storeId} rows={priceReview} onClose={()=>setPriceReview(null)} onComplete={ids=>{setPriceReview(null);onPricesUpdated?.(ids);}}/>}
+    {priceReview&&!cofundUnverified&&reviewVoucherKey===voucherKey&&<PackagePricingReview storeId={storeId} rows={priceReview} onClose={()=>setPriceReview(null)} onComplete={ids=>{setPriceReview(null);onPricesUpdated?.(ids);}}/>}
   </div>;
 }
