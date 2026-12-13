@@ -114,6 +114,17 @@ export function maximumCoFundVoucher(vouchers, now = new Date()) {
     .sort((left,right)=>(Number(right?.discountAmount)||0)-(Number(left?.discountAmount)||0))[0] ?? null;
 }
 
+// Wake at the next eligibility boundary. End instants are inclusive.
+export function nextCoFundBoundary(vouchers, now = Date.now()) {
+  const current = Number(now);
+  const times = (vouchers ?? []).flatMap(voucher => {
+    const start = Date.parse(voucher?.campaignStartAt);
+    const end = Date.parse(voucher?.campaignEndAt);
+    return [start, Number.isFinite(end) ? end + 1 : NaN];
+  }).filter(value => Number.isFinite(value) && value > current);
+  return times.length ? Math.min(...times) : null;
+}
+
 /**
  * @param {Record<string, any>} row
  * @param {Record<string, any>} fees

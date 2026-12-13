@@ -8,6 +8,7 @@ import type {RepriceRow} from "./package-repricing";
 import { autoTopUpEligibleForStore, calculatePricePerUnit, calculateShopeePrice, calculateShopeePriceForCustomerTarget, categoryIndexForProduct, commissionRateFor, maximumCoFundVoucher, resolvedCategoryForProduct, reviewPriceLadder, SERVICE_MODES as LEGACY_SERVICE_MODES } from "./price-calculator-model";
 import type { CalculatorSnapshot, PackagePrefill } from "./calculator-types";
 import type { ProjectProductProfile } from "./product-catalog";
+import {useCoFundClock} from "./use-cofund-clock";
 import { VOUCHER_PRESET_SOURCE, voucherPresetFor,periodVoucherPresetFor,PERIOD_VOUCHER_REFERENCE_DATE } from "./voucher-presets.js";
 
 const SERVICE_MODES={...LEGACY_SERVICE_MODES,normalLate:{...LEGACY_SERVICE_MODES.nonCampaign,label:'Normal Day · 16th–End'}};
@@ -26,8 +27,9 @@ type FeeDraft = {
   sellerShipping:NumberValue; facebookShipping:NumberValue;
 };
 type CoFundVoucher = { id:number; campaignName:string; campaignDate:string|null; campaignStartAt:string|null; campaignEndAt:string|null; voucherName:string; discountAmount:number; currency:string; quantity:number };
+const EMPTY_COFUND_VOUCHERS:CoFundVoucher[] = [];
 import type {PlatformVoucherPreset} from "./platform-voucher";
-type Props = { platformVoucher?:PlatformVoucherPreset|null; onPricesUpdated?:(ids:string[])=>void; staging?:boolean; storeId?:string; storeName?:string; productProfile?:ProjectProductProfile|null; coFundVouchers?:CoFundVoucher[]; onCreatePackages?:(prefills:PackagePrefill[])=>void };
+type Props = { platformVoucher?:PlatformVoucherPreset|null; onPricesUpdated?:(ids:string[])=>void; staging?:boolean; storeId?:string; storeName?:string; productProfile?:ProjectProductProfile|null; coFundVouchers?:CoFundVoucher[]; coFundVerified?:boolean; coFundObservedAt?:string|null; onCreatePackages?:(prefills:PackagePrefill[])=>void };
 
 type LadderRow = { name:string; quantity:number; customerPrice:number; ppu:number; status:"base"|"better"|"higher"; label:string };
 type PricingGoal = "facebookPayout"|"sameCustomerPrice"|"cheaperCustomerPrice";
@@ -47,7 +49,7 @@ const pct = (value:number) => `${Number.isFinite(value) ? value.toFixed(2) : "0.
 const positive = (value:string|number) => Math.max(0, Number(value) || 0);
 const editableNumber = (value:string):NumberValue => value===""?"":positive(value);
 
-export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false, storeId="", storeName="", productProfile, coFundVouchers=[], onCreatePackages }:Props) {
+export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false, storeId="", storeName="", productProfile, coFundVouchers=EMPTY_COFUND_VOUCHERS, coFundVerified, coFundObservedAt, onCreatePackages }:Props) {
   const SCENARIOS:ServiceMode[]=['nonCampaign','campaign','normalLate'];
   const scenarioLabel=(mode:ServiceMode)=>mode==='nonCampaign'?'Normal Day · 1st–15th':SERVICE_MODES[mode].label;
   const [selectedRows,setSelectedRows]=useState<number[]>([]);
@@ -88,8 +90,11 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
     sellerShipping:0, facebookShipping:10,
   });
   const transactionRate = fees.isSpayLater?4.86:3.78;
-  const selectedCoFund = maximumCoFundVoucher(coFundVouchers) as CoFundVoucher|null;
+  const cofundNow = useCoFundClock(coFundVouchers);
+  const selectedCoFund = maximumCoFundVoucher(coFundVouchers,new Date(cofundNow)) as CoFundVoucher|null;
   const cofundVoucher = positive(selectedCoFund?.discountAmount ?? 0);
+  const cofundUnverified = Boolean(storeId) && coFundVerified !== true;
+  useEffect(()=>setPriceReview(null),[cofundVoucher,coFundVerified,coFundObservedAt]);
   const autoTopUpEligible = autoTopUpEligibleForStore(storeName);
   const autoTopUpRate = autoTopUpEligible ? 5 : 0;
   const calculations = useMemo(()=>packages.map(row=>{
@@ -270,6 +275,7 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
           <label>Seller Bear Shipping (RM)<input type="number" min="0" step=".01" value={fees.sellerShipping} onChange={event=>updateFee("sellerShipping",event.target.value)}/></label>
           <label>Meta Shipping Fee (RM)<input type="number" min="0" step=".01" value={fees.facebookShipping} onChange={event=>updateFee("facebookShipping",event.target.value)}/></label>
           <label>CoFund Voucher (RM)<div className="auto-profile-value">{cofundVoucher.toFixed(2)}</div></label>
+          {storeId && <small>{coFundVerified && coFundObservedAt ? `Availability checked ${new Date(coFundObservedAt).toLocaleString("en-MY",{timeZone:"Asia/Kuala_Lumpur"})} MYT` : "Co-Fund availability is not verified. Prices cannot be saved until checked."}</small>}
         </div>
       </div>
     </section>
@@ -288,7 +294,7 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
       {voucherRates.normalLate===""&&<p role="status" className="calculator-download-note">Enter the Normal Day · 16th–End Platform Voucher %. This store has no saved late-month percentage.</p>}
       {!storeId&&<p role="status" className="calculator-download-note">Select a store before creating packages.</p>}
       {createError&&<p role="alert" className="package-message error">{createError}</p>}
-      {<div className="calculator-selection-bar"><div className="calculator-selection-summary"><label><input type="checkbox" aria-label="Select all Calculator packages" checked={packages.length>0&&packages.every(p=>selectedRows.includes(p.id))} onChange={e=>setSelectedRows(e.target.checked?packages.map(p=>p.id):[])}/>Select All</label><span>{selectedRows.length} Packages Selected</span></div><div className="calculator-selection-actions"><button type="button" className="reprice-next" disabled={!storeId||!selectedReady} onClick={()=>createPackages(selectedPackages)}>Create Selected Packages ({selectedRows.length})</button><button type="button" className="reprice-next" disabled={!storeId||!selectedReady} onClick={reviewSelectedPrices}>Update Existing Package Prices ({selectedRows.length})</button></div></div>}
+      {<div className="calculator-selection-bar"><div className="calculator-selection-summary"><label><input type="checkbox" aria-label="Select all Calculator packages" checked={packages.length>0&&packages.every(p=>selectedRows.includes(p.id))} onChange={e=>setSelectedRows(e.target.checked?packages.map(p=>p.id):[])}/>Select All</label><span>{selectedRows.length} Packages Selected</span></div><div className="calculator-selection-actions"><button type="button" className="reprice-next" disabled={!storeId||!selectedReady||cofundUnverified} onClick={()=>createPackages(selectedPackages)}>Create Selected Packages ({selectedRows.length})</button><button type="button" className="reprice-next" disabled={!storeId||!selectedReady||cofundUnverified} onClick={reviewSelectedPrices}>Update Existing Package Prices ({selectedRows.length})</button></div></div>}
       <p className="period-mode-note">Compare three recommended prices. Choose one price for the whole month or keep all three when you create your package.</p><div className="package-result-list">{calculations.map(({row,scenarios})=><article className="package-result-card dual-package-card" key={row.id}>
         {<label className="calculator-select-label"><input type="checkbox" aria-label={`Select Calculator package ${row.id}`} checked={selectedRows.includes(row.id)} onChange={e=>setSelectedRows(current=>e.target.checked?[...current,row.id]:current.filter(id=>id!==row.id))}/>Select Package</label>}
         <div className="dual-package-inputs">
@@ -308,7 +314,7 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
               <label className="result-metric markup-editor"><span>Markup</span><div><input type="number" min="0" step=".01" value={row.markupRates[mode] ?? suggested.markupRate.toFixed(2)} onChange={event=>updateMarkup(row.id,mode,event.target.value)}/><b>%</b></div><small>Markup (RM) · {money(result.markupAmount)}</small></label>
               <div className="result-metric payout"><span>Order Income</span><strong>{money(result.payout)}</strong><small className="facebook-payout">Meta Order Income {money(positive(row.facebookPrice)-positive(fees.facebookShipping))}</small></div>
               <div className="result-metric customer-ppu"><span>Price Per Unit</span><strong>{calculatePricePerUnit(result.customerPrice,row.mainProductQuantity)===null?"—":money(calculatePricePerUnit(result.customerPrice,row.mainProductQuantity)!)}</strong><small>Buyer Payment ÷ Qty</small></div>
-              <div className="package-result-actions"><button className="create-package-link" disabled={!row.name.trim()||!result.valid||groupRows(row.id).length!==SCENARIOS.length} onClick={()=>createPackages(groupRows(row.id))}>Create Package</button></div>
+              <div className="package-result-actions"><button className="create-package-link" disabled={!storeId||cofundUnverified||!row.name.trim()||!result.valid||groupRows(row.id).length!==SCENARIOS.length} onClick={()=>createPackages(groupRows(row.id))}>Create Package</button></div>
             </div>
             <details className="fee-breakdown"><summary>View {scenarioLabel(mode)} Fee Breakdown</summary><div className="fee-breakdown-grid">
               <div><span>Transaction Fee · {pct(transactionRate)}</span><strong>{money(result.transactionFee)}</strong></div>

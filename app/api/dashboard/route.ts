@@ -1,7 +1,8 @@
 import {restStoreAccessIds,dbStoreAccessIds} from "../../store-access";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../../../db";
-import { coFundVouchers, customerUsers, dashboardSnapshots, linkDirectoryProjects, linkDirectoryStores, projectProductCatalog, stores, tenantModulePermissions, tenants, userModulePermissions } from "../../../db/schema";
+import { coFundVouchers, cofundAuditSnapshots, customerUsers, dashboardSnapshots, linkDirectoryProjects, linkDirectoryStores, projectProductCatalog, stores, tenantModulePermissions, tenants, userModulePermissions } from "../../../db/schema";
+import {vouchersFromSnapshot} from "../../cofund-snapshot.js";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { ALL_PORTAL_MODULE_IDS,isClientDefaultEnabled, effectiveAccessIds } from "../../module-permissions";
 import { storeDirectory } from "../../store-directory";
@@ -31,9 +32,24 @@ function normalizeTopUpOwner(value?: string | null) {
 }
 
 async function readCoFundVouchers(storeId:string, tenantId?:string) {
+  if (!tenantId) throw new Error("A tenant is required for Co-Fund data");
+  let snapshot:{vouchers:unknown;storeId:string;tenantId:string;observedAt:string}|null=null;
   try {
     const db=await getDb();
-    return await db.select({
+    const rows=await db.select({vouchers:cofundAuditSnapshots.vouchers,storeId:cofundAuditSnapshots.storeId,tenantId:cofundAuditSnapshots.tenantId,observedAt:cofundAuditSnapshots.observedAt}).from(cofundAuditSnapshots)
+      .where(and(eq(cofundAuditSnapshots.storeId,storeId),eq(cofundAuditSnapshots.tenantId,tenantId)))
+      .orderBy(desc(cofundAuditSnapshots.observedAt),desc(cofundAuditSnapshots.id)).limit(1);
+    snapshot=rows[0]?{...rows[0],observedAt:new Date(rows[0].observedAt).toISOString()}:null;
+  } catch {
+    const query=new URLSearchParams({select:"vouchers,store_id,tenant_id,observed_at",store_id:`eq.${storeId}`,tenant_id:`eq.${tenantId}`,order:"observed_at.desc,id.desc",limit:"1"});
+    const rows=await supabaseRest<Array<{vouchers:unknown;store_id:string;tenant_id:string;observed_at:string}>>(`cofund_audit_snapshots?${query}`);
+    snapshot=rows[0]?{vouchers:rows[0].vouchers,storeId:rows[0].store_id,tenantId:rows[0].tenant_id,observedAt:new Date(rows[0].observed_at).toISOString()}:null;
+  }
+  const confirmed=vouchersFromSnapshot(snapshot);
+  if (confirmed !== null) return {vouchers:confirmed,verified:true,observedAt:snapshot!.observedAt};
+  try {
+    const db=await getDb();
+    const vouchers=await db.select({
       id:coFundVouchers.id,
       campaignName:coFundVouchers.campaignName,
       campaignDate:coFundVouchers.campaignDate,
@@ -46,15 +62,14 @@ async function readCoFundVouchers(storeId:string, tenantId?:string) {
     }).from(coFundVouchers)
       .where(tenantId?and(eq(coFundVouchers.tenantId,tenantId),eq(coFundVouchers.storeId,storeId)):eq(coFundVouchers.storeId,storeId))
       .orderBy(desc(coFundVouchers.campaignDate),desc(coFundVouchers.id));
+    return {vouchers,verified:false,observedAt:null};
   } catch {
     try {
       const query=new URLSearchParams({select:"id,campaign_name,campaign_date,campaign_start_at,campaign_end_at,voucher_name,discount_amount,currency,quantity",store_id:`eq.${storeId}`,order:"campaign_start_at.desc,id.desc"});
       if(tenantId)query.set("tenant_id",`eq.${tenantId}`);
       const rows=await supabaseRest<Array<{id:number;campaign_name:string;campaign_date:string|null;campaign_start_at:string|null;campaign_end_at:string|null;voucher_name:string;discount_amount:string|number;currency:string;quantity:number}>>(`co_fund_vouchers?${query}`);
-      return rows.map(row=>({id:row.id,campaignName:row.campaign_name,campaignDate:row.campaign_date,campaignStartAt:row.campaign_start_at,campaignEndAt:row.campaign_end_at,voucherName:row.voucher_name,discountAmount:String(row.discount_amount),currency:row.currency,quantity:row.quantity}));
-    } catch {
-      return [];
-    }
+      return {vouchers:rows.map(row=>({id:row.id,campaignName:row.campaign_name,campaignDate:row.campaign_date,campaignStartAt:row.campaign_start_at,campaignEndAt:row.campaign_end_at,voucherName:row.voucher_name,discountAmount:Number(row.discount_amount),currency:row.currency,quantity:row.quantity})),verified:false,observedAt:null};
+    } catch { throw new Error("Unable to load Co-Fund vouchers"); }
   }
 }
 
@@ -187,7 +202,7 @@ export async function GET(request: Request) {
     const [balances,productProfile,selectedCoFundVouchers,adPerformance,snapshotRows,actions] = await Promise.all([
       canViewAdvertising&&(selectedStore||showTopUps)?readBalances(selectedStore?[selectedStore]:visibleStores,membership.tenant_id):Promise.resolve(new Map<string,AdBalance>()),
       selectedStore&&plan.catalog?readCatalog(selectedStore.sourceName):Promise.resolve(null),
-      selectedStore&&plan.vouchers?readCoFundVouchers(selectedStore.id,membership.tenant_id):Promise.resolve([]),
+      selectedStore&&plan.vouchers?readCoFundVouchers(selectedStore.id,membership.tenant_id):Promise.resolve({vouchers:[],verified:false,observedAt:null}),
       readAdPerformance(authorizedAdStoreIds(visibleStores,selectedStore,canViewAdvertising),membership.tenant_id,allStoresRequested,plan.refresh),
       snapshotRowsPromise,
       plan.actions&&enabledModules.includes("actions")?readActions(selectedStore?[selectedStore.id]:visibleStores.map(store=>store.id),membership.tenant_id):Promise.resolve([]),
@@ -220,7 +235,9 @@ export async function GET(request: Request) {
       adTopUpOverview,
       actions,
       productProfile,
-      coFundVouchers:selectedCoFundVouchers,
+      coFundVouchers:selectedCoFundVouchers.vouchers,
+      coFundVerified:selectedCoFundVouchers.verified,
+      coFundObservedAt:selectedCoFundVouchers.observedAt,
       platformVoucher:selectedStore&&plan.vouchers?await readPlatformVoucher(selectedStore.id,membership.tenant_id):null,
       user: { email: user.email },
       access: { role:membership.role, enabledModules, clientEnabledModules, canManagePermissions:membership.role==="superadmin"||membership.can_manage_permissions===true },
@@ -300,7 +317,7 @@ export async function GET(request: Request) {
     ? normalizeTopUpOwner(directoryById.get(selectedStore.id)?.adsTopUpOwner)
     : null;
   const actions = plan.actions&&enabledModules.includes("actions")?await readActions(selectedStore?[selectedStore.id]:visibleStores.map(store=>store.id),tenant.id):[];
-  const selectedCoFundVouchers = selectedStore&&plan.vouchers ? await readCoFundVouchers(selectedStore.id,tenant.id) : [];
+  const selectedCoFundVouchers = selectedStore&&plan.vouchers ? await readCoFundVouchers(selectedStore.id,tenant.id) : {vouchers:[],verified:false,observedAt:null};
   const sourceShopName=selectedStore&&plan.catalog?sourceShopNameFor(selectedStore.directoryName):null;
   const storedProducts=!sourceShopName?[]:await db.select().from(projectProductCatalog)
     .where(eq(projectProductCatalog.sourceShopName,sourceShopName))
@@ -353,7 +370,9 @@ export async function GET(request: Request) {
     adTopUpOverview,
     actions,
     productProfile,
-    coFundVouchers:selectedCoFundVouchers,
+    coFundVouchers:selectedCoFundVouchers.vouchers,
+    coFundVerified:selectedCoFundVouchers.verified,
+    coFundObservedAt:selectedCoFundVouchers.observedAt,
     platformVoucher:selectedStore&&plan.vouchers?await readPlatformVoucher(selectedStore.id,tenant.id):null,
     user: { email: user.email },
     access: { role: membership.role, enabledModules, clientEnabledModules, canManagePermissions: membership.role === "superadmin" || membership.canManagePermissions===true },
