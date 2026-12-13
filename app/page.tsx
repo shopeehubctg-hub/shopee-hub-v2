@@ -327,8 +327,8 @@ export default function Home() {
         if(!response.ok)return;
         const next=await response.json();
         if(controller.signal.aborted||next.selectedStoreId!==storeId||next.environment!==shellData.environment||next.user?.email!==shellData.user.email||
-          !next.access||!Array.isArray(next.access.enabledModules)||!next.access.enabledModules.includes("calculator")||
-          !Array.isArray(next.coFundVouchers))return;
+          !next.access||!Array.isArray(next.access.enabledModules)||!Array.isArray(next.coFundVouchers))return;
+        if(!next.access.enabledModules.includes("calculator")){setModuleResult(null);setShellData(null);setStoreSelectionMade(false);void load(undefined,true);return;}
         setModuleResult(previous=>previous?.key===moduleKey&&previous.data
           ? {...previous,data:{...previous.data,coFundVouchers:next.coFundVouchers,coFundVerified:next.coFundVerified,coFundObservedAt:next.coFundObservedAt}} : previous);
       } catch { /* keep last successful voucher state */ }
