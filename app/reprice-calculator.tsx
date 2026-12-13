@@ -1,12 +1,13 @@
 "use client";
 import {pricingMode,snapshotPeriod,pricingPeriodLabels,type PricingPeriod} from './pricing-periods';
-import {useMemo,useState} from 'react';
+import {useEffect,useMemo,useState} from 'react';
 import {PackagePricingReview} from './package-pricing-review';
 import {calculatorSnapshots} from './package-history';
 import {autoTopUpEligibleForStore,calculatePricePerUnit,calculateShopeePrice,calculateShopeePriceForCustomerTarget,categoryIndexForProduct,commissionRateFor,maximumCoFundVoucher,resolvedCategoryForProduct,SERVICE_MODES} from './price-calculator-model';
 import {voucherPresetFor,periodVoucherPresetFor} from './voucher-presets.js';
 import type {CalculatorSnapshot} from './calculator-types';
 import type {ProjectProductProfile} from './product-catalog';
+import {useCoFundClock} from './use-cofund-clock';
 import type {RepriceRow,RepriceTarget} from './package-repricing';
 import './package-repricing.css';
 import type {PlatformVoucherPreset} from "./platform-voucher";
@@ -20,8 +21,10 @@ const SERVICE_RATE={nonCampaign:5.94,campaign:8.10,normalLate:5.94};
 const money=(v:number)=>`RM ${v.toFixed(2)}`;
 export function ExistingPackageCalculator({platformVoucher,storeId,storeName,targets,productProfile,coFundVouchers,onComplete}:{platformVoucher?:PlatformVoucherPreset|null;storeId:string;storeName:string;targets:RepriceTarget[];productProfile?:ProjectProductProfile|null;coFundVouchers:CoFund[];onComplete:(ids:string[])=>void}){
  const options=useMemo(()=>[...new Map((productProfile?.products??[]).map(p=>{const name=resolvedCategoryForProduct(p.productCategory,null,p.productName);return [name,{name,rate:commissionRateFor(String(categoryIndexForProduct(p.productCategory,null,p.productName)),true)}];})).values()],[productProfile]);
- const preset=voucherPresetFor(storeName),periodPreset=platformVoucher===undefined?periodVoucherPresetFor(storeName):{early:platformVoucher?.early??null,campaign:platformVoucher?.campaign??null,late:platformVoucher?.late??null},cofund=Number(maximumCoFundVoucher(coFundVouchers)?.discountAmount??0),autoTopup=autoTopUpEligibleForStore(storeName)?5:0;
+ const now=useCoFundClock(coFundVouchers);
+ const preset=voucherPresetFor(storeName),periodPreset=platformVoucher===undefined?periodVoucherPresetFor(storeName):{early:platformVoucher?.early??null,campaign:platformVoucher?.campaign??null,late:platformVoucher?.late??null},cofund=Number(maximumCoFundVoucher(coFundVouchers,new Date(now))?.discountAmount??0),autoTopup=autoTopUpEligibleForStore(storeName)?5:0;
  const [selected,setSelected]=useState<string[]>([]),[review,setReview]=useState<RepriceRow[]|null>(null);
+ useEffect(()=>setReview(null),[cofund,coFundVouchers]);
  const [drafts,setDrafts]=useState<Record<string,Draft[]>>(()=>Object.fromEntries(targets.map(t=>[t.id,modesFor(t).map(mode=>{const old=oldScenario(t,mode);return {meta:old?String(old.facebookPrice):'',quantity:old?.mainProductQuantity?String(old.mainProductQuantity):'',category:old?.category??'',goal:old?.pricingGoal??'',discountUnit:old?.discountUnit??'rm',discount:String(old?.discountValue??0),spay:old?.transactionRate===4.86,preorder:old?.preorderListing??false,sellerVoucher:old?String(old.sellerVoucher):'0',sellerShipping:old?String(old.sellerShipping):'0',metaShipping:old?String(old.facebookShipping):'10',markup:old?.markupCustomized?String(old.markupRate):'',voucher:String(mode==='campaign'?periodPreset.campaign??(platformVoucher===undefined?preset.campaign:''):mode==='normalLate'?periodPreset.late??'':periodPreset.early??(platformVoucher===undefined?preset.normal:''))};})])));
  const update=(id:string,index:number,patch:Partial<Draft>)=>setDrafts(old=>({...old,[id]:old[id].map((d,i)=>i===index?{...d,...patch}:d)}));
  const calculations=targets.map(t=>({target:t,scenarios:(()=>{const calculated=modesFor(t).map((mode,index)=>{

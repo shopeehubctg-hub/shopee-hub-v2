@@ -44,7 +44,7 @@ import {StoreProjectSelector} from "./store-project-selector";
 type Store = { id: string; name: string; sourceName?: string; platform: string; contacts: { project: string; href: string; driveLink?: string }[]; storeGroupLink?: string | null; driveLink?: string | null };
 type ManagementAction = { actionDate: string; category: string; title: string; detail: string };
 type CoFundVoucher = { id:number; campaignName:string; campaignDate:string|null; campaignStartAt:string|null; campaignEndAt:string|null; voucherName:string; discountAmount:number; currency:string; quantity:number };
-type DashboardResponse = { environment?:"staging"|"production"|"local"; stores: Store[]; selectedStoreId: string | null; snapshot: { payload: any; importedAt: string } | null; adBalance: { balance:number; balanceDate:string; sourceUpdatedAt:string|null; syncStatus:string; topUpOwner?:string | null } | null; adPerformance?:DailyAd[]; adPerformanceUpdatedAt?:string|null; adTopUpOverview?:AdTopUpOverview|null; actions?: ManagementAction[]; productProfile?:ProjectProductProfile|null; coFundVouchers?:CoFundVoucher[]; platformVoucher?:import("./platform-voucher").PlatformVoucherPreset|null; access?:{ role:string; enabledModules:PortalModuleId[]; clientEnabledModules:PortalModuleId[]; canManagePermissions:boolean } };
+type DashboardResponse = { environment?:"staging"|"production"|"local"; stores: Store[]; selectedStoreId: string | null; snapshot: { payload: any; importedAt: string } | null; adBalance: { balance:number; balanceDate:string; sourceUpdatedAt:string|null; syncStatus:string; topUpOwner?:string | null } | null; adPerformance?:DailyAd[]; adPerformanceUpdatedAt?:string|null; adTopUpOverview?:AdTopUpOverview|null; actions?: ManagementAction[]; productProfile?:ProjectProductProfile|null; coFundVouchers?:CoFundVoucher[]; coFundVerified?:boolean; coFundObservedAt?:string|null; platformVoucher?:import("./platform-voucher").PlatformVoucherPreset|null; access?:{ role:string; enabledModules:PortalModuleId[]; clientEnabledModules:PortalModuleId[]; canManagePermissions:boolean } };
 type ClientAction = { title: string; client: string; due: string; type: string; action: string; href?: string; message?: string; generated?: boolean };
 type DailyAd = { date:string; store:string; storeIds?:string[]; spend:number; sales:number; roas:number; views:number; clicks:number; ctr:number; conversion:number; sold:number; acos:number };
 type AdTopUpOverview = { totalStoreCount:number; assessedStoreCount:number; needsTopUp:{storeId:string;storeName:string;recommendedTopUp:number|null;actionLabel:string;ownerGroup:"shopee_hub"|"client";balance:number;runwayDays:number|null;reasons:string[];balanceDate:string;performanceDate:string}[]; needsAttention:{storeId:string;storeName:string;balance:number;balanceDate:string;performanceDate:string|null;ownerGroup:"shopee_hub"|"client"}[] };
@@ -301,6 +301,35 @@ export default function Home() {
     return ()=>controller.abort();
   },[shellData,section,storeId,needsModuleData,moduleKey,dataRevision]);
 
+  // Refresh only the voucher input, preserving an in-progress Calculator draft.
+  // A failed background read never replaces the last successfully loaded data.
+  useEffect(()=>{
+    if(section!=="calculator"||!storeId||!shellData)return;
+    const controller=new AbortController();
+    let pending=false;
+    const refresh=async()=>{
+      if(pending||document.visibilityState!=="visible")return;
+      pending=true;
+      try {
+        const response=await fetch(`/api/dashboard?section=calculator&storeId=${encodeURIComponent(storeId)}`,{cache:"no-store",signal:controller.signal});
+        if(response.status===401){window.location.replace("/login");return;}
+        if(response.status===403){setModuleResult(null);setShellData(null);setStoreSelectionMade(false);void load(undefined,true);return;}
+        if(!response.ok)return;
+        const next=await response.json();
+        if(controller.signal.aborted||next.selectedStoreId!==storeId||next.environment!==shellData.environment||next.user?.email!==shellData.user.email||
+          !next.access||!Array.isArray(next.access.enabledModules)||!next.access.enabledModules.includes("calculator")||
+          !Array.isArray(next.coFundVouchers))return;
+        setModuleResult(previous=>previous?.key===moduleKey&&previous.data
+          ? {...previous,data:{...previous.data,coFundVouchers:next.coFundVouchers,coFundVerified:next.coFundVerified,coFundObservedAt:next.coFundObservedAt}} : previous);
+      } catch { /* keep last successful voucher state */ }
+      finally {pending=false;}
+    };
+    const timer=window.setInterval(()=>void refresh(),120000);
+    const onFocus=()=>void refresh();
+    window.addEventListener("focus",onFocus);
+    return ()=>{controller.abort();window.clearInterval(timer);window.removeEventListener("focus",onFocus);};
+  },[section,storeId,moduleKey,shellData]);
+
   function permitBatchLeave(){return window.dispatchEvent(new Event("package-batch-leave",{cancelable:true}));}
   function setSection(id:string){
     if(id!==requestedSection){
@@ -507,7 +536,7 @@ export default function Home() {
           health={showStoreHealth} payments={showPaymentInsights}/>
       </div>}
       {section==="packages" && <div className="page"><PackageControl canTrackPackageUpdates={canTrackPackageUpdates} key={packageActivityId ?? "packages"} initialHistoryId={packageActivityId} draftOwner={shellData?.user.email} calculatorBatch={calculatorBatch?.owner===shellData?.user.email && calculatorBatch?.storeId===storeId ? calculatorBatch : null} onCalculatorExit={closeCalculatorBatch} highlightedIds={highlightedPackageIds} staging={isStaging} storePlatform={store?.platform} allowSamplePreview={data.access?.role==="superadmin"} storeId={storeSelectionMade?storeId:""} storeName={!storeSelectionMade?"No Store Selected":allStoresSelected?"All Accessible Stores":(store?.name ?? "Selected Store")} prefills={packagePrefills} standaloneCreate={standalonePackageCreate} draftStorageKey={packageDraftKey ? `package-draft:${packageDraftKey}` : undefined} onPrefillsAccepted={()=>setPackagePrefills([])} /></div>}
-      {section==="calculator" && <div className="page" aria-label="Price Calculator"><CalculatorCountryAvailability platform={allStoresSelected?undefined:store?.platform} onOpenPackages={allowedSections.includes("packages")?()=>setSection("packages"):undefined}><PriceCalculator onPricesUpdated={finishPriceUpdate} staging={isStaging} storeId={allStoresSelected?"":store?.id??""} storeName={allStoresSelected?"":(store?.name??"")} productProfile={allStoresSelected?null:data?.productProfile} platformVoucher={allStoresSelected?null:data?.platformVoucher??null} coFundVouchers={allStoresSelected?[]:data?.coFundVouchers} onCreatePackages={openPackageDraft} /></CalculatorCountryAvailability></div>}
+      {section==="calculator" && <div className="page" aria-label="Price Calculator"><CalculatorCountryAvailability platform={allStoresSelected?undefined:store?.platform} onOpenPackages={allowedSections.includes("packages")?()=>setSection("packages"):undefined}><PriceCalculator onPricesUpdated={finishPriceUpdate} staging={isStaging} storeId={allStoresSelected?"":store?.id??""} storeName={allStoresSelected?"":(store?.name??"")} productProfile={allStoresSelected?null:data?.productProfile} platformVoucher={allStoresSelected?null:data?.platformVoucher??null} coFundVouchers={allStoresSelected?[]:data?.coFundVouchers} coFundVerified={data?.coFundVerified} coFundObservedAt={data?.coFundObservedAt} onCreatePackages={openPackageDraft} /></CalculatorCountryAvailability></div>}
       {section==="design" && <div className="page"><DesignChecker key={storeId} storeId={storeId}/></div>}
       {section==="protection" && <div className="page"><FakeSellerReport storeName={store?.name ?? "Selected store"} allStores={allStoresSelected} cases={fakeSellerCases}/></div>}
       {section==="permissions" && data?.access?.canManagePermissions && <div className="page"><PermissionSettings staging={isStaging} accountSetupPreview initialEnabledModules={data.access.clientEnabledModules} onStoreChanged={()=>load(storeId && storeId!=="all" ? storeId : undefined,true)}/></div>}
