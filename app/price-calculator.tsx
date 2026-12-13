@@ -284,7 +284,7 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
           <label>Meta Shipping Fee (RM)<input type="number" min="0" step=".01" value={fees.facebookShipping} onChange={event=>updateFee("facebookShipping",event.target.value)}/></label>
           <label>CoFund Voucher (RM)<div className="auto-profile-value">{cofundVoucher.toFixed(2)}</div>
             {storeId && <small>{coFundVerified && coFundObservedAt ? `Availability checked ${new Date(coFundObservedAt).toLocaleString("en-MY",{timeZone:"Asia/Kuala_Lumpur"})} MYT` : "Co-Fund availability is not verified. Check this amount before saving prices."}</small>}</label>
-          {storeId && coFundVerified !== true && <label><input type="checkbox" checked={cofundOverride && overrideBase===recordedCofund} onChange={e=>{setCofundOverride(e.target.checked);setOverrideBase(e.target.checked?recordedCofund:null);}}/> Enter a manually verified Co-Fund amount</label>}
+          {storeId && coFundVerified !== true && <label className="setup-toggle"><input type="checkbox" checked={cofundOverride && overrideBase===recordedCofund} onChange={e=>{setCofundOverride(e.target.checked);setOverrideBase(e.target.checked?recordedCofund:null);}}/><span><b>Enter a manually verified Co-Fund amount</b></span></label>}
           {storeId && coFundVerified !== true && cofundOverride && <label>Verified amount (RM)<input type="number" min="0" step=".01" value={manualCofund} onChange={e=>setManualCofund(e.target.value)}/></label>}
         </div>
       </div>
