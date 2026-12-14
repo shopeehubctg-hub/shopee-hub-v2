@@ -89,3 +89,12 @@ test('a secondary listing colliding with another row is marked on both packages'
   rows[1].Shopee='003';
   assert.deepEqual(gridReview(rows,'MY',1,catalog).issues,[]);
 });
+
+test('single-price paste uses the visible column order and keeps the listing SKU aligned',()=>{
+ const {rows}=pasteGrid([],'MY','product',1,0,0,'Simple\t120\t99\tSKU-01\t\t\tA Product\t2',undefined,true);
+ assert.equal(rows[0]['MY.original'],'120');
+ assert.equal(rows[0]['MY.normal'],'99');
+ assert.equal(rows[0].Shopee,'SKU-01');
+ assert.equal(rows[0]['0.name'],'A Product');
+ assert.equal(rows[0]['MY.campaign'],undefined);
+});

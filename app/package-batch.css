@@ -206,3 +206,6 @@
  .selling-month-plans{margin-top:8px}
 }
 @media(max-width:360px){.selling-calendar-months{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+.batch-workspace .selling-pricing-rule{margin:5px 0 0;color:#466170;font-size:12px;line-height:1.5}
+.batch-workspace .selling-pricing-rule strong{color:#173e51}

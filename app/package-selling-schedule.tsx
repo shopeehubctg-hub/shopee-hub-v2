@@ -38,7 +38,7 @@ function CampaignChoices({month,start,selected,onToggle,ongoing=false,dates}:{
     checked={available&&selected.includes(id)} onChange={()=>onToggle(id)}/>
    <span>{campaigns[id]}</span>
    {window&&<small id={dateId+id}>
-    {dateRange(window.from,window.to)} · {dayLabel(window.from,window.to)}{!available&&' · Before selling starts'}
+    {dateRange(window.from,window.to)} · {dayLabel(window.from,window.to)}{!available&&' · Before package starts'}
     {window.from!==window.fullStart&&<span className="selling-event-full">Full event: {dateRange(window.fullStart,window.to)} · {dayLabel(window.fullStart,window.to)}</span>}
    </small>}
   </label>;
@@ -128,9 +128,14 @@ export function PackageSellingSchedule({value,onChange,today,showCampaign=true,h
     {normal.mode!=='custom'&&pricing}
    </div>
   </div>
+  {normal.mode!=='custom'&&<p className="selling-pricing-rule">
+   {showCampaign
+    ? <>Set Normal prices for days <strong>1–15</strong> and <strong>16–month end</strong>. Checked dates use the <strong>Campaign price</strong>.</>
+    : <>The <strong>same selling price</strong> applies on normal days and campaign days.</>}
+  </p>}
   {normal.mode==='months'&&months.length>0&&<div className="selling-month-plans" role="group" aria-label={showCampaign?'Selected months and Campaign dates':'Selected months'}>
    {showCampaign&&<div className="selling-event-head" aria-hidden="true">
-    <span>Selling period</span>{recurringEventIds.map(id=><span key={id}>{campaigns[id]}</span>)}
+    <span>Selling dates</span>{recurringEventIds.map(id=><span key={id}>{campaigns[id]}</span>)}
    </div>}
    {months.map(month=>{
     const range=batchMonthRange(value,month);

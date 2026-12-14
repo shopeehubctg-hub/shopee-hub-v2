@@ -10,8 +10,8 @@ await mkdir(dir,{recursive:true});
 await build({entryPoints:[new URL('../app/page.tsx',import.meta.url).pathname],outfile:new URL('page.mjs',dir).pathname,bundle:true,format:'esm',platform:'browser',packages:'external',jsx:'automatic',logLevel:'silent'});
 const {default:Home}=await import(new URL('page.mjs',dir));
 const waitFor=async(check)=>{for(let i=0;i<150;i++){if(check())return;await act(async()=>new Promise(r=>setTimeout(r,10)));}assert.ok(check(),'expected handoff UI did not arrive');};
-async function setup({open=()=>null,storageBlocked=false,modules=['calculator','packages'],storeId='test-store',environment='staging'}={}){
- const dom=new JSDOM('<div id="root"></div>',{url:'https://local.test/?section=calculator'});
+async function setup({open=()=>null,storageBlocked=false,modules=['calculator','packages'],storeId='test-store',environment='staging',section='calculator'}={}){
+ const dom=new JSDOM('<div id="root"></div>',{url:'https://local.test/?section='+section});
  const values={window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,Event:dom.window.Event,MouseEvent:dom.window.MouseEvent,crypto:dom.window.crypto,IS_REACT_ACT_ENVIRONMENT:true};
  const prior=Object.fromEntries([...Object.keys(values),'fetch'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
  for(const [k,v]of Object.entries(values))Object.defineProperty(globalThis,k,{configurable:true,writable:true,value:v});
@@ -19,12 +19,14 @@ async function setup({open=()=>null,storageBlocked=false,modules=['calculator','
  dom.window.scrollTo=()=>{};
  if(storageBlocked)Object.defineProperty(dom.window.Storage.prototype,'setItem',{value(){throw new dom.window.DOMException('Storage full','QuotaExceededError');}});
  const calls=[];
- globalThis.fetch=async(url,options={})=>{calls.push({url,options});const body=String(url).startsWith('/api/dashboard')?{environment,user:{email:'client@example.test'},access:{role:'customer',enabledModules:modules,clientEnabledModules:modules,canManagePermissions:false},stores:[{id:'test-store',name:'Test Store',platform:'Shopee MY',contacts:[]}],selectedStoreId:storeId,snapshot:null,actions:[],adPerformance:[],adBalance:null,productProfile:null,platformVoucher:{early:0,campaign:0,late:5,updatedAt:"2026-11-05T00:00:00Z"},coFundVouchers:[],coFundVerified:true,coFundObservedAt:"2026-12-14T00:00:00Z"}:String(url).includes('inventory-skus')?{products:[],canEdit:false}:{packages:[],source:'database',canDelete:false};return{ok:true,status:200,json:async()=>body};};
+ globalThis.fetch=async(url,options={})=>{calls.push({url,options});const body=String(url).startsWith('/api/dashboard')?{environment,user:{email:'client@example.test'},access:{role:'customer',enabledModules:modules,clientEnabledModules:modules,canManagePermissions:false},stores:[{id:'test-store',name:'Test Store',platform:'Shopee MY',contacts:[]}],selectedStoreId:storeId,snapshot:null,actions:[],adPerformance:[],adBalance:null,productProfile:null,platformVoucher:{early:0,campaign:0,late:5,updatedAt:"2026-11-05T00:00:00Z"},coFundVouchers:[],coFundVerified:true,coFundObservedAt:"2026-12-14T00:00:00Z"}:String(url).startsWith('/api/store-projects')?{projects:[],allowedStoreIds:['test-store']}:String(url).includes('inventory-skus')?{products:[],canEdit:false}:{packages:[],source:'database',canDelete:false};return{ok:true,status:200,json:async()=>body};};
  const {createRoot}=await import('react-dom/client');const root=createRoot(dom.window.document.getElementById('root'));
  await act(async()=>root.render(React.createElement(Home)));
- await waitFor(()=>dom.window.document.querySelector('.calculator-selection-bar'));
- const late=dom.window.document.querySelector('[aria-label="normalLate Platform Voucher percentage"]');
- await act(async()=>{Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value').set.call(late,'5');late.dispatchEvent(new dom.window.Event('input',{bubbles:true}));});
+ if(section==='calculator'){
+  await waitFor(()=>dom.window.document.querySelector('.calculator-selection-bar'));
+  const late=dom.window.document.querySelector('[aria-label="normalLate Platform Voucher percentage"]');
+  await act(async()=>{Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value').set.call(late,'5');late.dispatchEvent(new dom.window.Event('input',{bubbles:true}));});
+ }
  const click=async(text)=>{const b=[...dom.window.document.querySelectorAll('button')].find(b=>b.textContent===text);assert.ok(b,`missing ${text}`);await act(async()=>b.click());};
  return {dom,calls,click,close:async()=>{await act(async()=>root.unmount());dom.window.close();for(const[k,v]of Object.entries(prior)){if(v)Object.defineProperty(globalThis,k,v);else delete globalThis[k];}}};
 }
@@ -80,6 +82,8 @@ test('selling schedule asks for a month and keeps advanced dates out of the defa
   const priceMode=toolbar.querySelector('select[aria-label="Package pricing"]');
   assert.equal(toolbar.querySelector('h3').textContent,'Selling Schedule');
   assert.equal(priceMode.value,'split_normal');
+  assert.match(toolbar.textContent,/Normal & Campaign prices/);
+  assert.match(panel.textContent,/Checked dates use the Campaign price/);
   const picker=toolbar.querySelector('.selling-month-picker');
   assert.equal(picker.open,false);
   await act(async()=>picker.querySelector('summary').click());
@@ -121,5 +125,26 @@ test('selling schedule asks for a month and keeps advanced dates out of the defa
   assert.equal(panel.querySelectorAll('input[type=checkbox]').length,0);
   assert.ok(document.querySelector('input[aria-label="Row 1 · MY · RM · Early Bird Price"]'));
   assert.ok(env.calls.every(call=>!call.options.method));
+ }finally{await env.close();}
+});
+
+test('manual same-price entry asks for the selling price without asking for a Calculator source',async()=>{
+ const env=await setup({section:'packages'});
+ try{
+  const {document,Event}=env.dom.window;
+  await waitFor(()=>document.querySelector('select[aria-label="Project selector"] option[value="store:test-store"]'));
+  const project=document.querySelector('select[aria-label="Project selector"]');
+  await act(async()=>{project.value='store:test-store';project.dispatchEvent(new Event('change',{bubbles:true}));});
+  await waitFor(()=>document.querySelector('.package-workspace-create'));
+  await act(async()=>document.querySelector('.package-workspace-create').click());
+  await waitFor(()=>document.querySelector('.batch-entry-table'));
+  const priceMode=document.querySelector('select[aria-label="Package pricing"]');
+  await act(async()=>{priceMode.value='uniform';priceMode.dispatchEvent(new Event('change',{bubbles:true}));});
+  assert.equal(document.querySelectorAll('select[aria-label="Whole-month price from"]').length,0);
+  const headers=[...document.querySelectorAll('.batch-entry-table th')].map(header=>header.textContent);
+  assert.ok(headers.includes('Original Price'));
+  assert.ok(headers.includes('Selling Price'));
+  assert.ok(!headers.includes('Campaign Day'));
+  assert.ok(document.querySelector('input[aria-label="Row 1 · MY · RM · Selling Price"]'));
  }finally{await env.close();}
 });

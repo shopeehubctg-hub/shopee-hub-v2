@@ -19,7 +19,7 @@ type Lookup = {input:HTMLInputElement;row:number;slot:string;query:string};
 
 const pageSize = 12;
 export type PackageGridPreview = ReturnType<typeof gridReview> | null;
-export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, showErrors, submitRef, calculatorBatch, defaultMarket, initialDraft, draftRef, prepareRow, earlyBird, priceUse}: {
+export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, showErrors, submitRef, calculatorBatch, defaultMarket, initialDraft, draftRef, prepareRow, earlyBird, singlePrice=false, priceUse}: {
   defaultMarket:MarketChoice; calculatorBatch?:CalculatorBatch; storeId: string; busy: boolean; onEdit: () => void; onReview?: (rows: BatchPackage[]) => void;
   onPreview?: (preview: PackageGridPreview) => void;
   showErrors?: boolean;
@@ -27,7 +27,8 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
   initialDraft?: CreateDraftGrid;
   prepareRow?: (row:BatchPackage)=>BatchPackage;
   earlyBird?: boolean;
-  priceUse?: (id:string)=>{campaign:boolean; late:boolean};
+  singlePrice?: boolean;
+  priceUse?: (id:string)=>{campaign:boolean; late:boolean; normalLabel?:string};
   draftRef?: React.Ref<CreateDraftGrid>;
 }) {
   const draftKey=calculatorBatch && 'calculator-grid:'+calculatorBatch.id;
@@ -94,7 +95,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
     setRows(current=>current.map((row,i)=>i===target.row?{...row,[target.slot+'.name']:product.name,[target.slot+'.sku']:product.sku}:row));
     setLookup(null);setMessage('');onEdit();
   }
-  const columns = gridColumns(choice, slots, mode);
+  const columns = gridColumns(choice, slots, mode, singlePrice);
   const roundedRows = useMemo(() => calculatorBatch ? rows.map(roundMYPrices) : rows, [rows,calculatorBatch]);
   const canRound = roundedRows.some((row,i) => row !== rows[i]);
   const groups: {label:string; width:number; firstKey:string}[] = [];
@@ -109,7 +110,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
     if (!/[\r\n\t]/.test(raw)) return;
     event.preventDefault(); setLookup(null);
     try {
-      const next=pasteGrid(rows,choice,mode,slots,row,col,raw,library);
+      const next=pasteGrid(rows,choice,mode,slots,row,col,raw,library,singlePrice);
       if(calculatorBatch && next.rows.length>rows.length) throw Error('Paste within the selected Calculator rows.');
       setRows(next.rows); setSlots(next.slots); setMessage(''); onEdit();
     } catch(err) {setMessage((err as Error).message);}
@@ -180,7 +181,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
         <span>{slots} / {MAX_INVENTORY_ITEMS}</span>
       </div>
     </div>
-    <p id="batch-grid-help">{calculatorBatch ? 'Your three Calculator prices are filled in. Add original prices, platform SKUs and products for the selected packages.' : 'One package per row.'} Paste multiple rows, or use Tab to move across and Enter to move down. In a platform SKU cell, paste one listing SKU per line for the same package.</p>
+    <p id="batch-grid-help">{calculatorBatch ? 'Your three Calculator prices are filled in. Add original prices, platform SKUs and products for the selected packages.' : singlePrice?'One package per row. Paste in the column order shown.':'One package per row.'} Paste multiple rows, or use Tab to move across and Enter to move down. In a platform SKU cell, paste one listing SKU per line for the same package.</p>
     {catalogError && <p role="alert" className="batch-error">{catalogError} <button type="button" className="batch-text-button" onClick={()=>setAttempt(attempt+1)}>Retry product library</button></p>}
     {!catalogError && !products && <p role="status">Loading product library…</p>}
     {products && !products.length && <p className="batch-muted">Your product library is empty. Open an inventory item and choose + Add New Product.</p>}
@@ -205,6 +206,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
             const hint=col.lookup && partner ? library[other].get(partner)?.[col.lookup] : '';
             const menuOpen=!!col.lookup && lookup?.row===index && lookup.input.dataset.col===String(c);
             const usage=priceUse?.(calculatorBatch?.entries[index]?.requestId??'grid-'+index);
+            const columnLabel=col.key.endsWith('.normal')?usage?.normalLabel??col.label:col.label;
             if(usage&&((!usage.campaign&&col.key.endsWith('.campaign'))||(!usage.late&&col.key.endsWith('.normalLate')))){
               return <td key={col.key}><span className="batch-unused-price" title="Not used for this schedule">—</span></td>;
             }
@@ -217,13 +219,13 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
             const invalid = rowIssues.some(issue=>issue.fields.includes(col.key));
             const platform = listingPlatforms.find(name=>name===col.key);
             if (platform) return <td key={col.key} className="platform-listing-cell"><PlatformListingInputs
-              platform={platform} value={draft[platform] ?? ''} label={`Row ${index+1} · ${col.group} · ${earlyBird&&col.key.endsWith('.normal')?'Early Bird Price':col.label}`}
+              platform={platform} value={draft[platform] ?? ''} label={`Row ${index+1} · ${col.group} · ${columnLabel}`}
               row={index} col={c} disabled={busy} invalid={invalid && !draft[platform]?.trim()}
               describedBy={invalid ? 'grid-errors-'+index : undefined}
               conflict={sku=>listingConflict(listingIndex,String(index),platform,sku)}
               onChange={value=>{setRows(current=>current.map((r,i)=>i===index?{...r,[platform]:value}:r));setMessage('');onEdit();}}
               onEnter={backward=>goToCell(index+(backward?-1:1),c)} onGridPaste={e=>pasteCells(e,index,c)}/></td>;
-            return <td key={col.key}><input data-row={index} data-col={c} aria-label={`Row ${index+1} · ${col.group} · ${earlyBird&&col.key.endsWith('.normal')?'Early Bird Price':col.label}`} aria-invalid={!!warning || invalid || undefined} aria-describedby={warning ? warningId : invalid ? 'grid-errors-'+index : undefined}
+            return <td key={col.key}><input data-row={index} data-col={c} aria-label={`Row ${index+1} · ${col.group} · ${columnLabel}`} aria-invalid={!!warning || invalid || undefined} aria-describedby={warning ? warningId : invalid ? 'grid-errors-'+index : undefined}
               disabled={busy} role={col.lookup?'combobox':undefined} aria-expanded={col.lookup?menuOpen:undefined} aria-controls={menuOpen?listId:undefined} aria-autocomplete={col.lookup?'list':undefined}
               aria-activedescendant={menuOpen&&highlight>=0?listId+'-'+highlight:undefined} autoComplete="off"
               placeholder={hint || (col.lookup?'Search name or SKU':'')} value={draft[col.key] ?? ''}
