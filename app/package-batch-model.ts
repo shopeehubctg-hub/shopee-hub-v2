@@ -145,8 +145,8 @@ export function applyBatchPricing(p:BatchPackage,mode:PricingMode,sourcePeriod?:
  if(!sourcePeriod)throw Error('Choose which price to use for the whole month.');
  const key=sourcePeriod==='campaign'?'campaign':sourcePeriod==='normal_16_end'?'normalLate':'normal';
  const prices=Object.fromEntries(Object.entries(source).map(([market,v])=>{
-  const value=v[key]||(key==='campaign'?v.normal:'');
-  if(!value||!Number.isFinite(Number(value))||Number(value)<=0)throw Error(`${market}: fill the selected period price first.`);
+  const value=(p.dates?.compact?v[key]:v[key]||(key==='campaign'?v.normal:''))??'';
+  if(!p.dates?.compact&&(!value||!Number.isFinite(Number(value))||Number(value)<=0))throw Error(`${market}: fill the selected period price first.`);
   return [market,{...v,normal:value,campaign:value,normalLate:value}];
  }));
  return {...p,threePeriodPrices:structuredClone(source),prices,pricingMode:mode,priceApplication:{mode,sourcePeriod}};

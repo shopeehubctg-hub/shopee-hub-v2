@@ -109,10 +109,22 @@ test('selling schedule asks for a month and keeps advanced dates out of the defa
   assert.equal(picker.open,false);
   assert.match(picker.querySelector('summary').textContent,/2 months/);
   await env.click('Same Price Every Day');
-  assert.ok(toolbar.querySelector('select[aria-label="Whole-month price from"]'));
+  assert.equal(toolbar.querySelector('select[aria-label="Whole-month price from"]'),null);
   assert.equal(panel.querySelectorAll('.selling-month-plan input[type=checkbox]').length,0);
+  const discounted=()=>document.querySelector('[aria-label="Row 1 · MY · RM · Discounted Price"]');
+  const priceHeaders=()=>[...document.querySelectorAll('.batch-entry-table thead tr:nth-child(2) th')].slice(1,3).map(el=>el.textContent);
+  assert.deepEqual(priceHeaders(),['Original Price','Discounted Price']);
+  assert.equal(discounted().value,'289.00');
+  await act(async()=>{
+   Object.getOwnPropertyDescriptor(env.dom.window.HTMLInputElement.prototype,'value').set.call(discounted(),'277.50');
+   discounted().dispatchEvent(new env.dom.window.Event('input',{bubbles:true}));
+  });
   await env.click('Normal Day Price & Campaign Day Price');
   assert.equal(panel.querySelectorAll('.selling-month-plan input[type=checkbox]').length,6);
+  assert.equal(document.querySelector('[aria-label="Row 1 · MY · RM · Normal · 1st–15th"]').value,'289.00');
+  await env.click('Same Price Every Day');
+  assert.equal(discounted().value,'277.50');
+  await env.click('Normal Day Price & Campaign Day Price');
   await env.click('Long-term');
   assert.equal(panel.querySelectorAll('input[type=date]').length,1);
   assert.equal(panel.querySelectorAll('.selling-month-picker').length,0);
@@ -134,7 +146,7 @@ test('selling schedule asks for a month and keeps advanced dates out of the defa
   assert.match(panel.textContent,/14 Dec – 15 Dec 2090 · 2 days/);
   assert.ok(document.querySelector('input[aria-label="Row 1 · MY · RM · Campaign Day Price"]'));
   await env.click('Same Price Every Day');
-  assert.ok(toolbar.querySelector('select[aria-label="Whole-month price from"]'));
+  assert.equal(toolbar.querySelector('select[aria-label="Whole-month price from"]'),null);
   assert.ok(env.calls.every(call=>!call.options.method));
  }finally{await env.close();}
 });
@@ -153,8 +165,8 @@ test('manual same-price entry asks for the selling price without asking for a Ca
   assert.equal(document.querySelectorAll('select[aria-label="Whole-month price from"]').length,0);
   const headers=[...document.querySelectorAll('.batch-entry-table th')].map(header=>header.textContent);
   assert.ok(headers.includes('Original Price'));
-  assert.ok(headers.includes('Selling Price'));
+  assert.ok(headers.includes('Discounted Price'));
   assert.ok(!headers.includes('Campaign Day'));
-  assert.ok(document.querySelector('input[aria-label="Row 1 · MY · RM · Selling Price"]'));
+  assert.ok(document.querySelector('input[aria-label="Row 1 · MY · RM · Discounted Price"]'));
  }finally{await env.close();}
 });

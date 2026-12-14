@@ -4,6 +4,7 @@ import type { InventoryProduct } from './inventory-catalog-model';
 import { inventoryKey, MAX_INVENTORY_ITEMS } from './inventory-items';
 import type {CalculatorEntry} from './calculator-batch-entry';
 import { MARKET_CONFIG } from './markets';
+import type { PriceSourcePeriod } from './pricing-periods';
 
 export const DEFAULT_GRID_ITEM_SLOTS=20;
 export const MAX_GRID_ROWS = 500;
@@ -14,16 +15,25 @@ const priceLabels = { original: 'Original Price', normal: 'Normal · 1st–15th'
 
 
 const mySellingFields = ['MY.normal', 'MY.campaign', 'MY.normalLate'];
+const sourceField = {normal_1_15:'normal',campaign:'campaign',normal_16_end:'normalLate'} as const;
+export type GridPriceUse = {campaign:boolean;late:boolean;normalLabel?:string;discountedFrom?:PriceSourcePeriod};
 
-export function gridMarketPrices(row:GridRow, market:BatchMarket) {
-  return {original:row[market+'.original']?.trim() ?? '', normal:row[market+'.normal']?.trim() ?? '',
-    campaign:row[market+'.campaign']?.trim() ?? '', normalLate:row[market+'.normalLate']?.trim() ?? ''};
+export function gridDiscountedPrice(row:GridRow,market:BatchMarket,source:PriceSourcePeriod) {
+  const seeded=row[market+'.'+sourceField[source]];
+  return row[market+'.discounted']??(source==='campaign'&&!seeded?row[market+'.normal']:seeded)??'';
 }
 
-export function roundMYPrices(row:GridRow):GridRow {
+export function gridMarketPrices(row:GridRow, market:BatchMarket, discountedFrom?:PriceSourcePeriod) {
+  const prices={original:row[market+'.original']?.trim() ?? '', normal:row[market+'.normal']?.trim() ?? '',
+    campaign:row[market+'.campaign']?.trim() ?? '', normalLate:row[market+'.normalLate']?.trim() ?? ''};
+  if(discountedFrom)prices[sourceField[discountedFrom]]=gridDiscountedPrice(row,market,discountedFrom).trim();
+  return prices;
+}
+
+export function roundMYPrices(row:GridRow,discountedFrom?:PriceSourcePeriod):GridRow {
   const changes:GridRow = {};
-  for (const field of mySellingFields) {
-    const raw = row[field]?.trim();
+  for (const field of discountedFrom?['MY.discounted']:mySellingFields) {
+    const raw = (discountedFrom?gridDiscountedPrice(row,'MY',discountedFrom):row[field])?.trim();
     if (!raw || !/^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(raw)) continue;
     const amount = Number(raw);
     if (!Number.isFinite(amount) || amount <= 0) continue;
@@ -66,7 +76,7 @@ export function gridColumns(choice: MarketChoice, slots: number, mode: GridMode,
   for (const market of batchMarkets(choice)) {
     for (const [key, label] of Object.entries(priceLabels)) {
       if(singlePrice&&key==='campaign'||(singlePrice||twoPrices)&&key==='normalLate')continue;
-      const heading=key==='normal'?(singlePrice?'Selling Price':twoPrices?'Normal Day Price':label):key==='campaign'&&twoPrices?'Campaign Day Price':label;
+      const heading=key==='normal'?(singlePrice?'Discounted Price':twoPrices?'Normal Day Price':label):key==='campaign'&&twoPrices?'Campaign Day Price':label;
       columns.push({key: market + '.' + key, label:heading, group: market + ' · ' + MARKET_CONFIG[market].symbol});
     }
   }
@@ -101,7 +111,8 @@ export function clipboardRows(raw: string): string[][] {
 }
 
 export function pasteGrid(rows: GridRow[], choice: MarketChoice, mode: GridMode, slots: number,
-                         rowIndex: number, colIndex: number, text: string, library?:ReturnType<typeof indexGridProducts>, singlePrice=false, twoPrices=false) {
+                         rowIndex: number, colIndex: number, text: string, library?:ReturnType<typeof indexGridProducts>, singlePrice=false, twoPrices=false,
+                         priceUse?: (index:number)=>GridPriceUse|undefined) {
   const data = clipboardRows(text);
   if (rowIndex + data.length > MAX_GRID_ROWS) throw Error('Paste up to 500 package rows at a time.');
   const fixedColumns = gridColumns(choice, 0, mode, singlePrice, twoPrices).length;
@@ -112,13 +123,19 @@ export function pasteGrid(rows: GridRow[], choice: MarketChoice, mode: GridMode,
   const nextRows = [...rows];
   data.forEach((values, offset) => {
     const changes:GridRow = {};
-    values.forEach((value, col) => { changes[columns[colIndex + col].key] = value.trim(); });
+    const use=priceUse?.(rowIndex+offset);
+    values.forEach((value, col) => {
+      const key=columns[colIndex+col].key;
+      if(use?.campaign===false&&key.endsWith('.campaign')||use?.late===false&&key.endsWith('.normalLate'))return;
+      changes[(singlePrice||use?.discountedFrom)&&key.endsWith('.normal')?key.replace(/\.normal$/,'.discounted'):key]=value.trim();
+    });
     nextRows[rowIndex + offset] = editGridCells(nextRows[rowIndex + offset]??{},changes,library);
   });
   return {rows: nextRows, slots: nextSlots};
 }
 
-export function gridReview(grid: GridRow[], choice: MarketChoice, slots: number, products: InventoryProduct[], entries?: CalculatorEntry[], prepareRow?: (row:BatchPackage)=>BatchPackage) {
+export function gridReview(grid: GridRow[], choice: MarketChoice, slots: number, products: InventoryProduct[], entries?: CalculatorEntry[], prepareRow?: (row:BatchPackage)=>BatchPackage,
+                           priceUse?: (index:number)=>GridPriceUse|undefined) {
   const rows: BatchPackage[] = [];
   const issues: {row: number; message: string; fields: string[]}[] = [];
   const positions: number[] = [];
@@ -133,7 +150,7 @@ export function gridReview(grid: GridRow[], choice: MarketChoice, slots: number,
     const get = (key: string) => (draft[key] ?? '').trim();
     const prices: BatchPackage['prices'] = {};
     for (const market of batchMarkets(choice)) {
-      prices[market] = gridMarketPrices(draft, market);
+      prices[market] = gridMarketPrices(draft, market, priceUse?.(index)?.discountedFrom);
     }
     const items: BatchPackage['items'] = [];
     for (let slot = 0; slot < slots; slot++) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 
 const {outputFiles} = await build({entryPoints:['app/package-grid-model.ts'],write:false,bundle:true,platform:'node',format:'esm'});
-const {roundMYPrices,editGridCells,indexGridProducts,clipboardRows, gridColumns, gridReview, pasteGrid} = await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {gridDiscountedPrice,gridMarketPrices,roundMYPrices,editGridCells,indexGridProducts,clipboardRows, gridColumns, gridReview, pasteGrid} = await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const catalog = [{sku:'0001',name:'A Product'}, {sku:'0002',name:'Shared'}, {sku:'0003',name:'Shared'}];
 const line = ['Starter','100','80','70','75','009','','','A Product','2'];
 test('TSV handles spreadsheet quoting, CRLF, empty cells and offsets',()=>{
@@ -93,8 +93,19 @@ test('a secondary listing colliding with another row is marked on both packages'
 test('single-price paste uses the visible column order and keeps the listing SKU aligned',()=>{
  const {rows}=pasteGrid([],'MY','product',1,0,0,'Simple\t120\t99\tSKU-01\t\t\tA Product\t2',undefined,true);
  assert.equal(rows[0]['MY.original'],'120');
- assert.equal(rows[0]['MY.normal'],'99');
+ assert.equal(rows[0]['MY.discounted'],'99');
  assert.equal(rows[0].Shopee,'SKU-01');
  assert.equal(rows[0]['0.name'],'A Product');
  assert.equal(rows[0]['MY.campaign'],undefined);
+});
+
+test('Discounted Price uses the saved source, while edits and rounding preserve split cells',()=>{
+ const row={'MY.original':'130','MY.normal':'100.25','MY.campaign':'93.75','MY.normalLate':'110'};
+ assert.equal(gridDiscountedPrice(row,'MY','campaign'),'93.75');
+ assert.equal(gridDiscountedPrice(row,'MY','normal_1_15'),'100.25');
+ const rounded=roundMYPrices(row,'campaign');
+ assert.deepEqual(rounded,{...row,'MY.discounted':'94'});
+ assert.equal(gridMarketPrices(rounded,'MY','campaign').campaign,'94');
+ assert.equal(gridMarketPrices(rounded,'MY').campaign,'93.75');
+ assert.equal(gridDiscountedPrice({...rounded,'MY.discounted':''},'MY','campaign'),'');
 });
