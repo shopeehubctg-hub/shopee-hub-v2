@@ -25,7 +25,10 @@ beforeEach(()=>{
     assert.equal(p.get('tenant_id')===`eq.${state.tenant}`||table==='project_product_catalog',true,'All fact queries must retain the authenticated tenant');
     if(table==='dashboard_snapshots')return [];
     if(table==='cofund_audit_snapshots'){if(state.cofundReadFails)throw Error('synthetic read failure');return state.cofundSnapshots ?? [];}
-    if(table==='co_fund_vouchers')return [{id:1,campaign_name:'Monthly campaign',campaign_date:today,campaign_start_at:null,campaign_end_at:null,voucher_name:'Store voucher',discount_amount:'5.00',currency:'MYR',quantity:3}];
+    if(table==='co_fund_vouchers'){
+      assert.ok(p.get('select').split(',').includes('created_at'));
+      return [{id:1,campaign_name:'Monthly campaign',campaign_date:today,campaign_start_at:null,campaign_end_at:null,voucher_name:'Store voucher',discount_amount:'5.00',currency:'MYR',quantity:3,created_at:'2026-12-10T07:30:00Z'}];
+    }
     if(table==='management_actions')return [];
     if(table==='project_product_catalog')return [{item_id:'sku-1',product_name:'Product A',product_category:'A',commission_fee_rate_bps:970,main_product:true,synced_at:new Date().toISOString()}];
     if(table==='ad_balances')return state.balances;
@@ -43,7 +46,7 @@ test('Bootstrap and self-fetch modules never read advertising, catalog, snapshot
 });
 test('Calculator retains its catalog, snapshot and CoFund inputs, without FullAd or balance Sheets',async()=>{
   const response=await GET(req('section=calculator&storeId=store-a'));const body=await response.json();assert.equal(response.status,200);assert.equal(body.productProfile.products[0].commissionFeeRate,9.7);assert.equal(body.snapshot,null,'Stage must not fall back to a bundled Production snapshot');
-  assert.equal(state.calls.filter(path=>path.startsWith('project_product_catalog?')).length,1);assert.equal(body.coFundVouchers[0].discountAmount,5);assert.equal(body.coFundVouchers[0].quantity,3);assert.equal(body.coFundVerified,false);assert.ok(state.calls.every(path=>!path.startsWith('ad_')));assert.equal(state.sheetCalls,0);
+  assert.equal(state.calls.filter(path=>path.startsWith('project_product_catalog?')).length,1);assert.equal(body.coFundVouchers[0].discountAmount,5);assert.equal(body.coFundVouchers[0].quantity,3);assert.equal(body.coFundVouchers[0].recordedAt,'2026-12-10T07:30:00Z');assert.equal(body.coFundVerified,false);assert.ok(state.calls.every(path=>!path.startsWith('ad_')));assert.equal(state.sheetCalls,0);
 });
 test('Calculator prefers verified snapshots, excludes exhausted values, and scopes the query',async()=>{
   const item=(name,amount,availability)=>({name,amount,availability,currency:'MYR',evidence:'test',startAt:'2026-12-14T00:00:00+08:00',endAt:'2026-12-20T23:59:00+08:00'});

@@ -26,7 +26,7 @@ type FeeDraft = {
   shopeeVoucher:NumberValue; sellerVoucher:NumberValue;
   sellerShipping:NumberValue; facebookShipping:NumberValue;
 };
-type CoFundVoucher = { id:number; campaignName:string; campaignDate:string|null; campaignStartAt:string|null; campaignEndAt:string|null; voucherName:string; discountAmount:number; currency:string; quantity:number };
+type CoFundVoucher = { id:number; campaignName:string; campaignDate:string|null; campaignStartAt:string|null; campaignEndAt:string|null; voucherName:string; discountAmount:number; currency:string; quantity:number; recordedAt?:string|null };
 const EMPTY_COFUND_VOUCHERS:CoFundVoucher[] = [];
 import type {PlatformVoucherPreset} from "./platform-voucher";
 type Props = { platformVoucher?:PlatformVoucherPreset|null; onPricesUpdated?:(ids:string[])=>void; staging?:boolean; storeId?:string; storeName?:string; productProfile?:ProjectProductProfile|null; coFundVouchers?:CoFundVoucher[]; coFundVerified?:boolean; coFundObservedAt?:string|null; onCreatePackages?:(prefills:PackagePrefill[])=>void };
@@ -48,6 +48,9 @@ const money = (value:number) => `RM ${Number.isFinite(value) ? value.toFixed(2) 
 const pct = (value:number) => `${Number.isFinite(value) ? value.toFixed(2) : "0.00"}%`;
 const positive = (value:string|number) => Math.max(0, Number(value) || 0);
 const editableNumber = (value:string):NumberValue => value===""?"":positive(value);
+const cofundDateFormat = new Intl.DateTimeFormat("en-GB", {
+  dateStyle:"medium", timeStyle:"short", timeZone:"Asia/Kuala_Lumpur",
+});
 
 export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false, storeId="", storeName="", productProfile, coFundVouchers=EMPTY_COFUND_VOUCHERS, coFundVerified, coFundObservedAt, onCreatePackages }:Props) {
   const SCENARIOS:ServiceMode[]=['nonCampaign','campaign','normalLate'];
@@ -92,17 +95,12 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
   const transactionRate = fees.isSpayLater?4.86:3.78;
   const cofundNow = useCoFundClock(coFundVouchers);
   const selectedCoFund = maximumCoFundVoucher(coFundVouchers,new Date(cofundNow)) as CoFundVoucher|null;
-  const recordedCofund = positive(selectedCoFund?.discountAmount ?? 0);
-  const [cofundOverride,setCofundOverride]=useState(false);
-  const [overrideBase,setOverrideBase]=useState<number|null>(null);
-  const [manualCofund,setManualCofund]=useState("");
-  useEffect(()=>{setCofundOverride(false);setOverrideBase(null);setManualCofund("");},[storeId,coFundVerified,coFundObservedAt,recordedCofund]);
-  const manualValid=/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(manualCofund) && Number.isFinite(Number(manualCofund));
-  const cofundUnverified = Boolean(storeId) && coFundVerified !== true && !(cofundOverride && manualValid && overrideBase===recordedCofund);
-  const cofundVoucher = coFundVerified !== true && !cofundUnverified && cofundOverride && manualValid ? Number(manualCofund) : recordedCofund;
+  const cofundVoucher = positive(selectedCoFund?.discountAmount ?? 0);
+  const cofundAsOf = coFundVerified ? coFundObservedAt : cofundVoucher > 0 ? selectedCoFund?.recordedAt : null;
+  const cofundAsOfTime = cofundAsOf ? Date.parse(cofundAsOf) : NaN;
   const [reviewVoucherKey,setReviewVoucherKey]=useState("");
-  const voucherKey=JSON.stringify([cofundVoucher,coFundVerified,coFundObservedAt,cofundOverride,manualCofund,recordedCofund]);
-  useEffect(()=>setPriceReview(null),[cofundVoucher,coFundVerified,coFundObservedAt,cofundOverride,manualCofund]);
+  const voucherKey=JSON.stringify([cofundVoucher,coFundVerified,coFundObservedAt]);
+  useEffect(()=>setPriceReview(null),[voucherKey]);
   const autoTopUpEligible = autoTopUpEligibleForStore(storeName);
   const autoTopUpRate = autoTopUpEligible ? 5 : 0;
   const calculations = useMemo(()=>packages.map(row=>{
@@ -158,7 +156,7 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
     setPackages(current=>[...current,{id:Math.max(0,...current.map(row=>row.id))+1,name:`Package ${String.fromCharCode(65+current.length)}`,facebookPrice:0,mainProductQuantity:"",markupRates:blankMarkups(),customerTargets:blankCustomerTargets()}]);
   }
   function packagePrefill(row:PackageRow, mode:ServiceMode, result:ReturnType<typeof calculateShopeePrice>, suggested:ReturnType<typeof calculateShopeePrice>, requestId=Date.now()) {
-    if (voucherRates[mode]==="" || !row.name.trim() || !result.valid || positive(row.facebookPrice) <= 0 || !Number.isFinite(result.requiredPrice) || Number(result.requiredPrice.toFixed(2)) <= 0) return null;
+    if (!row.name.trim() || !result.valid || positive(row.facebookPrice) <= 0 || !Number.isFinite(result.requiredPrice) || Number(result.requiredPrice.toFixed(2)) <= 0) return null;
     const calculatorSettings:CalculatorSnapshot = {
       source:"Shopee Pricing Calculator",
       pricingSchemaVersion:2,calculationKind:"three_period_recommendations",pricingMode:"split_normal",pricingPeriod:mode==="campaign"?"campaign":mode==="normalLate"?"normal_16_end":"normal_1_15",
@@ -207,6 +205,7 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
   const groupRows=(id:number)=>readyPackages.filter(item=>item.calculatorGroupId===`calculator-row-${id}`);
   const selectedPackages=selectedRows.flatMap(groupRows);
   const selectedReady=selectedRows.length>0 && selectedRows.every(id=>groupRows(id).length===SCENARIOS.length);
+  const missingVoucherRates=SCENARIOS.some(mode=>voucherRates[mode]==="");
   function reviewSelectedPrices(){setReviewVoucherKey(voucherKey);setPriceReview(selectedRows.map(id=>({id:`calculator-row-${id}`,name:packages.find(p=>p.id===id)!.name,scenarios:groupRows(id).map(item=>item.calculatorSettings)})));}
 
   const ladderReviews = useMemo(()=>SCENARIOS.map(mode=>({mode,rows:reviewPriceLadder(calculations.flatMap(({row,scenarios})=>{
@@ -241,8 +240,11 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
         <div className={`calculator-hero-result voucher-hero-result${periodPreset.available?"":" unavailable"}`}>
           <div className="voucher-hero-head"><span>Shopee Voucher %</span><small>{periodPreset.available?platformVoucher?"Current preset":`${VOUCHER_PRESET_SOURCE.month} preset`:"No preset"}</small></div>
           <div className="voucher-hero-inputs">
-            {(['nonCampaign','campaign','normalLate'] as ServiceMode[]).map(mode=><label key={mode}><span>{mode==='nonCampaign'?'Normal · 1st–15th':mode==='campaign'?'Campaign':'Normal · 16th–End'}</span><div><input aria-label={`${mode} Platform Voucher percentage`} type="number" min="0" max="100" step=".01" value={voucherRates[mode]} onChange={event=>updateVoucher(mode,event.target.value)}/><b>%</b></div></label>)}
-            <small className="period-reference-note">Historical voucher averages · {platformVoucher?.updatedAt?.slice(0,10)??PERIOD_VOUCHER_REFERENCE_DATE}. Actual vouchers may vary.</small>
+            {SCENARIOS.map(mode=><label key={mode}><span>{mode==='nonCampaign'?'Normal · 1st–15th':mode==='campaign'?'Campaign':'Normal · 16th–End'}</span><div><input aria-label={`${mode} Platform Voucher percentage`} type="number" min="0" max="100" step=".01" placeholder="0" value={voucherRates[mode]} onChange={event=>updateVoucher(mode,event.target.value)}/><b>%</b></div></label>)}
+            <small className="period-reference-note">
+              {periodPreset.available&&`Historical voucher averages · ${platformVoucher?.updatedAt?.slice(0,10)??PERIOD_VOUCHER_REFERENCE_DATE}. Actual vouchers may vary.`}
+              {missingVoucherRates&&" Blank rates use 0% for new packages."}
+            </small>
           </div>
         </div>
       </div>
@@ -283,9 +285,9 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
           <label>Seller Bear Shipping (RM)<input type="number" min="0" step=".01" value={fees.sellerShipping} onChange={event=>updateFee("sellerShipping",event.target.value)}/></label>
           <label>Meta Shipping Fee (RM)<input type="number" min="0" step=".01" value={fees.facebookShipping} onChange={event=>updateFee("facebookShipping",event.target.value)}/></label>
           <label>CoFund Voucher (RM)<div className="auto-profile-value">{cofundVoucher.toFixed(2)}</div>
-            {storeId && <small>{coFundVerified && coFundObservedAt ? `Availability checked ${new Date(coFundObservedAt).toLocaleString("en-MY",{timeZone:"Asia/Kuala_Lumpur"})} MYT` : "Co-Fund availability is not verified. Check this amount before saving prices."}</small>}</label>
-          {storeId && coFundVerified !== true && <label className="setup-toggle"><input type="checkbox" checked={cofundOverride && overrideBase===recordedCofund} onChange={e=>{setCofundOverride(e.target.checked);setOverrideBase(e.target.checked?recordedCofund:null);}}/><span><b>Enter a manually verified Co-Fund amount</b></span></label>}
-          {storeId && coFundVerified !== true && cofundOverride && <label>Verified amount (RM)<input type="number" min="0" step=".01" value={manualCofund} onChange={e=>setManualCofund(e.target.value)}/></label>}
+            {storeId && <small>As of: {Number.isFinite(cofundAsOfTime)
+              ? <time dateTime={new Date(cofundAsOfTime).toISOString()}>{cofundDateFormat.format(cofundAsOfTime)} MYT</time>
+              : "—"}</small>}</label>
         </div>
       </div>
     </section>
@@ -301,10 +303,10 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
 
     <section className="calculator-table calculator-results card">
       <div className="calculator-section-head"><div><p className="kicker">STEP 2 · PACKAGE RESULTS</p><h3>Recommended Prices</h3></div><div className="calculator-result-head-actions"><button onClick={addPackage}>+ Add Package</button></div></div>
-      {voucherRates.normalLate===""&&<p role="status" className="calculator-download-note">Enter the Normal Day · 16th–End Platform Voucher %. This store has no saved late-month percentage.</p>}
       {!storeId&&<p role="status" className="calculator-download-note">Select a store before creating packages.</p>}
       {createError&&<p role="alert" className="package-message error">{createError}</p>}
-      {<div className="calculator-selection-bar"><div className="calculator-selection-summary"><label><input type="checkbox" aria-label="Select all Calculator packages" checked={packages.length>0&&packages.every(p=>selectedRows.includes(p.id))} onChange={e=>setSelectedRows(e.target.checked?packages.map(p=>p.id):[])}/>Select All</label><span>{selectedRows.length} Packages Selected</span></div><div className="calculator-selection-actions"><button type="button" className="reprice-next" disabled={!storeId||!selectedReady||cofundUnverified} onClick={()=>createPackages(selectedPackages)}>Create Selected Packages ({selectedRows.length})</button><button type="button" className="reprice-next" disabled={!storeId||!selectedReady||cofundUnverified} onClick={reviewSelectedPrices}>Update Existing Package Prices ({selectedRows.length})</button></div></div>}
+      {<div className="calculator-selection-bar"><div className="calculator-selection-summary"><label><input type="checkbox" aria-label="Select all Calculator packages" checked={packages.length>0&&packages.every(p=>selectedRows.includes(p.id))} onChange={e=>setSelectedRows(e.target.checked?packages.map(p=>p.id):[])}/>Select All</label><span>{selectedRows.length} Packages Selected</span></div><div className="calculator-selection-actions"><button type="button" className="reprice-next" disabled={!storeId||!selectedReady} onClick={()=>createPackages(selectedPackages)}>Create Selected Packages ({selectedRows.length})</button><button type="button" className="reprice-next" disabled={!storeId||!selectedReady||missingVoucherRates} onClick={reviewSelectedPrices}>Update Existing Package Prices ({selectedRows.length})</button></div></div>}
+      {storeId&&selectedReady&&missingVoucherRates&&<p className="period-mode-note">Enter a Shopee Voucher % for each period to update existing prices. Enter 0% for periods without a voucher.</p>}
       <p className="period-mode-note">Compare three recommended prices. Choose one price for the whole month or keep all three when you create your package.</p><div className="package-result-list">{calculations.map(({row,scenarios})=><article className="package-result-card dual-package-card" key={row.id}>
         {<label className="calculator-select-label"><input type="checkbox" aria-label={`Select Calculator package ${row.id}`} checked={selectedRows.includes(row.id)} onChange={e=>setSelectedRows(current=>e.target.checked?[...current,row.id]:current.filter(id=>id!==row.id))}/>Select Package</label>}
         <div className="dual-package-inputs">
@@ -324,7 +326,7 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
               <label className="result-metric markup-editor"><span>Markup</span><div><input type="number" min="0" step=".01" value={row.markupRates[mode] ?? suggested.markupRate.toFixed(2)} onChange={event=>updateMarkup(row.id,mode,event.target.value)}/><b>%</b></div><small>Markup (RM) · {money(result.markupAmount)}</small></label>
               <div className="result-metric payout"><span>Order Income</span><strong>{money(result.payout)}</strong><small className="facebook-payout">Meta Order Income {money(positive(row.facebookPrice)-positive(fees.facebookShipping))}</small></div>
               <div className="result-metric customer-ppu"><span>Price Per Unit</span><strong>{calculatePricePerUnit(result.customerPrice,row.mainProductQuantity)===null?"—":money(calculatePricePerUnit(result.customerPrice,row.mainProductQuantity)!)}</strong><small>Buyer Payment ÷ Qty</small></div>
-              <div className="package-result-actions"><button className="create-package-link" disabled={!storeId||cofundUnverified||!row.name.trim()||!result.valid||groupRows(row.id).length!==SCENARIOS.length} onClick={()=>createPackages(groupRows(row.id))}>Create Package</button></div>
+              <div className="package-result-actions"><button className="create-package-link" disabled={!storeId||!row.name.trim()||!result.valid||groupRows(row.id).length!==SCENARIOS.length} onClick={()=>createPackages(groupRows(row.id))}>Create Package</button></div>
             </div>
             <details className="fee-breakdown"><summary>View {scenarioLabel(mode)} Fee Breakdown</summary><div className="fee-breakdown-grid">
               <div><span>Transaction Fee · {pct(transactionRate)}</span><strong>{money(result.transactionFee)}</strong></div>
@@ -340,6 +342,6 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
       </article>)}</div>
     </section>
     {ladderReviews.length>0&&<section className="package-ladder-review card"><div className="calculator-section-head"><div><p className="kicker">STEP 3 · PACKAGE PPU COMPARISON</p><h3>Package Price Per Unit (PPU) Review</h3><span>Shows packages with Main Product Qty</span></div></div><div className="ladder-sheet"><div className="ladder-sheet-head"><span>Package</span><span>Qty</span><span>Non-Campaign Price Per Unit</span><span>Non-Campaign Level</span><span>Campaign Price Per Unit</span><span>Campaign Level</span></div>{packages.flatMap(row=>{const nonCampaign=ladderRowsByMode.get("nonCampaign")?.get(row.name);const campaign=ladderRowsByMode.get("campaign")?.get(row.name);if(!nonCampaign||!campaign)return[];return [<div className="ladder-sheet-row" key={row.id}><b>{row.name}</b><span>{positive(row.mainProductQuantity)}</span><strong>{money(nonCampaign.ppu)}</strong><em className={nonCampaign.status}>{nonCampaign.label}</em><strong>{money(campaign.ppu)}</strong><em className={campaign.status}>{campaign.label}</em></div>];})}</div></section>}
-    {priceReview&&!cofundUnverified&&reviewVoucherKey===voucherKey&&<PackagePricingReview storeId={storeId} rows={priceReview} onClose={()=>setPriceReview(null)} onComplete={ids=>{setPriceReview(null);onPricesUpdated?.(ids);}}/>}
+    {priceReview&&reviewVoucherKey===voucherKey&&<PackagePricingReview storeId={storeId} rows={priceReview} onClose={()=>setPriceReview(null)} onComplete={ids=>{setPriceReview(null);onPricesUpdated?.(ids);}}/>}
   </div>;
 }
