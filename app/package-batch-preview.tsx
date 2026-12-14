@@ -4,7 +4,7 @@ import {PACKAGE_PRICING_MODES,PRICE_SOURCE_PERIODS,pricingModeLabels,pricingPeri
 import {PlatformListingInputs} from './platform-listing-inputs';
 import {indexListings, listingConflict, listingPlatforms, listingValues} from './listing-skus';
 import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
-import {applyBatchPricing,batchIssues,blankDates,dateIssues,hasBatchCampaign,sameBatchPrice,type BatchDates,type BatchPackage} from './package-batch-model';
+import {applyBatchPricing,batchIssues,blankDates,dateIssues,earlyBirdCampaignWindows,hasBatchCampaign,sameBatchPrice,type BatchDates,type BatchPackage} from './package-batch-model';
 import {recurringEventIds,recurringEventLabels,type RecurringEventId} from './recurring-campaign';
 import './package-batch.css';
 import {PackageImageFields,type PackageImageSelection,type PackageImageValidation} from './package-image-fields';
@@ -22,6 +22,15 @@ import {marketDate,type MarketCode} from './markets';
 import {PackageSellingSchedule} from './package-selling-schedule';
 import {batchCreatePayload,submitBatch,type BatchSaveJournal} from './package-batch-save';
 const monthLabel=(m:string)=>new Date(m+'-01T00:00:00Z').toLocaleDateString('en-GB',{month:'short',year:'numeric',timeZone:'UTC'});
+const isEarlyBird=(dates:BatchDates)=>dates.compact&&dates.normal.mode==='custom';
+const scheduleMode=({dates,mode}:CreateDraftSchedule)=>isEarlyBird(dates)&&mode==='split_normal'?'uniform':mode;
+
+function PriceModeButtons({mode,periodMode,onChange}:{mode:CreateDraftSchedule['mode'];periodMode:'normal_campaign'|'split_normal';onChange:(value:CreateDraftSchedule['mode'])=>void}){
+ return <div className="selling-mode selling-price-mode" role="group" aria-label="Package pricing">
+  <button type="button" aria-pressed={mode==='uniform'} onClick={()=>onChange('uniform')}>Same Price Every Day</button>
+  <button type="button" aria-pressed={mode===periodMode} onClick={()=>onChange(periodMode)}>Normal Day Price &amp; Campaign Day Price</button>
+ </div>;
+}
 export function BatchDatesEditor({value,onChange,showCampaign}:{value:BatchDates;onChange:(v:BatchDates)=>void;showCampaign:boolean}){
  const n=value.normal,c=value.campaign;
  const normal=(patch:Partial<BatchDates['normal']>)=>onChange({...value,normal:{...n,...patch}});
@@ -36,7 +45,17 @@ export function BatchDatesEditor({value,onChange,showCampaign}:{value:BatchDates
 const dateLabel=(value:string)=>value?value.split('-').reverse().join('/'):'—';
 function DatesSummary({row}:{row:BatchPackage}){
  const d=row.dates;if(!d)return <span className="batch-muted">Dates Not Set</span>;
- return <div className="batch-date-summary"><p><b>Normal Day:</b> {d.normal.mode==='months'?d.normal.months.map(monthLabel).join(' | '):`${dateLabel(d.normal.start)} — ${d.normal.mode==='long'?'Ongoing':dateLabel(d.normal.end)}`}</p>{d.compact&&d.normal.mode==='custom'?<p>Early Bird · One price</p>:d.compact&&!hasBatchCampaign(d)?<p>No Campaign price · Normal prices apply</p>:sameBatchPrice(row)?<p>Campaign Day & Normal Day Same Price</p>:<><b>Campaign Day:</b>{d.campaign.mode==='long'?<p>{dateLabel(d.campaign.start)} — Ongoing<br/>{d.campaign.events.map(e=>recurringEventLabels[e]).join(' | ')} · Every Month</p>:Object.entries(d.campaign.months).sort(([a],[b])=>a.localeCompare(b)).map(([m,events])=><p key={m}><b>{monthLabel(m)}:</b> {events.map(e=>recurringEventLabels[e]).join(' | ')}</p>)}</>}</div>;
+ const samePrice=sameBatchPrice(row);
+ return <div className="batch-date-summary">
+  <p><b>{isEarlyBird(d)?'Early Bird':'Normal Day'}:</b> {d.normal.mode==='months'?d.normal.months.map(monthLabel).join(' | '):`${dateLabel(d.normal.start)} — ${d.normal.mode==='long'?'Ongoing':dateLabel(d.normal.end)}`}</p>
+  {samePrice?<p>Same Price Every Day</p>:d.compact&&!hasBatchCampaign(d)?<p>No Campaign price · Normal prices apply</p>:<>
+   <b>Campaign Day:</b>
+   {isEarlyBird(d)?earlyBirdCampaignWindows(d).filter(window=>d.campaign.events.includes(window.event)).map(({event,from,to})=>
+    <p key={event+from}>{recurringEventLabels[event]} · {dateLabel(from)}{from!==to&&` — ${dateLabel(to)}`}</p>)
+    :d.campaign.mode==='long'?<p>{dateLabel(d.campaign.start)} — Ongoing<br/>{d.campaign.events.map(e=>recurringEventLabels[e]).join(' | ')} · Every Month</p>
+    :Object.entries(d.campaign.months).sort(([a],[b])=>a.localeCompare(b)).map(([m,events])=><p key={m}><b>{monthLabel(m)}:</b> {events.map(e=>recurringEventLabels[e]).join(' | ')}</p>)}
+  </>}
+ </div>;
 }
 function FailureDialog({journal,onClose,onFix}:{journal:BatchSaveJournal;onClose:()=>void;onFix:(id:string)=>void}){
  const ref=useRef<HTMLDivElement>(null),failed=journal.rows.filter(row=>['rejected','failed'].includes(journal.results[row.id]?.kind));
@@ -52,7 +71,7 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
  const [restored]=useState(()=>readBatchSession<{shared?:Schedule;overrides?:Record<string,Schedule>;rows?:BatchPackage[]}>(reviewKey));
  const [shared,setShared]=useState<Schedule>(initialDraft?.shared??restored?.shared??{dates:blankDates(true),mode:'split_normal',source:''});
  const [overrides,setOverrides]=useState<Record<string,Schedule>>(()=>initialDraft?.overrides??restored?.overrides??Object.fromEntries(
-  (restored?.rows??[]).flatMap<[string,Schedule]>(row=>row.dates?[[row.id,{dates:row.dates,mode:row.pricingMode==='uniform'?'uniform':'split_normal',source:row.priceApplication?.sourcePeriod??''}]]:[])
+  (restored?.rows??[]).flatMap<[string,Schedule]>(row=>row.dates?[[row.id,{dates:row.dates,mode:row.pricingMode??'split_normal',source:row.priceApplication?.sourcePeriod??''}]]:[])
  ));
  const [grid,setGrid]=useState<PackageGridPreview>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[showGridErrors,setShowGridErrors]=useState(false);
@@ -60,14 +79,15 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
  const [journalRows,setRows]=useState<BatchPackage[]>(initialDraft?.journal?.rows??[]),[dirty,setDirty]=useState(!!calculatorBatch&&!initialDraft),[expanded,setExpanded]=useState<string|null>(null);
  const [journal,setJournal]=useState<BatchSaveJournal|null>(initialDraft?.journal??null),[failure,setFailure]=useState<BatchSaveJournal|null>(null),[individualDates,setIndividualDates]=useState(false);
  const applySchedule=useCallback((row:BatchPackage):BatchPackage=>{
-  const {dates,mode,source}=overrides[row.id]??shared;
-  const earlyBird=dates.compact&&dates.normal.mode==='custom';
-  const pricingMode=earlyBird?'uniform':mode;
-  const priceSource=earlyBird?'normal_1_15':source||(dates.compact&&!calculatorBatch?'normal_1_15':'');
+  const schedule=overrides[row.id]??shared;
+  const {dates,source}=schedule;
+  const pricingMode=scheduleMode(schedule);
+  const priceSource=source||(dates.compact&&!calculatorBatch||isEarlyBird(dates)&&schedule.mode==='split_normal'?'normal_1_15':'');
   if(pricingMode==='uniform'&&priceSource) {
    try{return {...applyBatchPricing(row,pricingMode,priceSource),dates};}
-   catch {return {...row,pricingMode,dates};}
+   catch {return {...row,pricingMode,dates,threePeriodPrices:row.prices};}
   }
+  if(pricingMode==='uniform')return {...row,pricingMode,dates,threePeriodPrices:row.prices};
   const prices=dates.compact&&!hasBatchCampaign(dates)
    ? Object.fromEntries(Object.entries(row.prices).map(([market,price])=>[market,{...price,campaign:''}]))
    : row.prices;
@@ -273,31 +293,37 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   return rows;
  };
  const setSchedule=(update:React.SetStateAction<Schedule>)=>{setShared(update);setDirty(true);setError('');};
- const manualSamePrice=(value:Schedule)=>!!value.dates.compact&&!calculatorBatch&&value.mode==='uniform'&&
+ const manualSamePrice=(value:Schedule)=>!!value.dates.compact&&!calculatorBatch&&scheduleMode(value)==='uniform'&&
   (!value.source||value.source==='normal_1_15');
  const scheduleFields=(value:Schedule,onChange:(value:Schedule)=>void,heading?:ReactNode)=>{
   const compact=value.dates.compact;
-  const chooseSource=value.mode==='uniform'&&!manualSamePrice(value);
+  const mode=scheduleMode(value);
+  const periodMode=isEarlyBird(value.dates)?'normal_campaign':'split_normal';
+  const chooseSource=mode==='uniform'&&!manualSamePrice(value);
+  const updateMode=(next:Schedule['mode'])=>onChange({...value,mode:next});
   const pricingOptions=<div className={compact?'selling-toolbar-pricing':'batch-fields'}>
-   <label>{compact?<span>Pricing</span>:'Package pricing'}
-    <select aria-label="Package pricing" value={value.mode} onChange={event=>onChange({...value,mode:event.currentTarget.value as Schedule['mode']})}>
-     {PACKAGE_PRICING_MODES.map(mode=><option key={mode} value={mode}>{compact?(mode==='uniform'?'Same price every day':'Normal & Campaign prices'):pricingModeLabels[mode]}</option>)}
+   {compact?<PriceModeButtons mode={mode} periodMode={periodMode} onChange={updateMode}/>
+   :<label>Package pricing
+    <select aria-label="Package pricing" value={mode} onChange={event=>updateMode(event.currentTarget.value as Schedule['mode'])}>
+     {PACKAGE_PRICING_MODES.map(option=><option key={option} value={option}>{pricingModeLabels[option]}</option>)}
     </select>
-   </label>
+   </label>}
    {chooseSource&&<label>{compact&&calculatorBatch?<span>Calculator price</span>:!compact&&'Whole-month price from'}
     <select aria-label="Whole-month price from" value={value.source} onChange={event=>onChange({...value,source:event.currentTarget.value as Schedule['source']})}>
      <option value="">{calculatorBatch?'Choose which price to use':'Use price from…'}</option>{PRICE_SOURCE_PERIODS.map(period=><option key={period} value={period}>{pricingPeriodLabels[period]}</option>)}
     </select>
    </label>}
   </div>;
-  const updateDates=(dates:BatchDates)=>onChange({...value,dates});
+  const updateDates=(dates:BatchDates)=>onChange({...value,dates,mode:mode==='uniform'?'uniform':isEarlyBird(dates)?'normal_campaign':'split_normal'});
   return <fieldset className="batch-schedule" disabled={busy}>
-   {compact?<PackageSellingSchedule value={value.dates} onChange={updateDates} today={today} showCampaign={value.mode!=='uniform'} heading={heading} pricing={pricingOptions}/>
-    : <>{heading}{datesEditor(value.dates,updateDates,value.mode!=='uniform')}{pricingOptions}</>}
+   {compact?<PackageSellingSchedule value={value.dates} onChange={updateDates} today={today} showCampaign={mode!=='uniform'} heading={heading} pricing={pricingOptions}/>
+    : <>{heading}{datesEditor(value.dates,updateDates,mode!=='uniform')}{pricingOptions}</>}
   </fieldset>;
  };
- const singlePriceGrid=manualSamePrice(shared)&&Object.values(overrides).every(value=>
-  manualSamePrice(value)||value.dates.compact&&value.dates.normal.mode==='custom');
+ const schedules=[shared,...Object.values(overrides)];
+ const singlePriceGrid=schedules.every(manualSamePrice);
+ const twoPricesGrid=scheduleMode(shared)==='normal_campaign'&&schedules.every(value=>
+  scheduleMode(value)==='normal_campaign'||manualSamePrice(value));
  return <section className="batch-workspace"><header><div><p className="kicker">{staging?"STAGING · ":""}{storeName}</p><h2>{calculatorBatch?'Create Packages from Calculator':'Create Packages'}</h2></div><button className="batch-secondary" type="button" disabled={busy} onClick={exit}>Back to Packages</button></header>
  {!journal&&<>
   <section className="batch-create-section batch-schedule-section" aria-labelledby="batch-dates-title">
@@ -306,11 +332,13 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   <section className="batch-create-section" aria-labelledby="batch-details-title">
    <h3 id="batch-details-title">Package details</h3>
    <PackageEntryGrid defaultMarket={defaultMarket} calculatorBatch={calculatorBatch} storeId={storeId} busy={busy}
-    prepareRow={applySchedule} singlePrice={singlePriceGrid} earlyBird={shared.dates.compact&&shared.dates.normal.mode==='custom'}
+    prepareRow={applySchedule} singlePrice={singlePriceGrid} twoPrices={twoPricesGrid}
     priceUse={id=>{
-     const {dates,mode}=overrides[id]??shared;
-     if(dates.compact&&dates.normal.mode==='custom')return {campaign:false,late:false,normalLabel:'Early Bird Price'};
-     if(manualSamePrice(overrides[id]??shared))return {campaign:false,late:false,normalLabel:'Selling Price'};
+     const schedule=overrides[id]??shared;
+     const {dates}=schedule;
+     const mode=scheduleMode(schedule);
+     if(manualSamePrice(schedule))return {campaign:false,late:false,normalLabel:'Selling Price'};
+     if(mode==='normal_campaign')return {campaign:hasBatchCampaign(dates),late:false,normalLabel:'Normal Day Price'};
      if(!dates.compact||mode==='uniform')return {campaign:true,late:true};
      return {campaign:hasBatchCampaign(dates),late:true};
     }}
@@ -318,8 +346,17 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   </section>
  </>}
  {rows.filter(p=>p.id===expanded&&journal?.results[p.id]?.kind==='rejected').map(p=>{const issues=rowIssues(p,false);return <div className="batch-panel batch-editor" key={p.id} ref={editorRef}><button type="button" className="batch-close" aria-label="Close Package Editor" onClick={()=>{setExpanded(null);setError('');}}>×</button><h3>Edit {p.name||'Package'}</h3><p className="batch-muted">Changes are kept in this batch as you edit.</p>{journal?.results[p.id]?.kind==='rejected'&&<p role="alert" className="batch-error">{journal.results[p.id].message} This package was not created.</p>}<label>Package Name<input aria-label="Package Name" aria-invalid={issues.some(i=>i.startsWith('Package Name'))} value={p.name} onChange={e=>patch(p.id,{name:e.target.value})}/>{showIssue(issues,i=>i.startsWith('Package Name'))}</label>
- <div className="batch-fields"><label>Package Pricing<select aria-label="Package Pricing" value={p.pricingMode==='uniform'?'uniform':'split_normal'} onChange={e=>{if(e.target.value==='split_normal')patch(p.id,applyBatchPricing(p,'split_normal'));else patch(p.id,{pricingMode:'uniform',threePeriodPrices:structuredClone(p.threePeriodPrices??p.prices),priceApplication:undefined});}}>{PACKAGE_PRICING_MODES.map(mode=><option key={mode} value={mode}>{pricingModeLabels[mode]}</option>)}</select></label>{p.pricingMode==='uniform'&&!(p.dates?.compact&&!calculatorBatch&&p.priceApplication?.sourcePeriod==='normal_1_15')&&<label>Whole-month Price From<select aria-label="Whole-month Price From" value={p.priceApplication?.sourcePeriod??''} onChange={e=>{try{patch(p.id,applyBatchPricing(p,'uniform',e.target.value as PriceSourcePeriod));setError('');}catch(err){setError((err as Error).message);}}}><option value="">Select a price</option>{PRICE_SOURCE_PERIODS.map(period=><option key={period} value={period}>{pricingPeriodLabels[period]}</option>)}</select></label>}</div>
- <div className="batch-fields">{Object.entries(p.prices).map(([m,v])=><fieldset key={m}><legend>{m} Prices</legend>{(['original','normal',...(p.pricingMode==='uniform'?[]:['campaign' as const]),...(p.pricingMode==='split_normal'?['normalLate' as const]:[])] as const).map(k=><label key={k}>{k==='campaign'?'Campaign Price (Blank = Normal)':k==='normal'?(p.pricingMode==='split_normal'?'Disc Price · 1st–15th':p.pricingMode==='uniform'?'Selling Price':'Normal Price'):k==='normalLate'?'Normal 16th–End Price':'Original Price'}<input aria-label={`${m} ${k} Price`} aria-invalid={issues.some(i=>i.startsWith(m))} type="number" min="0.01" step="0.01" value={v[k]} onChange={e=>patch(p.id,{prices:{...p.prices,[m]:{...v,[k]:e.target.value,...(p.pricingMode==='uniform'&&k==='normal'?{campaign:e.target.value,normalLate:e.target.value}:{})}}})}/></label>)}{showIssue(issues,i=>i.startsWith(m))}</fieldset>)}</div>
+ <div className="batch-fields">
+ {p.dates?.compact?<PriceModeButtons mode={p.pricingMode??'split_normal'} periodMode={isEarlyBird(p.dates)?'normal_campaign':'split_normal'}
+  onChange={mode=>patch(p.id,mode==='uniform'
+   ? calculatorBatch
+    ? {...p,pricingMode:mode,threePeriodPrices:structuredClone(p.threePeriodPrices??p.prices),priceApplication:undefined}
+    : applyBatchPricing(p,mode,'normal_1_15')
+   : applyBatchPricing(p,mode))}/>
+  : <label>Package Pricing<select aria-label="Package Pricing" value={p.pricingMode==='uniform'?'uniform':'split_normal'} onChange={e=>{if(e.target.value==='split_normal')patch(p.id,applyBatchPricing(p,'split_normal'));else patch(p.id,{pricingMode:'uniform',threePeriodPrices:structuredClone(p.threePeriodPrices??p.prices),priceApplication:undefined});}}>{PACKAGE_PRICING_MODES.map(mode=><option key={mode} value={mode}>{pricingModeLabels[mode]}</option>)}</select></label>}
+ {p.pricingMode==='uniform'&&(!p.dates?.compact||calculatorBatch)&&<label>Whole-month Price From<select aria-label="Whole-month Price From" value={p.priceApplication?.sourcePeriod??''} onChange={e=>{try{patch(p.id,applyBatchPricing(p,'uniform',e.target.value as PriceSourcePeriod));setError('');}catch(err){setError((err as Error).message);}}}><option value="">Select a price</option>{PRICE_SOURCE_PERIODS.map(period=><option key={period} value={period}>{pricingPeriodLabels[period]}</option>)}</select></label>}
+ </div>
+ <div className="batch-fields">{Object.entries(p.prices).map(([m,v])=><fieldset key={m}><legend>{m} Prices</legend>{(['original','normal',...(p.pricingMode==='uniform'?[]:['campaign' as const]),...(p.pricingMode==='split_normal'?['normalLate' as const]:[])] as const).map(k=><label key={k}>{k==='campaign'?p.dates?.compact?'Campaign Day Price':'Campaign Price (Blank = Normal)':k==='normal'?(p.pricingMode==='split_normal'?'Disc Price · 1st–15th':p.pricingMode==='uniform'?'Selling Price':'Normal Price'):k==='normalLate'?'Normal 16th–End Price':'Original Price'}<input aria-label={`${m} ${k} Price`} aria-invalid={issues.some(i=>i.startsWith(m))} type="number" min="0.01" step="0.01" value={v[k]} onChange={e=>patch(p.id,{prices:{...p.prices,[m]:{...v,[k]:e.target.value,...(p.pricingMode==='uniform'&&k==='normal'?{campaign:e.target.value,normalLate:e.target.value}:{})}}})}/></label>)}{showIssue(issues,i=>i.startsWith(m))}</fieldset>)}</div>
  <div className="batch-fields">{listingPlatforms.map(k=><div key={k} className="review-listing-field"><span>{k} SKU</span>
  <PlatformListingInputs platform={k} value={p.skus[k]} label={`${k} SKU`} invalid={issues.some(i=>i.startsWith('Platform SKU'))||journal?.results[p.id]?.kind==='rejected'}
    conflict={sku=>listingConflict(listingIndex,p.id,k,sku)} onChange={value=>patch(p.id,{skus:{...p.skus,[k]:value}})}/>

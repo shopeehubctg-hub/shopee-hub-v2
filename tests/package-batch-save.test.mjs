@@ -98,6 +98,35 @@ test('compact Monthly keeps gaps, preserves month-specific opt-outs and clips on
  assert.throws(()=>batchCreatePayload(schedule,'store','Store',id),/check the events for 2027-02/);
 });
 
+test('Early Bird uses one Normal price and clips selected Campaign dates across month boundaries',()=>{
+ const schedule=structuredClone(row);
+ schedule.pricingMode='normal_campaign';
+ schedule.dates={
+  compact:true,
+  normal:{mode:'custom',months:[],start:'2026-12-15',end:'2026-12-31'},
+  campaign:{mode:'months',months:{},events:['dday','mid_month'],start:''},
+ };
+ const payload=batchCreatePayload(schedule,'store','Store',id);
+ const windows=market=>payload.priceSchedules.filter(line=>line.market===market)
+  .map(line=>[line.priceType,line.effectiveFrom,line.effectiveTo]);
+ assert.deepEqual(windows('MY'),[
+  ['non_campaign','2026-12-15','2026-12-31'],
+  ['campaign','2026-12-15','2026-12-15'],
+  ['campaign','2026-12-29','2026-12-31'],
+ ]);
+ assert.deepEqual(windows('SG'),windows('MY'));
+ assert.equal(payload.normalMonthlyRule,null);
+ assert.equal(payload.recurringCampaign,null);
+ assert.equal(payload.samePricing,false);
+ schedule.dates.campaign.events=[];
+ assert.equal(batchCreatePayload(schedule,'store','Store',id).campaignDisabled,true);
+ schedule.dates.campaign.events=['mid_month'];
+ schedule.dates.normal.start='2026-12-16';
+ const noEvent=batchCreatePayload(schedule,'store','Store',id);
+ assert.equal(noEvent.campaignDisabled,true);
+ assert.ok(noEvent.priceSchedules.every(line=>line.priceType==='non_campaign'));
+});
+
 test('new four-day D-Day may use an adjacent selected Normal month, never an unselected one',()=>{
  const schedule=structuredClone(row);
  schedule.pricingMode='split_normal';

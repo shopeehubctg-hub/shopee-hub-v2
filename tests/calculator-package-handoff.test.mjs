@@ -79,11 +79,11 @@ test('selling schedule asks for a month and keeps advanced dates out of the defa
   assert.equal(panel.querySelectorAll('.selling-calendar-months [aria-pressed="true"]').length,0);
   assert.equal(panel.querySelectorAll('input[type=date]').length,0);
   const toolbar=panel.querySelector('.selling-toolbar');
-  const priceMode=toolbar.querySelector('select[aria-label="Package pricing"]');
+  const priceMode=toolbar.querySelector('[aria-label="Package pricing"]');
   assert.equal(toolbar.querySelector('h3').textContent,'Selling Schedule');
-  assert.equal(priceMode.value,'split_normal');
-  assert.match(toolbar.textContent,/Normal & Campaign prices/);
-  assert.match(panel.textContent,/Checked dates use the Campaign price/);
+  assert.equal(priceMode.querySelector('[aria-pressed=true]').textContent,'Normal Day Price & Campaign Day Price');
+  assert.match(toolbar.textContent,/Same Price Every Day/);
+  assert.match(panel.textContent,/Checked dates use the Campaign Day Price/);
   const picker=toolbar.querySelector('.selling-month-picker');
   assert.equal(picker.open,false);
   await act(async()=>picker.querySelector('summary').click());
@@ -108,14 +108,10 @@ test('selling schedule asks for a month and keeps advanced dates out of the defa
   await env.click('Done');
   assert.equal(picker.open,false);
   assert.match(picker.querySelector('summary').textContent,/2 months/);
-  const selectPriceMode=async value=>act(async()=>{
-   priceMode.value=value;
-   priceMode.dispatchEvent(new env.dom.window.Event('change',{bubbles:true}));
-  });
-  await selectPriceMode('uniform');
+  await env.click('Same Price Every Day');
   assert.ok(toolbar.querySelector('select[aria-label="Whole-month price from"]'));
   assert.equal(panel.querySelectorAll('.selling-month-plan input[type=checkbox]').length,0);
-  await selectPriceMode('split_normal');
+  await env.click('Normal Day Price & Campaign Day Price');
   assert.equal(panel.querySelectorAll('.selling-month-plan input[type=checkbox]').length,6);
   await env.click('Long-term');
   assert.equal(panel.querySelectorAll('input[type=date]').length,1);
@@ -123,7 +119,22 @@ test('selling schedule asks for a month and keeps advanced dates out of the defa
   await env.click('Early Bird');
   assert.equal(panel.querySelectorAll('input[type=date]').length,2);
   assert.equal(panel.querySelectorAll('input[type=checkbox]').length,0);
-  assert.ok(document.querySelector('input[aria-label="Row 1 · MY · RM · Early Bird Price"]'));
+  const earlyBirdHeaders=[...document.querySelectorAll('.batch-entry-table th')].map(header=>header.textContent);
+  assert.ok(earlyBirdHeaders.includes('Normal Day Price'));
+  assert.ok(earlyBirdHeaders.includes('Campaign Day Price'));
+  assert.ok(!earlyBirdHeaders.includes('Normal · 16th–End'));
+  const [start,end]=panel.querySelectorAll('input[type=date]');
+  const setDate=async(input,value)=>act(async()=>{
+   Object.getOwnPropertyDescriptor(env.dom.window.HTMLInputElement.prototype,'value').set.call(input,value);
+   input.dispatchEvent(new env.dom.window.Event('input',{bubbles:true}));
+  });
+  await setDate(start,'2090-12-10');
+  await setDate(end,'2090-12-15');
+  assert.match(panel.textContent,/10 Dec – 12 Dec 2090 · 3 days/);
+  assert.match(panel.textContent,/14 Dec – 15 Dec 2090 · 2 days/);
+  assert.ok(document.querySelector('input[aria-label="Row 1 · MY · RM · Campaign Day Price"]'));
+  await env.click('Same Price Every Day');
+  assert.ok(toolbar.querySelector('select[aria-label="Whole-month price from"]'));
   assert.ok(env.calls.every(call=>!call.options.method));
  }finally{await env.close();}
 });
@@ -138,8 +149,7 @@ test('manual same-price entry asks for the selling price without asking for a Ca
   await waitFor(()=>document.querySelector('.package-workspace-create'));
   await act(async()=>document.querySelector('.package-workspace-create').click());
   await waitFor(()=>document.querySelector('.batch-entry-table'));
-  const priceMode=document.querySelector('select[aria-label="Package pricing"]');
-  await act(async()=>{priceMode.value='uniform';priceMode.dispatchEvent(new Event('change',{bubbles:true}));});
+  await env.click('Same Price Every Day');
   assert.equal(document.querySelectorAll('select[aria-label="Whole-month price from"]').length,0);
   const headers=[...document.querySelectorAll('.batch-entry-table th')].map(header=>header.textContent);
   assert.ok(headers.includes('Original Price'));

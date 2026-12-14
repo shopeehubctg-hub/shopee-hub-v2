@@ -19,15 +19,15 @@ type Lookup = {input:HTMLInputElement;row:number;slot:string;query:string};
 
 const pageSize = 12;
 export type PackageGridPreview = ReturnType<typeof gridReview> | null;
-export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, showErrors, submitRef, calculatorBatch, defaultMarket, initialDraft, draftRef, prepareRow, earlyBird, singlePrice=false, priceUse}: {
+export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, showErrors, submitRef, calculatorBatch, defaultMarket, initialDraft, draftRef, prepareRow, singlePrice=false, twoPrices=false, priceUse}: {
   defaultMarket:MarketChoice; calculatorBatch?:CalculatorBatch; storeId: string; busy: boolean; onEdit: () => void; onReview?: (rows: BatchPackage[]) => void;
   onPreview?: (preview: PackageGridPreview) => void;
   showErrors?: boolean;
   submitRef?: React.RefObject<HTMLButtonElement | null>;
   initialDraft?: CreateDraftGrid;
   prepareRow?: (row:BatchPackage)=>BatchPackage;
-  earlyBird?: boolean;
   singlePrice?: boolean;
+  twoPrices?: boolean;
   priceUse?: (id:string)=>{campaign:boolean; late:boolean; normalLabel?:string};
   draftRef?: React.Ref<CreateDraftGrid>;
 }) {
@@ -95,7 +95,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
     setRows(current=>current.map((row,i)=>i===target.row?{...row,[target.slot+'.name']:product.name,[target.slot+'.sku']:product.sku}:row));
     setLookup(null);setMessage('');onEdit();
   }
-  const columns = gridColumns(choice, slots, mode, singlePrice);
+  const columns = gridColumns(choice, slots, mode, singlePrice, twoPrices);
   const roundedRows = useMemo(() => calculatorBatch ? rows.map(roundMYPrices) : rows, [rows,calculatorBatch]);
   const canRound = roundedRows.some((row,i) => row !== rows[i]);
   const groups: {label:string; width:number; firstKey:string}[] = [];
@@ -110,7 +110,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
     if (!/[\r\n\t]/.test(raw)) return;
     event.preventDefault(); setLookup(null);
     try {
-      const next=pasteGrid(rows,choice,mode,slots,row,col,raw,library,singlePrice);
+      const next=pasteGrid(rows,choice,mode,slots,row,col,raw,library,singlePrice,twoPrices);
       if(calculatorBatch && next.rows.length>rows.length) throw Error('Paste within the selected Calculator rows.');
       setRows(next.rows); setSlots(next.slots); setMessage(''); onEdit();
     } catch(err) {setMessage((err as Error).message);}
@@ -194,7 +194,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
             title="Round all three MY selling prices in every row to the nearest RM (50 sen rounds up)" disabled={busy || !canRound}
             onClick={()=>{setRows(roundedRows);setMessage('');onEdit();}}>Round to nearest RM</button>}
         </th>)}{!calculatorBatch&&<th rowSpan={2} scope="col">Action</th>}</tr>
-        <tr>{columns.map(col=><th key={col.key} scope="col">{earlyBird&&col.key.endsWith('.normal')?'Early Bird Price':col.label}</th>)}</tr></thead>
+        <tr>{columns.map(col=><th key={col.key} scope="col">{col.label}</th>)}</tr></thead>
         <tbody>{rows.slice(start,start+pageSize).map((draft, offset) => {
           const index = start + offset;
           const rowIssues = issues.filter(issue=>issue.row===index);

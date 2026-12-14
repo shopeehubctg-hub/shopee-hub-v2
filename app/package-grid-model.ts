@@ -61,12 +61,13 @@ export function editGridCells(previous:GridRow, changes:GridRow, library?:Return
   return next;
 }
 
-export function gridColumns(choice: MarketChoice, slots: number, mode: GridMode, singlePrice=false): GridColumn[] {
+export function gridColumns(choice: MarketChoice, slots: number, mode: GridMode, singlePrice=false, twoPrices=false): GridColumn[] {
   const columns: GridColumn[] = [{key: 'name', label: 'Package Name', group: 'Package'}];
   for (const market of batchMarkets(choice)) {
     for (const [key, label] of Object.entries(priceLabels)) {
-      if(singlePrice&&(key==='campaign'||key==='normalLate'))continue;
-      columns.push({key: market + '.' + key, label:singlePrice&&key==='normal'?'Selling Price':label, group: market + ' · ' + MARKET_CONFIG[market].symbol});
+      if(singlePrice&&key==='campaign'||(singlePrice||twoPrices)&&key==='normalLate')continue;
+      const heading=key==='normal'?(singlePrice?'Selling Price':twoPrices?'Normal Day Price':label):key==='campaign'&&twoPrices?'Campaign Day Price':label;
+      columns.push({key: market + '.' + key, label:heading, group: market + ' · ' + MARKET_CONFIG[market].symbol});
     }
   }
   for (const key of listingPlatforms) columns.push({key, label: key + ' SKU', group: 'Platform SKUs'});
@@ -100,14 +101,14 @@ export function clipboardRows(raw: string): string[][] {
 }
 
 export function pasteGrid(rows: GridRow[], choice: MarketChoice, mode: GridMode, slots: number,
-                         rowIndex: number, colIndex: number, text: string, library?:ReturnType<typeof indexGridProducts>, singlePrice=false) {
+                         rowIndex: number, colIndex: number, text: string, library?:ReturnType<typeof indexGridProducts>, singlePrice=false, twoPrices=false) {
   const data = clipboardRows(text);
   if (rowIndex + data.length > MAX_GRID_ROWS) throw Error('Paste up to 500 package rows at a time.');
-  const fixedColumns = gridColumns(choice, 0, mode, singlePrice).length;
+  const fixedColumns = gridColumns(choice, 0, mode, singlePrice, twoPrices).length;
   const width = Math.max(...data.map(row => row.length));
   const nextSlots = Math.max(slots, Math.ceil((colIndex + width - fixedColumns) / 3));
   if (nextSlots > MAX_INVENTORY_ITEMS) throw Error(`Use up to ${MAX_INVENTORY_ITEMS} inventory items per package.`);
-  const columns = gridColumns(choice, nextSlots, mode, singlePrice);
+  const columns = gridColumns(choice, nextSlots, mode, singlePrice, twoPrices);
   const nextRows = [...rows];
   data.forEach((values, offset) => {
     const changes:GridRow = {};

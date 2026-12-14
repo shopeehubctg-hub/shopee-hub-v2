@@ -18,6 +18,7 @@ export const blankDates=(compact=false):BatchDates=>({
  campaign:{mode:'months',months:{},start:'',events:compact?[...recurringEventIds]:[]},
 });
 export function hasBatchCampaign(dates:BatchDates) {
+ if(dates.compact&&dates.normal.mode==='custom')return earlyBirdCampaignWindows(dates).some(window=>dates.campaign.events.includes(window.event));
  return dates.normal.mode!=='custom'&&(dates.campaign.mode==='long'||!dates.normal.months.length
   ? dates.campaign.events.length>0
   : Object.values(dates.campaign.months).some(events=>events.length>0));
@@ -43,11 +44,33 @@ export function batchCampaignWindow(month:string,event:RecurringEventId,start=''
  const from=window.from<first&&first<=window.to?first:window.from;
  return {...window,from,available:window.to>=first,fullStart:window.from};
 }
-export const sameBatchPrice=(p:BatchPackage)=>p.pricingMode!=='split_normal'&&Object.values(p.prices).every(v=>!v.campaign||Number(v.normal)===Number(v.campaign));
+export function earlyBirdCampaignWindows(dates:BatchDates) {
+ const {start,end}=dates.normal;
+ if(!validDate(start)||!validDate(end)||end<start)return [];
+ const monthIndex=(date:string)=>Number(date.slice(0,4))*12+Number(date.slice(5,7))-1;
+ const windows:{event:RecurringEventId;from:string;to:string}[]=[];
+ for(let index=monthIndex(start);index<=Math.min(monthIndex(end)+1,9999*12+11);index++){
+  const month=`${String(Math.floor(index/12)).padStart(4,'0')}-${String(index%12+1).padStart(2,'0')}`;
+  for(const event of recurringEventIds){
+   const window=recurringEventWindow(month,defaultRecurringEvent(event));
+   const from=window.from<start?start:window.from;
+   const to=window.to>end?end:window.to;
+   if(from<=to)windows.push({event,from,to});
+  }
+ }
+ return windows;
+}
+export const sameBatchPrice=(p:BatchPackage)=>p.pricingMode!=='split_normal'&&
+ !(p.pricingMode==='normal_campaign'&&p.dates?.compact&&p.dates.normal.mode==='custom')&&
+ Object.values(p.prices).every(v=>!v.campaign||Number(v.normal)===Number(v.campaign));
 export function dateIssues(d:BatchDates|null,same:boolean):string[]{
  if(!d)return ['Dates: set the Normal Day period.'];const errors:string[]=[];const n=d.normal,c=d.campaign;
  if(n.mode==='months'){if(!n.months.length||n.months.some(m=>!validMonth(m)))errors.push('Normal dates: select valid months.');}
  else {if(!validDate(n.start))errors.push('Normal dates: enter a valid start date.');if(n.mode==='custom'&&(!validDate(n.end)||n.end<n.start))errors.push('Normal dates: end must be on or after start.');}
+ if(d.compact&&n.mode==='custom'){
+  if(!same&&(c.mode!=='months'||new Set(c.events).size!==c.events.length||c.events.some(event=>!recurringEventIds.includes(event))))errors.push('Campaign dates: check the selected events.');
+  return errors;
+ }
  if(d.compact&&n.mode==='months'){
   if(!n.months.length||!validDate(n.start)||n.start.slice(0,7)!==[...n.months].sort()[0])return ['Dates: select at least one selling month.'];
   if(same||errors.length)return errors;
@@ -116,9 +139,9 @@ export function batchIssues(p:BatchPackage,all:BatchPackage[],includeDates=true,
 export function applyBatchDates(rows:BatchPackage[],ids:string[],dates:BatchDates){return rows.map(p=>ids.includes(p.id)?{...p,dates:structuredClone(dates)}:p);}
 
 // Application is separate from the immutable Calculator recommendation.
-export function applyBatchPricing(p:BatchPackage,mode:'uniform'|'split_normal',sourcePeriod?:PriceSourcePeriod):BatchPackage {
+export function applyBatchPricing(p:BatchPackage,mode:PricingMode,sourcePeriod?:PriceSourcePeriod):BatchPackage {
  const source=p.threePeriodPrices??p.prices;
- if(mode==='split_normal')return {...p,prices:structuredClone(source),threePeriodPrices:undefined,priceApplication:undefined,pricingMode:mode};
+ if(mode!=='uniform')return {...p,prices:structuredClone(source),threePeriodPrices:undefined,priceApplication:undefined,pricingMode:mode};
  if(!sourcePeriod)throw Error('Choose which price to use for the whole month.');
  const key=sourcePeriod==='campaign'?'campaign':sourcePeriod==='normal_16_end'?'normalLate':'normal';
  const prices=Object.fromEntries(Object.entries(source).map(([market,v])=>{

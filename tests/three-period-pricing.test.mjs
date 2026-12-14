@@ -118,6 +118,25 @@ test('fixed-three capture can apply one chosen price without replacing the three
  await assert.rejects(()=>resolve.resolvePricingEvidence({}, {tenantId:'tenant',storeId:'test',actor:'qa'},{pricingMode:'uniform',calculatorSettings:{scenarios:source}},schedules),/source|application/);
  await assert.rejects(()=>resolve.resolvePricingEvidence({}, {tenantId:'tenant',storeId:'test',actor:'qa'},{pricingMode:'uniform',priceApplication:{mode:'uniform',sourcePeriod:'invalid'},calculatorSettings:{scenarios:source}},schedules));
 });
+test('a finite Early Bird Calculator handoff keeps the two applied prices and all recommendations',async()=>{
+ const exportId=crypto.randomUUID(), requestId=crypto.randomUUID();
+ const source=scenarios().map(s=>({...s,calculationKind:'three_period_recommendations'}));
+ const db={execute:async()=>[{id:exportId,request_id:requestId,created_at:'now',actor:'qa',payload:{...evidence.snapshotAmounts(source),scenarios:source}}]};
+ const context={tenantId:'tenant',storeId:'test',actor:'qa'};
+ const schedules=[
+  price({promotionType:'custom',originalPrice:30000,sellingPrice:21000,effectiveFrom:'2027-01-10',effectiveTo:'2027-01-16'}),
+  price({promotionType:'custom',priceType:'campaign',originalPrice:30000,sellingPrice:22000,effectiveFrom:'2027-01-14',effectiveTo:'2027-01-15'}),
+ ];
+ const input={exportId,calculatorEntryId:requestId,batchUpload:true,pricingMode:'normal_campaign'};
+ const saved=await resolve.resolvePricingEvidence(db,context,input,schedules);
+ assert.deepEqual(saved.finalPrices.map(p=>p.sellingPrice),[210,220]);
+ assert.equal(saved.scenarios.length,3);
+ assert.equal(saved.originalPrices.MY.normalLate,230);
+ const previous={_pricingMode:'normal_campaign',_pricingEvidence:saved};
+ await resolve.resolvePricingEvidence(db,context,{pricingMode:'normal_campaign'},schedules,previous);
+ await assert.rejects(()=>resolve.resolvePricingEvidence(db,context,input,
+  [{...schedules[0],promotionType:'monthly'},schedules[1]]),/differs from its Calculator record/);
+});
 test('every requested market combination uses the same four-price layout, regardless of old mode option',async()=>{
  for(const choice of ['MY','MY+SG','MY+TH','MY+PH','MY+SG+TH','MY+SG+TH+PH']){
   const b=new ExcelJS.Workbook();await b.xlsx.load(await excel.downloadBatch([] ,choice,{pricingMode:'uniform'}));

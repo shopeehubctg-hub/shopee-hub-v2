@@ -1,5 +1,5 @@
 import {useId,useRef,useState,type ReactNode} from 'react';
-import {batchCampaignWindow,batchMonthRange,blankDates,monthRange,validDate,validMonth,type BatchDates} from './package-batch-model';
+import {batchCampaignWindow,batchMonthRange,blankDates,earlyBirdCampaignWindows,monthRange,validDate,validMonth,type BatchDates} from './package-batch-model';
 import {recurringEventIds,type RecurringEventId} from './recurring-campaign';
 
 const types = {months:'Monthly', long:'Long-term', custom:'Early Bird'} as const;
@@ -17,6 +17,29 @@ function dateRange(from:string,to:string) {
  return from===to?formatDate(from):`${shortDate.format(utcDate(from))} – ${formatDate(to)}`;
 }
 
+function dayLabel(from:string,to:string) {
+ const count=(Date.parse(to)-Date.parse(from))/86400000+1;
+ return `${count} ${count===1?'day':'days'}`;
+}
+
+function EarlyBirdCampaignChoices({dates,onToggle}:{dates:BatchDates;onToggle:(event:RecurringEventId)=>void}) {
+ const windows=earlyBirdCampaignWindows(dates);
+ const dateId=useId();
+ if(!windows.length)return <p className="selling-pricing-rule">No campaign dates fall within this period.</p>;
+ return <fieldset className="selling-campaign-options">
+  <legend>Campaign days</legend>
+  <div className="selling-event-list">{recurringEventIds.map(id=>{
+   const matches=windows.filter(window=>window.event===id);
+   if(!matches.length)return null;
+   return <label key={id}>
+    <input type="checkbox" aria-describedby={dateId+id} checked={dates.campaign.events.includes(id)} onChange={()=>onToggle(id)}/>
+    <span>{campaigns[id]}</span>
+    <small id={dateId+id}>{matches.map(({from,to})=><span key={from}>{dateRange(from,to)} · {dayLabel(from,to)}</span>)}</small>
+   </label>;
+  })}</div>
+ </fieldset>;
+}
+
 function CampaignChoices({month,start,selected,onToggle,ongoing=false,dates}:{
  month:string;start:string;selected:RecurringEventId[];onToggle:(event:RecurringEventId)=>void;ongoing?:boolean;dates?:BatchDates;
 }) {
@@ -28,11 +51,6 @@ function CampaignChoices({month,start,selected,onToggle,ongoing=false,dates}:{
    window=batchCampaignWindow(monthKey(year,index),id);
   }
   const available=window?.available!==false;
-  const days=(from:string,to:string)=>Math.round((Date.parse(to)-Date.parse(from))/86400000)+1;
-  const dayLabel=(from:string,to:string)=>{
-   const count=days(from,to);
-   return `${count} ${count===1?'day':'days'}`;
-  };
   return <label key={id}>
    <input type="checkbox" aria-label={campaigns[id]} aria-describedby={window?dateId+id:undefined} disabled={!available}
     checked={available&&selected.includes(id)} onChange={()=>onToggle(id)}/>
@@ -125,14 +143,16 @@ export function PackageSellingSchedule({value,onChange,today,showCampaign=true,h
       ? <label className="selling-toolbar-date"><span>Ends</span><input aria-label="End date" type="date" min={normal.start||today} value={normal.end} onChange={event=>changeDate({...normal,end:event.currentTarget.value})}/></label>
       : <span className="batch-muted selling-until-ended">Until ended</span>}
     </>}
-    {normal.mode!=='custom'&&pricing}
+    {pricing}
    </div>
   </div>
-  {normal.mode!=='custom'&&<p className="selling-pricing-rule">
+  <p className="selling-pricing-rule">
    {showCampaign
-    ? <>Set Normal prices for days <strong>1–15</strong> and <strong>16–month end</strong>. Checked dates use the <strong>Campaign price</strong>.</>
+    ? normal.mode==='custom'
+     ? <>Checked dates use the <strong>Campaign Day Price</strong>. Other days use the <strong>Normal Day Price</strong>.</>
+     : <>Set Normal prices for days <strong>1–15</strong> and <strong>16–month end</strong>. Checked dates use the <strong>Campaign Day Price</strong>.</>
     : <>The <strong>same selling price</strong> applies on normal days and campaign days.</>}
-  </p>}
+  </p>
   {normal.mode==='months'&&months.length>0&&<div className="selling-month-plans" role="group" aria-label={showCampaign?'Selected months and Campaign dates':'Selected months'}>
    {showCampaign&&<div className="selling-event-head" aria-hidden="true">
     <span>Selling dates</span>{recurringEventIds.map(id=><span key={id}>{campaigns[id]}</span>)}
@@ -152,5 +172,8 @@ export function PackageSellingSchedule({value,onChange,today,showCampaign=true,h
    <CampaignChoices month={validStart?normal.start.slice(0,7):''} start={normal.start} selected={campaign.events} ongoing
     onToggle={id=>onChange({...value,campaign:{...campaign,events:toggleEvent(campaign.events,id)}})}/>
   </fieldset>}
+  {normal.mode==='custom'&&showCampaign&&validStart&&validDate(normal.end)&&normal.end>=normal.start&&
+   <EarlyBirdCampaignChoices dates={value}
+    onToggle={id=>onChange({...value,campaign:{...campaign,events:toggleEvent(campaign.events,id)}})}/>}
  </div>;
 }

@@ -1,6 +1,6 @@
 import type {PackageImageSlot} from './package-image-markets';
 import {platformListings} from './listing-skus';
-import {batchCampaignWindow,batchIssues,batchMonthRange,hasBatchCampaign,sameBatchPrice,type BatchPackage,type BatchMarket} from './package-batch-model';
+import {batchCampaignWindow,batchIssues,batchMonthRange,earlyBirdCampaignWindows,hasBatchCampaign,sameBatchPrice,type BatchPackage,type BatchMarket} from './package-batch-model';
 import {defaultRecurringEvent,type RecurringCampaignRule} from './recurring-campaign';
 
 export function batchCreatePayload(row:BatchPackage,storeId:string,storeName:string,clientRequestId:string,fromCalculator=false){
@@ -11,12 +11,15 @@ export function batchCreatePayload(row:BatchPackage,storeId:string,storeName:str
   ? [...new Set(d.normal.months)].sort().map(month=>({...batchMonthRange(d,month),promotionType:'monthly' as const}))
   : [{from:d.normal.start,to:d.normal.mode==='long'?null:d.normal.end,promotionType:'custom' as const}];
  const noCampaign=Boolean(d.compact&&!same&&!hasBatchCampaign(d));
- const finiteCampaign=Object.entries(d.campaign.months).sort(([a],[b])=>a.localeCompare(b)).flatMap(([month,events])=>events.flatMap(event=>{
-  const {from,to,available}=batchCampaignWindow(month,event,d.compact?batchMonthRange(d,month).from:'',d);
-  return available?[{from,to,promotionType:'custom' as const}]:[];
- }));
+ const finiteCampaign=d.compact&&d.normal.mode==='custom'
+  ? earlyBirdCampaignWindows(d).filter(window=>d.campaign.events.includes(window.event))
+  : Object.entries(d.campaign.months).sort(([a],[b])=>a.localeCompare(b)).flatMap(([month,events])=>events.flatMap(event=>{
+   const {from,to,available}=batchCampaignWindow(month,event,d.compact?batchMonthRange(d,month).from:'',d);
+   return available?[{from,to}]:[];
+  }));
  const campaign=same?normal:noCampaign?[]:d.campaign.mode==='long'
-  ? [{from:d.campaign.start,to:null,promotionType:'custom' as const}]:finiteCampaign;
+  ? [{from:d.campaign.start,to:null,promotionType:'custom' as const}]
+  : finiteCampaign.map(({from,to})=>({from,to,promotionType:'custom' as const}));
  const priceSchedules=markets.flatMap(m=>{
   const p=row.prices[m]!;
   return [...normal.map(w=>({market:m,priceType:'non_campaign' as const,originalPrice:Number(p.original),sellingPrice:Number(p.normal),promotionType:w.promotionType,effectiveFrom:w.from,effectiveTo:w.to})),...campaign.map(w=>({market:m,priceType:'campaign' as const,originalPrice:Number(p.original),sellingPrice:Number(p.campaign||p.normal),promotionType:w.promotionType,effectiveFrom:w.from,effectiveTo:w.to}))];
