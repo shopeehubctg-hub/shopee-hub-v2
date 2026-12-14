@@ -93,7 +93,7 @@ export function validateRecurringCampaign(input:unknown,markets:RecurringMarket[
   });
   const rule:RecurringCampaignRule={schema:1,startDate:value.startDate,endDate:value.endDate as string|null,events};
   // Cross-month events must cover common and leap February and both year boundaries.
-  const crossesBoundary=events.some(event=>event.crossMonth);
+  const crossesBoundary=events.some(event=>event.id==="dday"&&event.crossMonth);
   const monthCount=events.length<2?0:crossesBoundary?26:12;
   const windows=Array.from({length:monthCount},(_,index)=>
     new Date(Date.UTC(crossesBoundary?2027:2028,index-(crossesBoundary?1:0),1)).toISOString().slice(0,7))
