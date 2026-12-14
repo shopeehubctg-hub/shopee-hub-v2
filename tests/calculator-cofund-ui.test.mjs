@@ -14,10 +14,14 @@ await build({
 });
 const { PriceCalculator } = await import(bundle);
 
-test('Co-Fund is automatic and unverified data does not prevent creating packages', async () => {
+test('Co-Fund is automatic and unverified data allows package creation and price review', async () => {
   const dom = new JSDOM('<div id="root"></div>', { url: 'https://staging.test' });
   const globals = { window: dom.window, document: dom.window.document,
-    IS_REACT_ACT_ENVIRONMENT: true };
+    IS_REACT_ACT_ENVIRONMENT: true,
+    fetch: async (url) => {
+      assert.match(url, /purpose=calculator-reprice&storeId=shop-a/);
+      return Response.json({ packages: [] });
+    } };
   const prior = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   for (const [key, value] of Object.entries(globals)) {
     Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
@@ -46,7 +50,12 @@ test('Co-Fund is automatic and unverified data does not prevent creating package
     const singleCreate = doc.querySelector('.package-result-card .create-package-link');
     assert.equal(bulkCreate.disabled, false);
     assert.equal(singleCreate.disabled, false);
-    assert.equal(button('Update Existing Package Prices (1)').disabled, true);
+    const update = button('Update Existing Package Prices (1)');
+    assert.equal(update.disabled, false);
+    await act(async () => update.click());
+    const review = doc.querySelector('[role="dialog"]');
+    assert.match(review.querySelector('h2').textContent, /Update Existing Package Prices/);
+    await act(async () => review.querySelector('header button').click());
     await act(async () => singleCreate.click());
     await act(async () => bulkCreate.click());
     assert.deepEqual(handoffs.map(rows => rows.map(row => row.calculatorSettings.cofundVoucher)),
@@ -54,6 +63,7 @@ test('Co-Fund is automatic and unverified data does not prevent creating package
 
     await show(false, []);
     assert.match(cofundField().textContent, /0\.00.*As of: —/);
+    assert.equal(update.disabled, false);
     await act(async () => bulkCreate.click());
     assert.deepEqual(handoffs.at(-1).map(row => row.calculatorSettings.cofundVoucher), [0, 0, 0]);
 
@@ -80,7 +90,8 @@ test('Co-Fund is automatic and unverified data does not prevent creating package
       [[0, 0, 0], [0, 0, 0]]);
 
     await show(true, [], { early: 5, campaign: 8, late: null });
-    assert.equal(button('Update Existing Package Prices (1)').disabled, true);
+    assert.equal(update.disabled, true);
+    assert.match(doc.body.textContent, /Enter a Shopee Voucher % for each period to update existing prices/);
     await act(async () => bulkCreate.click());
     assert.deepEqual(handoffs.at(-1).map(row => row.calculatorSettings.shopeeVoucherRate), [5, 8, 0]);
   } finally {
