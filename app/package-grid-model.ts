@@ -148,9 +148,12 @@ export function gridReview(grid: GridRow[], choice: MarketChoice, slots: number,
   grid.forEach((draft, index) => {
     if (!entries && !Object.values(draft).some(value => value.trim())) return;
     const get = (key: string) => (draft[key] ?? '').trim();
+    const discountedFrom=priceUse?.(index)?.discountedFrom;
     const prices: BatchPackage['prices'] = {};
+    const splitPrices: BatchPackage['prices'] = {};
     for (const market of batchMarkets(choice)) {
-      prices[market] = gridMarketPrices(draft, market, priceUse?.(index)?.discountedFrom);
+      prices[market] = gridMarketPrices(draft, market, discountedFrom);
+      if(discountedFrom)splitPrices[market]=gridMarketPrices(draft,market);
     }
     const items: BatchPackage['items'] = [];
     for (let slot = 0; slot < slots; slot++) {
@@ -166,7 +169,7 @@ export function gridReview(grid: GridRow[], choice: MarketChoice, slots: number,
     }
     positions.push(index);
     const entry = entries?.[index];
-    rows.push({id:entry?.requestId ?? 'grid-' + index, priceAdjustmentReason:get('priceAdjustmentReason') || undefined, name:get('name'), prices, pricingMode:'split_normal', skus:{Shopee:get('Shopee'), Lazada:get('Lazada'), TikTok:get('TikTok')}, items, dates:null, catalogRequired:true});
+    rows.push({id:entry?.requestId ?? 'grid-' + index, priceAdjustmentReason:get('priceAdjustmentReason') || undefined, name:get('name'), prices, threePeriodPrices:discountedFrom?splitPrices:undefined, pricingMode:'split_normal', skus:{Shopee:get('Shopee'), Lazada:get('Lazada'), TikTok:get('TikTok')}, items, dates:null, catalogRequired:true});
   });
   const listingIndex=indexListings(rows);
   rows.forEach((pkg, i) => {

@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 
-const {outputFiles} = await build({entryPoints:['app/package-grid-model.ts'],write:false,bundle:true,platform:'node',format:'esm'});
-const {gridDiscountedPrice,gridMarketPrices,roundMYPrices,editGridCells,indexGridProducts,clipboardRows, gridColumns, gridReview, pasteGrid} = await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {outputFiles} = await build({stdin:{resolveDir:process.cwd(),contents:"export * from './app/package-grid-model'; export {applyBatchPricing,blankDates} from './app/package-batch-model';"},write:false,bundle:true,platform:'node',format:'esm'});
+const {applyBatchPricing,blankDates,gridDiscountedPrice,gridMarketPrices,roundMYPrices,editGridCells,indexGridProducts,clipboardRows, gridColumns, gridReview, pasteGrid} = await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const catalog = [{sku:'0001',name:'A Product'}, {sku:'0002',name:'Shared'}, {sku:'0003',name:'Shared'}];
 const line = ['Starter','100','80','70','75','009','','','A Product','2'];
 test('TSV handles spreadsheet quoting, CRLF, empty cells and offsets',()=>{
@@ -108,4 +108,9 @@ test('Discounted Price uses the saved source, while edits and rounding preserve 
  assert.equal(gridMarketPrices(rounded,'MY','campaign').campaign,'94');
  assert.equal(gridMarketPrices(rounded,'MY').campaign,'93.75');
  assert.equal(gridDiscountedPrice({...rounded,'MY.discounted':''},'MY','campaign'),'');
+ const {rows}=gridReview([rounded],'MY',0,[],undefined,undefined,()=>({discountedFrom:'campaign'}));
+ const uniform=applyBatchPricing({...rows[0],dates:blankDates(true)},'uniform','campaign');
+ assert.equal(uniform.prices.MY.normal,'94');
+ assert.equal(uniform.priceApplication.sourcePeriod,'campaign');
+ assert.equal(applyBatchPricing(uniform,'split_normal').prices.MY.campaign,'93.75');
 });
