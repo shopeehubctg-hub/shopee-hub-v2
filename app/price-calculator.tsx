@@ -26,7 +26,7 @@ type FeeDraft = {
   shopeeVoucher:NumberValue; sellerVoucher:NumberValue;
   sellerShipping:NumberValue; facebookShipping:NumberValue;
 };
-type CoFundVoucher = { id:number; campaignName:string; campaignDate:string|null; campaignStartAt:string|null; campaignEndAt:string|null; voucherName:string; discountAmount:number; currency:string; quantity:number };
+type CoFundVoucher = { id:number; campaignName:string; campaignDate:string|null; campaignStartAt:string|null; campaignEndAt:string|null; voucherName:string; discountAmount:number; currency:string; quantity:number; recordedAt?:string|null };
 const EMPTY_COFUND_VOUCHERS:CoFundVoucher[] = [];
 import type {PlatformVoucherPreset} from "./platform-voucher";
 type Props = { platformVoucher?:PlatformVoucherPreset|null; onPricesUpdated?:(ids:string[])=>void; staging?:boolean; storeId?:string; storeName?:string; productProfile?:ProjectProductProfile|null; coFundVouchers?:CoFundVoucher[]; coFundVerified?:boolean; coFundObservedAt?:string|null; onCreatePackages?:(prefills:PackagePrefill[])=>void };
@@ -48,6 +48,9 @@ const money = (value:number) => `RM ${Number.isFinite(value) ? value.toFixed(2) 
 const pct = (value:number) => `${Number.isFinite(value) ? value.toFixed(2) : "0.00"}%`;
 const positive = (value:string|number) => Math.max(0, Number(value) || 0);
 const editableNumber = (value:string):NumberValue => value===""?"":positive(value);
+const cofundDateFormat = new Intl.DateTimeFormat("en-GB", {
+  dateStyle:"medium", timeStyle:"short", timeZone:"Asia/Kuala_Lumpur",
+});
 
 export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false, storeId="", storeName="", productProfile, coFundVouchers=EMPTY_COFUND_VOUCHERS, coFundVerified, coFundObservedAt, onCreatePackages }:Props) {
   const SCENARIOS:ServiceMode[]=['nonCampaign','campaign','normalLate'];
@@ -93,6 +96,8 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
   const cofundNow = useCoFundClock(coFundVouchers);
   const selectedCoFund = maximumCoFundVoucher(coFundVouchers,new Date(cofundNow)) as CoFundVoucher|null;
   const cofundVoucher = positive(selectedCoFund?.discountAmount ?? 0);
+  const cofundAsOf = coFundVerified ? coFundObservedAt : cofundVoucher > 0 ? selectedCoFund?.recordedAt : null;
+  const cofundAsOfTime = cofundAsOf ? Date.parse(cofundAsOf) : NaN;
   const cofundUnverified = Boolean(storeId) && coFundVerified !== true;
   const [reviewVoucherKey,setReviewVoucherKey]=useState("");
   const voucherKey=JSON.stringify([cofundVoucher,coFundVerified,coFundObservedAt]);
@@ -277,8 +282,9 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
           <label>Seller Bear Shipping (RM)<input type="number" min="0" step=".01" value={fees.sellerShipping} onChange={event=>updateFee("sellerShipping",event.target.value)}/></label>
           <label>Meta Shipping Fee (RM)<input type="number" min="0" step=".01" value={fees.facebookShipping} onChange={event=>updateFee("facebookShipping",event.target.value)}/></label>
           <label>CoFund Voucher (RM)<div className="auto-profile-value">{cofundVoucher.toFixed(2)}</div>
-            {coFundVerified && coFundObservedAt && <small>Availability checked {new Date(coFundObservedAt).toLocaleString("en-MY",{timeZone:"Asia/Kuala_Lumpur"})} MYT</small>}
-            {cofundUnverified && <small>Estimated Co-Fund. Updating existing prices requires verified availability.</small>}</label>
+            {storeId && <small>As of: {Number.isFinite(cofundAsOfTime)
+              ? <time dateTime={new Date(cofundAsOfTime).toISOString()}>{cofundDateFormat.format(cofundAsOfTime)} MYT</time>
+              : "—"}</small>}</label>
         </div>
       </div>
     </section>

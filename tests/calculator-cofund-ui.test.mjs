@@ -25,8 +25,8 @@ test('Co-Fund is automatic and unverified data does not prevent creating package
   const { createRoot } = await import('react-dom/client');
   const doc = dom.window.document;
   const root = createRoot(doc.getElementById('root'));
-  const voucher = (amount) => ({ id: 1, discountAmount: amount, quantity: 1, currency: 'MYR',
-    campaignStartAt: '2020-01-01T00:00:00Z', campaignEndAt: '2099-12-31T23:59:59Z' });
+  const voucher = (amount, recordedAt) => ({ id: amount, discountAmount: amount, quantity: 1, currency: 'MYR',
+    campaignStartAt: '2020-01-01T00:00:00Z', campaignEndAt: '2099-12-31T23:59:59Z', recordedAt });
   const handoffs = [];
   const show = (verified, vouchers) => act(async () => root.render(React.createElement(PriceCalculator, {
     storeId: 'shop-a', storeName: 'Shop A', platformVoucher: { early: 0, campaign: 0, late: 0 },
@@ -36,10 +36,11 @@ test('Co-Fund is automatic and unverified data does not prevent creating package
   const button = (label) => [...doc.querySelectorAll('button')].find(el => el.textContent === label);
   const cofundField = () => [...doc.querySelectorAll('.fee-fields label')].find(el => el.textContent.startsWith('CoFund Voucher'));
   try {
-    await show(false, [voucher(20)]);
+    await show(false, [voucher(5,'2026-12-12T00:00:00Z'),voucher(20,'2026-12-10T07:30:00Z')]);
     await act(async () => doc.querySelector('[aria-label="Select Calculator package 1"]').click());
-    assert.match(cofundField().textContent, /20\.00.*Estimated Co-Fund/);
-    assert.doesNotMatch(doc.body.textContent, /manually verified|Verified amount \(RM\)/i);
+    assert.match(cofundField().textContent, /20\.00.*As of: 10 Dec 2026, 15:30 MYT/);
+    assert.equal(cofundField().querySelector('time').dateTime, '2026-12-10T07:30:00.000Z');
+    assert.doesNotMatch(doc.body.textContent, /manually verified|Verified amount \(RM\)|Estimated Co-Fund|requires verified availability/i);
     assert.equal(cofundField().querySelector('input'), null);
     const bulkCreate = button('Create Selected Packages (1)');
     const singleCreate = doc.querySelector('.package-result-card .create-package-link');
@@ -52,18 +53,21 @@ test('Co-Fund is automatic and unverified data does not prevent creating package
       [[20, 20, 20], [20, 20, 20]]);
 
     await show(false, []);
-    assert.match(cofundField().textContent, /0\.00.*Estimated Co-Fund/);
+    assert.match(cofundField().textContent, /0\.00.*As of: —/);
     await act(async () => bulkCreate.click());
     assert.deepEqual(handoffs.at(-1).map(row => row.calculatorSettings.cofundVoucher), [0, 0, 0]);
 
-    await show(true, [voucher(60)]);
-    assert.match(cofundField().textContent, /60\.00.*Availability checked/);
+    await show(false, [voucher(20,'invalid')]);
+    assert.match(cofundField().textContent, /20\.00.*As of: —/);
+
+    await show(true, [voucher(60,'2026-12-10T07:30:00Z')]);
+    assert.match(cofundField().textContent, /60\.00.*As of: 14 Dec 2026, 08:00 MYT/);
     assert.equal(button('Update Existing Package Prices (1)').disabled, false);
     await act(async () => button('Create Selected Packages (1)').click());
     assert.deepEqual(handoffs.at(-1).map(row => row.calculatorSettings.cofundVoucher), [60, 60, 60]);
 
     await show(true, []);
-    assert.match(cofundField().textContent, /0\.00.*Availability checked/);
+    assert.match(cofundField().textContent, /0\.00.*As of: 14 Dec 2026, 08:00 MYT/);
     assert.equal(button('Create Selected Packages (1)').disabled, false);
   } finally {
     await act(async () => root.unmount());

@@ -137,16 +137,17 @@ async function readCoFundVouchers(storeId:string, tenantId?:string) {
       discountAmount:coFundVouchers.discountAmount,
       currency:coFundVouchers.currency,
       quantity:coFundVouchers.quantity,
+      recordedAt:coFundVouchers.createdAt,
     }).from(coFundVouchers)
       .where(tenantId?and(eq(coFundVouchers.tenantId,tenantId),eq(coFundVouchers.storeId,storeId)):eq(coFundVouchers.storeId,storeId))
       .orderBy(desc(coFundVouchers.campaignDate),desc(coFundVouchers.id));
     return {vouchers,verified:false,observedAt:null};
   } catch {
     try {
-      const query=new URLSearchParams({select:"id,campaign_name,campaign_date,campaign_start_at,campaign_end_at,voucher_name,discount_amount,currency,quantity",store_id:`eq.${storeId}`,order:"campaign_start_at.desc,id.desc"});
+      const query=new URLSearchParams({select:"id,campaign_name,campaign_date,campaign_start_at,campaign_end_at,voucher_name,discount_amount,currency,quantity,created_at",store_id:`eq.${storeId}`,order:"campaign_start_at.desc,id.desc"});
       if(tenantId)query.set("tenant_id",`eq.${tenantId}`);
-      const rows=await supabaseRest<Array<{id:number;campaign_name:string;campaign_date:string|null;campaign_start_at:string|null;campaign_end_at:string|null;voucher_name:string;discount_amount:string|number;currency:string;quantity:number}>>(`co_fund_vouchers?${query}`);
-      return {vouchers:rows.map(row=>({id:row.id,campaignName:row.campaign_name,campaignDate:row.campaign_date,campaignStartAt:row.campaign_start_at,campaignEndAt:row.campaign_end_at,voucherName:row.voucher_name,discountAmount:Number(row.discount_amount),currency:row.currency,quantity:row.quantity})),verified:false,observedAt:null};
+      const rows=await supabaseRest<Array<{id:number;campaign_name:string;campaign_date:string|null;campaign_start_at:string|null;campaign_end_at:string|null;voucher_name:string;discount_amount:string|number;currency:string;quantity:number;created_at:string}>>(`co_fund_vouchers?${query}`);
+      return {vouchers:rows.map(row=>({id:row.id,campaignName:row.campaign_name,campaignDate:row.campaign_date,campaignStartAt:row.campaign_start_at,campaignEndAt:row.campaign_end_at,voucherName:row.voucher_name,discountAmount:Number(row.discount_amount),currency:row.currency,quantity:row.quantity,recordedAt:row.created_at})),verified:false,observedAt:null};
     } catch { throw new Error("Unable to load Co-Fund vouchers"); }
   }
 }
