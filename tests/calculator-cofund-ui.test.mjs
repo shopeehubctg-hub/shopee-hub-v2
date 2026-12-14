@@ -28,8 +28,8 @@ test('Co-Fund is automatic and unverified data does not prevent creating package
   const voucher = (amount, recordedAt) => ({ id: amount, discountAmount: amount, quantity: 1, currency: 'MYR',
     campaignStartAt: '2020-01-01T00:00:00Z', campaignEndAt: '2099-12-31T23:59:59Z', recordedAt });
   const handoffs = [];
-  const show = (verified, vouchers) => act(async () => root.render(React.createElement(PriceCalculator, {
-    storeId: 'shop-a', storeName: 'Shop A', platformVoucher: { early: 0, campaign: 0, late: 0 },
+  const show = (verified, vouchers, platformVoucher = { early: 0, campaign: 0, late: 0 }) => act(async () => root.render(React.createElement(PriceCalculator, {
+    storeId: 'shop-a', storeName: 'Shop A', platformVoucher,
     coFundVerified: verified, coFundObservedAt: verified ? '2026-12-14T00:00:00Z' : null,
     coFundVouchers: vouchers, onCreatePackages: rows => { handoffs.push(rows); },
   })));
@@ -69,6 +69,20 @@ test('Co-Fund is automatic and unverified data does not prevent creating package
     await show(true, []);
     assert.match(cofundField().textContent, /0\.00.*As of: 14 Dec 2026, 08:00 MYT/);
     assert.equal(button('Create Selected Packages (1)').disabled, false);
+
+    await show(false, [], null);
+    assert.match(doc.querySelector('.period-reference-note').textContent, /Blank rates use 0% for new packages/);
+    assert.equal(singleCreate.disabled, false);
+    assert.equal(bulkCreate.disabled, false);
+    await act(async () => singleCreate.click());
+    await act(async () => bulkCreate.click());
+    assert.deepEqual(handoffs.slice(-2).map(rows => rows.map(row => row.calculatorSettings.shopeeVoucherRate)),
+      [[0, 0, 0], [0, 0, 0]]);
+
+    await show(true, [], { early: 5, campaign: 8, late: null });
+    assert.equal(button('Update Existing Package Prices (1)').disabled, true);
+    await act(async () => bulkCreate.click());
+    assert.deepEqual(handoffs.at(-1).map(row => row.calculatorSettings.shopeeVoucherRate), [5, 8, 0]);
   } finally {
     await act(async () => root.unmount());
     dom.window.close();

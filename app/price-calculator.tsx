@@ -157,7 +157,7 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
     setPackages(current=>[...current,{id:Math.max(0,...current.map(row=>row.id))+1,name:`Package ${String.fromCharCode(65+current.length)}`,facebookPrice:0,mainProductQuantity:"",markupRates:blankMarkups(),customerTargets:blankCustomerTargets()}]);
   }
   function packagePrefill(row:PackageRow, mode:ServiceMode, result:ReturnType<typeof calculateShopeePrice>, suggested:ReturnType<typeof calculateShopeePrice>, requestId=Date.now()) {
-    if (voucherRates[mode]==="" || !row.name.trim() || !result.valid || positive(row.facebookPrice) <= 0 || !Number.isFinite(result.requiredPrice) || Number(result.requiredPrice.toFixed(2)) <= 0) return null;
+    if (!row.name.trim() || !result.valid || positive(row.facebookPrice) <= 0 || !Number.isFinite(result.requiredPrice) || Number(result.requiredPrice.toFixed(2)) <= 0) return null;
     const calculatorSettings:CalculatorSnapshot = {
       source:"Shopee Pricing Calculator",
       pricingSchemaVersion:2,calculationKind:"three_period_recommendations",pricingMode:"split_normal",pricingPeriod:mode==="campaign"?"campaign":mode==="normalLate"?"normal_16_end":"normal_1_15",
@@ -206,6 +206,7 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
   const groupRows=(id:number)=>readyPackages.filter(item=>item.calculatorGroupId===`calculator-row-${id}`);
   const selectedPackages=selectedRows.flatMap(groupRows);
   const selectedReady=selectedRows.length>0 && selectedRows.every(id=>groupRows(id).length===SCENARIOS.length);
+  const missingVoucherRates=SCENARIOS.some(mode=>voucherRates[mode]==="");
   function reviewSelectedPrices(){setReviewVoucherKey(voucherKey);setPriceReview(selectedRows.map(id=>({id:`calculator-row-${id}`,name:packages.find(p=>p.id===id)!.name,scenarios:groupRows(id).map(item=>item.calculatorSettings)})));}
 
   const ladderReviews = useMemo(()=>SCENARIOS.map(mode=>({mode,rows:reviewPriceLadder(calculations.flatMap(({row,scenarios})=>{
@@ -240,8 +241,11 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
         <div className={`calculator-hero-result voucher-hero-result${periodPreset.available?"":" unavailable"}`}>
           <div className="voucher-hero-head"><span>Shopee Voucher %</span><small>{periodPreset.available?platformVoucher?"Current preset":`${VOUCHER_PRESET_SOURCE.month} preset`:"No preset"}</small></div>
           <div className="voucher-hero-inputs">
-            {(['nonCampaign','campaign','normalLate'] as ServiceMode[]).map(mode=><label key={mode}><span>{mode==='nonCampaign'?'Normal · 1st–15th':mode==='campaign'?'Campaign':'Normal · 16th–End'}</span><div><input aria-label={`${mode} Platform Voucher percentage`} type="number" min="0" max="100" step=".01" value={voucherRates[mode]} onChange={event=>updateVoucher(mode,event.target.value)}/><b>%</b></div></label>)}
-            <small className="period-reference-note">Historical voucher averages · {platformVoucher?.updatedAt?.slice(0,10)??PERIOD_VOUCHER_REFERENCE_DATE}. Actual vouchers may vary.</small>
+            {SCENARIOS.map(mode=><label key={mode}><span>{mode==='nonCampaign'?'Normal · 1st–15th':mode==='campaign'?'Campaign':'Normal · 16th–End'}</span><div><input aria-label={`${mode} Platform Voucher percentage`} type="number" min="0" max="100" step=".01" placeholder="0" value={voucherRates[mode]} onChange={event=>updateVoucher(mode,event.target.value)}/><b>%</b></div></label>)}
+            <small className="period-reference-note">
+              {periodPreset.available&&`Historical voucher averages · ${platformVoucher?.updatedAt?.slice(0,10)??PERIOD_VOUCHER_REFERENCE_DATE}. Actual vouchers may vary.`}
+              {missingVoucherRates&&" Blank rates use 0% for new packages."}
+            </small>
           </div>
         </div>
       </div>
@@ -300,10 +304,9 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
 
     <section className="calculator-table calculator-results card">
       <div className="calculator-section-head"><div><p className="kicker">STEP 2 · PACKAGE RESULTS</p><h3>Recommended Prices</h3></div><div className="calculator-result-head-actions"><button onClick={addPackage}>+ Add Package</button></div></div>
-      {voucherRates.normalLate===""&&<p role="status" className="calculator-download-note">Enter the Normal Day · 16th–End Platform Voucher %. This store has no saved late-month percentage.</p>}
       {!storeId&&<p role="status" className="calculator-download-note">Select a store before creating packages.</p>}
       {createError&&<p role="alert" className="package-message error">{createError}</p>}
-      {<div className="calculator-selection-bar"><div className="calculator-selection-summary"><label><input type="checkbox" aria-label="Select all Calculator packages" checked={packages.length>0&&packages.every(p=>selectedRows.includes(p.id))} onChange={e=>setSelectedRows(e.target.checked?packages.map(p=>p.id):[])}/>Select All</label><span>{selectedRows.length} Packages Selected</span></div><div className="calculator-selection-actions"><button type="button" className="reprice-next" disabled={!storeId||!selectedReady} onClick={()=>createPackages(selectedPackages)}>Create Selected Packages ({selectedRows.length})</button><button type="button" className="reprice-next" disabled={!storeId||!selectedReady||cofundUnverified} onClick={reviewSelectedPrices}>Update Existing Package Prices ({selectedRows.length})</button></div></div>}
+      {<div className="calculator-selection-bar"><div className="calculator-selection-summary"><label><input type="checkbox" aria-label="Select all Calculator packages" checked={packages.length>0&&packages.every(p=>selectedRows.includes(p.id))} onChange={e=>setSelectedRows(e.target.checked?packages.map(p=>p.id):[])}/>Select All</label><span>{selectedRows.length} Packages Selected</span></div><div className="calculator-selection-actions"><button type="button" className="reprice-next" disabled={!storeId||!selectedReady} onClick={()=>createPackages(selectedPackages)}>Create Selected Packages ({selectedRows.length})</button><button type="button" className="reprice-next" disabled={!storeId||!selectedReady||missingVoucherRates||cofundUnverified} onClick={reviewSelectedPrices}>Update Existing Package Prices ({selectedRows.length})</button></div></div>}
       <p className="period-mode-note">Compare three recommended prices. Choose one price for the whole month or keep all three when you create your package.</p><div className="package-result-list">{calculations.map(({row,scenarios})=><article className="package-result-card dual-package-card" key={row.id}>
         {<label className="calculator-select-label"><input type="checkbox" aria-label={`Select Calculator package ${row.id}`} checked={selectedRows.includes(row.id)} onChange={e=>setSelectedRows(current=>e.target.checked?[...current,row.id]:current.filter(id=>id!==row.id))}/>Select Package</label>}
         <div className="dual-package-inputs">
