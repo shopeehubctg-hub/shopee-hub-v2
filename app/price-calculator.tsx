@@ -92,17 +92,11 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
   const transactionRate = fees.isSpayLater?4.86:3.78;
   const cofundNow = useCoFundClock(coFundVouchers);
   const selectedCoFund = maximumCoFundVoucher(coFundVouchers,new Date(cofundNow)) as CoFundVoucher|null;
-  const recordedCofund = positive(selectedCoFund?.discountAmount ?? 0);
-  const [cofundOverride,setCofundOverride]=useState(false);
-  const [overrideBase,setOverrideBase]=useState<number|null>(null);
-  const [manualCofund,setManualCofund]=useState("");
-  useEffect(()=>{setCofundOverride(false);setOverrideBase(null);setManualCofund("");},[storeId,coFundVerified,coFundObservedAt,recordedCofund]);
-  const manualValid=/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(manualCofund) && Number.isFinite(Number(manualCofund));
-  const cofundUnverified = Boolean(storeId) && coFundVerified !== true && !(cofundOverride && manualValid && overrideBase===recordedCofund);
-  const cofundVoucher = coFundVerified !== true && !cofundUnverified && cofundOverride && manualValid ? Number(manualCofund) : recordedCofund;
+  const cofundVoucher = positive(selectedCoFund?.discountAmount ?? 0);
+  const cofundUnverified = Boolean(storeId) && coFundVerified !== true;
   const [reviewVoucherKey,setReviewVoucherKey]=useState("");
-  const voucherKey=JSON.stringify([cofundVoucher,coFundVerified,coFundObservedAt,cofundOverride,manualCofund,recordedCofund]);
-  useEffect(()=>setPriceReview(null),[cofundVoucher,coFundVerified,coFundObservedAt,cofundOverride,manualCofund]);
+  const voucherKey=JSON.stringify([cofundVoucher,coFundVerified,coFundObservedAt]);
+  useEffect(()=>setPriceReview(null),[voucherKey]);
   const autoTopUpEligible = autoTopUpEligibleForStore(storeName);
   const autoTopUpRate = autoTopUpEligible ? 5 : 0;
   const calculations = useMemo(()=>packages.map(row=>{
@@ -283,9 +277,8 @@ export function PriceCalculator({ platformVoucher, onPricesUpdated,staging=false
           <label>Seller Bear Shipping (RM)<input type="number" min="0" step=".01" value={fees.sellerShipping} onChange={event=>updateFee("sellerShipping",event.target.value)}/></label>
           <label>Meta Shipping Fee (RM)<input type="number" min="0" step=".01" value={fees.facebookShipping} onChange={event=>updateFee("facebookShipping",event.target.value)}/></label>
           <label>CoFund Voucher (RM)<div className="auto-profile-value">{cofundVoucher.toFixed(2)}</div>
-            {storeId && <small>{coFundVerified && coFundObservedAt ? `Availability checked ${new Date(coFundObservedAt).toLocaleString("en-MY",{timeZone:"Asia/Kuala_Lumpur"})} MYT` : "Co-Fund availability is not verified. Check this amount before saving prices."}</small>}</label>
-          {storeId && coFundVerified !== true && <label className="setup-toggle"><input type="checkbox" checked={cofundOverride && overrideBase===recordedCofund} onChange={e=>{setCofundOverride(e.target.checked);setOverrideBase(e.target.checked?recordedCofund:null);}}/><span><b>Enter a manually verified Co-Fund amount</b></span></label>}
-          {storeId && coFundVerified !== true && cofundOverride && <label>Verified amount (RM)<input type="number" min="0" step=".01" value={manualCofund} onChange={e=>setManualCofund(e.target.value)}/></label>}
+            {coFundVerified && coFundObservedAt && <small>Availability checked {new Date(coFundObservedAt).toLocaleString("en-MY",{timeZone:"Asia/Kuala_Lumpur"})} MYT</small>}
+            {cofundUnverified && <small>Estimate only. Co-Fund availability must be verified before you can create or update packages.</small>}</label>
         </div>
       </div>
     </section>
