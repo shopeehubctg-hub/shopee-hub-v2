@@ -1,23 +1,19 @@
 import type {PackageImageSlot} from './package-image-markets';
 import {platformListings} from './listing-skus';
-import {batchIssues,hasBatchCampaign,monthRange,sameBatchPrice,type BatchPackage,type BatchMarket} from './package-batch-model';
-import {defaultRecurringEvent,recurringEventWindow,type RecurringCampaignRule} from './recurring-campaign';
+import {batchCampaignWindow,batchIssues,batchMonthRange,hasBatchCampaign,sameBatchPrice,type BatchPackage,type BatchMarket} from './package-batch-model';
+import {defaultRecurringEvent,type RecurringCampaignRule} from './recurring-campaign';
 
 export function batchCreatePayload(row:BatchPackage,storeId:string,storeName:string,clientRequestId:string,fromCalculator=false){
  if(!storeId||!clientRequestId||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clientRequestId))throw Error('Missing store or stable save request ID.');
  const errors=batchIssues(row,[row],true,fromCalculator);if(errors.length)throw Error(errors.join(' '));
  const d=row.dates!,same=sameBatchPrice(row),markets=Object.keys(row.prices) as BatchMarket[];
  const normal=d.normal.mode==='months'
-  ? [...new Set(d.normal.months)].sort().map(month=>{
-   const range=monthRange(month);
-   return {...range,from:d.compact?d.normal.start:range.from,promotionType:'monthly' as const};
-  })
+  ? [...new Set(d.normal.months)].sort().map(month=>({...batchMonthRange(d,month),promotionType:'monthly' as const}))
   : [{from:d.normal.start,to:d.normal.mode==='long'?null:d.normal.end,promotionType:'custom' as const}];
  const noCampaign=Boolean(d.compact&&!same&&!hasBatchCampaign(d));
  const finiteCampaign=Object.entries(d.campaign.months).sort(([a],[b])=>a.localeCompare(b)).flatMap(([month,events])=>events.flatMap(event=>{
-  const window=recurringEventWindow(month,defaultRecurringEvent(event));
-  const from=d.compact&&window.from<d.normal.start?d.normal.start:window.from;
-  return from>window.to?[]:[{from,to:window.to,promotionType:'custom' as const}];
+  const {from,to,available}=batchCampaignWindow(month,event,d.compact?batchMonthRange(d,month).from:'');
+  return available?[{from,to,promotionType:'custom' as const}]:[];
  }));
  const campaign=same?normal:noCampaign?[]:d.campaign.mode==='long'
   ? [{from:d.campaign.start,to:null,promotionType:'custom' as const}]:finiteCampaign;

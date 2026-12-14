@@ -70,20 +70,28 @@ test('accounts without package access stay in Calculator and see the reason',asy
 test('selling schedule asks for a month and keeps advanced dates out of the default view',async()=>{
  const env=await setup();
  try{
-  const {document,Event}=env.dom.window;
+  const {document}=env.dom.window;
   await env.click('Create Package');
   await waitFor(()=>document.querySelector('.package-selling-schedule'));
   const panel=document.querySelector('.package-selling-schedule');
-  const month=panel.querySelector('select');
-  assert.equal(month.value,'');
+  assert.equal(panel.querySelectorAll('.selling-calendar-months [aria-pressed="true"]').length,0);
   assert.equal(panel.querySelectorAll('input[type=date]').length,0);
-  assert.deepEqual([...panel.querySelectorAll('input[type=checkbox]')].map(field=>field.checked),[true,true,true]);
-
-  const future=month.options[2].value;
-  await act(async()=>{ month.value=future; month.dispatchEvent(new Event('change',{bubbles:true})); });
-  assert.equal(month.value,future);
-  await act(async()=>panel.querySelectorAll('input[type=checkbox]')[1].click());
-  assert.deepEqual([...panel.querySelectorAll('input[type=checkbox]')].map(field=>field.checked),[true,false,true]);
+  await env.click('›');
+  const [jan,,march]=panel.querySelectorAll('.selling-calendar-months button');
+  await act(async()=>jan.click());
+  await act(async()=>march.click());
+  assert.equal(panel.querySelectorAll('.selling-calendar-months [aria-pressed="true"]').length,2);
+  const [januaryPlan,marchPlan]=panel.querySelectorAll('.selling-month-plan');
+  assert.match(januaryPlan.textContent,/14 Jan – 15 Jan \d{4} · 2 days/);
+  assert.match(marchPlan.textContent,/24 Mar – 25 Mar \d{4} · 2 days/);
+  assert.deepEqual([...januaryPlan.querySelectorAll('input[type=checkbox]')].map(field=>field.checked),[true,true,true]);
+  const januaryMidMonth=januaryPlan.querySelector('[aria-label="Mid Month"]');
+  await act(async()=>januaryMidMonth.click());
+  assert.equal(januaryMidMonth.checked,false);
+  assert.equal(marchPlan.querySelector('[aria-label="Mid Month"]').checked,true);
+  await act(async()=>jan.click());
+  await act(async()=>jan.click());
+  assert.equal(panel.querySelector('.selling-month-plan [aria-label="Mid Month"]').checked,false);
 
   await env.click('Long-term');
   assert.equal(panel.querySelectorAll('input[type=date]').length,1);

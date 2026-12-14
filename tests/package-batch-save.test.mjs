@@ -76,3 +76,24 @@ test('compact Long-term uses one start and Early Bird uses a single price',()=>{
     [100,'2027-02-04','2027-02-06'], [100,'2027-02-04','2027-02-06'],
   ]);
 });
+
+test('compact Monthly keeps gaps, preserves month-specific opt-outs and clips only the first month',()=>{
+ const schedule=structuredClone(row);
+ schedule.pricingMode='split_normal';
+ for(const price of Object.values(schedule.prices))price.normalLate=price.normal;
+ schedule.dates={
+  compact:true,
+  normal:{mode:'months',months:['2027-03','2027-01','2028-02'],start:'2027-01-15',end:''},
+  campaign:{mode:'months',months:{'2027-01':['mid_month'],'2027-03':[],'2028-02':['payday']},start:'',events:[]},
+ };
+ const payload=batchCreatePayload(schedule,'store','Store',id);
+ assert.deepEqual(payload.priceSchedules.filter(line=>line.market==='MY').map(line=>[line.priceType,line.effectiveFrom,line.effectiveTo]),[
+  ['non_campaign','2027-01-15','2027-01-31'],
+  ['non_campaign','2027-03-01','2027-03-31'],
+  ['non_campaign','2028-02-01','2028-02-29'],
+  ['campaign','2027-01-15','2027-01-15'],
+  ['campaign','2028-02-24','2028-02-25'],
+ ]);
+ schedule.dates.campaign.months['2027-02']=['dday'];
+ assert.throws(()=>batchCreatePayload(schedule,'store','Store',id),/check the events for 2027-02/);
+});

@@ -25,13 +25,31 @@ export function hasBatchCampaign(dates:BatchDates) {
 export const validDate=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 export const validMonth=(v:string)=>/^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 export function monthRange(m:string){return {from:m+'-01',to:m+'-'+new Date(Date.UTC(Number(m.slice(0,4)),Number(m.slice(5)),0)).getUTCDate()};}
+export function batchMonthRange(dates:BatchDates,month:string) {
+ const range=monthRange(month);
+ return dates.compact&&dates.normal.start.slice(0,7)===month
+  ? {...range,from:dates.normal.start}
+  : range;
+}
+export function batchCampaignWindow(month:string,event:RecurringEventId,start='') {
+ const window=recurringEventWindow(month,defaultRecurringEvent(event));
+ return {...window,from:window.from<start&&start<=window.to?start:window.from,available:window.to>=start};
+}
 export const sameBatchPrice=(p:BatchPackage)=>p.pricingMode!=='split_normal'&&Object.values(p.prices).every(v=>!v.campaign||Number(v.normal)===Number(v.campaign));
 export function dateIssues(d:BatchDates|null,same:boolean):string[]{
  if(!d)return ['Dates: set the Normal Day period.'];const errors:string[]=[];const n=d.normal,c=d.campaign;
  if(n.mode==='months'){if(!n.months.length||n.months.some(m=>!validMonth(m)))errors.push('Normal dates: select valid months.');}
  else {if(!validDate(n.start))errors.push('Normal dates: enter a valid start date.');if(n.mode==='custom'&&(!validDate(n.end)||n.end<n.start))errors.push('Normal dates: end must be on or after start.');}
- if(d.compact&&n.mode==='months'&&(n.months.length!==1||!validDate(n.start)||n.start.slice(0,7)!==n.months[0])) {
-  return ['Dates: select a selling month.'];
+ if(d.compact&&n.mode==='months'){
+  if(!n.months.length||!validDate(n.start)||n.start.slice(0,7)!==[...n.months].sort()[0])return ['Dates: select at least one selling month.'];
+  if(same||errors.length)return errors;
+  for(const [month,events] of Object.entries(c.months)){
+   if(!n.months.includes(month)||new Set(events).size!==events.length||events.some(event=>
+     !recurringEventIds.includes(event)||!batchCampaignWindow(month,event,batchMonthRange(d,month).from).available)){
+    errors.push(`Campaign dates: check the events for ${month}.`);
+   }
+  }
+  return errors;
  }
  if(same||d.compact&&!hasBatchCampaign(d))return errors;
  const covered=(from:string,to:string)=>n.mode==='long'?from>=n.start:n.mode==='custom'?from>=n.start&&to<=n.end:n.months.includes(from.slice(0,7));

@@ -1,75 +1,133 @@
-import {useState} from 'react';
-import {blankDates, monthRange, validMonth, type BatchDates} from './package-batch-model';
-import {defaultRecurringEvent, recurringEventIds, recurringEventWindow} from './recurring-campaign';
+import {useId,useRef,useState} from 'react';
+import {batchCampaignWindow,batchMonthRange,blankDates,monthRange,validDate,validMonth,type BatchDates} from './package-batch-model';
+import {recurringEventIds,type RecurringEventId} from './recurring-campaign';
 
 const types = {months:'Monthly', long:'Long-term', custom:'Early Bird'} as const;
 const campaigns = {dday:'D-Day', mid_month:'Mid Month', payday:'Pay Day'} as const;
 const monthFormat = new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
+const shortMonth = new Intl.DateTimeFormat('en-GB',{month:'short',timeZone:'UTC'});
 const dateFormat = new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
-const formatDate = (date:string) => dateFormat.format(new Date(date+'T00:00:00Z'));
+const shortDate = new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});
+const utcDate = (date:string) => new Date(date+'T00:00:00Z');
+const monthLabel = (month:string) => monthFormat.format(utcDate(month+'-01'));
+const formatDate = (date:string) => dateFormat.format(utcDate(date));
+const monthKey = (year:number,index:number) => new Date(Date.UTC(year,index,1)).toISOString().slice(0,7);
+
+function dateRange(from:string,to:string) {
+ return from===to?formatDate(from):`${shortDate.format(utcDate(from))} – ${formatDate(to)}`;
+}
+
+function CampaignChoices({month,start,selected,onToggle,ongoing=false}:{
+ month:string;start:string;selected:RecurringEventId[];onToggle:(event:RecurringEventId)=>void;ongoing?:boolean;
+}) {
+ const dateId=useId();
+ return <div className="selling-event-list">{recurringEventIds.map(id=>{
+  let window=month?batchCampaignWindow(month,id,start):null;
+  if(ongoing&&window&&!window.available){
+   const [year,index]=month.split('-').map(Number);
+   window=batchCampaignWindow(monthKey(year,index),id);
+  }
+  const available=window?.available!==false;
+  const days=window?Math.round((Date.parse(window.to)-Date.parse(window.from))/86400000)+1:0;
+  return <label key={id}>
+   <input type="checkbox" aria-label={campaigns[id]} aria-describedby={window?dateId+id:undefined} disabled={!available}
+    checked={available&&selected.includes(id)} onChange={()=>onToggle(id)}/>
+   <span>{campaigns[id]}</span>
+   {window&&<small id={dateId+id}>{dateRange(window.from,window.to)} · {available?`${days} ${days===1?'day':'days'}`:'Before selling starts'}</small>}
+  </label>;
+ })}</div>;
+}
 
 export function PackageSellingSchedule({value,onChange,today,showCampaign=true}:{
  value:BatchDates; onChange:(value:BatchDates)=>void; today:string; showCampaign?:boolean;
 }) {
- const [monthCount,setMonthCount] = useState(12);
  const {normal,campaign} = value;
- const month = normal.months[0] ?? '';
- const currentMonth = today.slice(0,7);
- const [year,monthNumber] = currentMonth.split('-').map(Number);
- const months = Array.from({length:monthCount},(_,index)=>new Date(Date.UTC(year,monthNumber-1+index,1)).toISOString().slice(0,7));
- const choices = [...new Set([...months,...(validMonth(month)?[month]:[])])].sort();
- const eligible = normal.mode==='months'&&validMonth(month)
-  ? recurringEventIds.filter(id=>recurringEventWindow(month,defaultRecurringEvent(id)).to>=normal.start)
-  : recurringEventIds;
- const selected = campaign.events;
- const update = (next:BatchDates['normal'], events = selected) => {
-  const selectedMonth = next.months[0];
-  const activeEvents = selectedMonth ? events.filter(id=>recurringEventWindow(selectedMonth,defaultRecurringEvent(id)).to>=next.start) : events;
-  onChange({...value,normal:next,campaign:{
-   mode:next.mode==='long'?'long':'months',
-   months:selectedMonth&&activeEvents.length?{[selectedMonth]:activeEvents}:{},
-   start:next.mode==='long'?next.start:'',
-   events,
-  }});
+ const currentMonth=today.slice(0,7);
+ const currentYear=Number(currentMonth.slice(0,4));
+ const months=[...new Set(normal.months.filter(validMonth))].sort();
+ const [year,setYear]=useState(()=>months.length?Number(months[0].slice(0,4)):currentYear);
+ const calendarTitle=useId();
+ const uncheckedMonths=useRef<Record<string,RecurringEventId[]>>({});
+ const toggleEvent=(events:RecurringEventId[],id:RecurringEventId)=>
+  events.includes(id)?events.filter(event=>event!==id):[...events,id];
+ const monthEvents=(month:string)=>
+  campaign.months[month]??uncheckedMonths.current[month]??(months.includes(month)?campaign.events:recurringEventIds);
+ const changeType=(mode:BatchDates['normal']['mode'])=>{
+  const next=blankDates(true);
+  uncheckedMonths.current={};
+  onChange({...next,normal:{...next.normal,mode},campaign:mode==='long'?{...next.campaign,mode:'long'}:next.campaign});
  };
- const changeType = (mode:BatchDates['normal']['mode']) => {
-  const next = blankDates(true).normal;
-  update({...next,mode});
+ const changeDate=(next:BatchDates['normal'])=>{
+  onChange({...value,normal:next,campaign:{...campaign,start:next.mode==='long'?next.start:''}});
  };
+ const toggleMonth=(month:string)=>{
+  const removing=months.includes(month);
+  if(removing)uncheckedMonths.current[month]=monthEvents(month);
+  const nextMonths=removing?months.filter(candidate=>candidate!==month):[...months,month].sort();
+  const first=nextMonths[0];
+  const start=!first?'':normal.start.slice(0,7)===first?normal.start:first===currentMonth?today:monthRange(first).from;
+  const next={...value,normal:{...normal,months:nextMonths,start}};
+  const mapped=Object.fromEntries(nextMonths.map(key=>[key,monthEvents(key).filter(id=>batchCampaignWindow(key,id,batchMonthRange(next,key).from).available)]));
+  onChange({...next,campaign:{...campaign,months:mapped}});
+ };
+ const activeMonthly=months.some(month=>monthEvents(month).some(id=>batchCampaignWindow(month,id,batchMonthRange(value,month).from).available));
+ const validStart=validDate(normal.start);
  return <div className="package-selling-schedule">
   <div className="batch-mode" role="group" aria-label="Selling schedule type">
    {(Object.keys(types) as (keyof typeof types)[]).map(mode=>
     <button key={mode} type="button" aria-pressed={normal.mode===mode} onClick={()=>{if(normal.mode!==mode)changeType(mode);}}>{types[mode]}</button>)}
   </div>
-  <div className="batch-fields selling-schedule-fields">
-   {normal.mode==='months' ? <label>Selling month
-    <select value={month} onChange={event=>{
-     const next = event.currentTarget.value;
-     if(next==='more'){setMonthCount(count=>count+12);return;}
-     update({...normal,months:next?[next]:[],start:next===currentMonth?today:next?monthRange(next).from:''});
-    }}>
-     <option value="">Select month</option>
-     {choices.map(option=><option value={option} key={option}>{monthFormat.format(new Date(option+'-01T00:00:00Z'))}</option>)}
-     <option value="more">Show later months</option>
-    </select></label> : <label>Start date
-    <input type="date" min={today} value={normal.start} onChange={event=>update({...normal,start:event.currentTarget.value})}/>
-   </label>}
-   {normal.mode==='custom'&&<label>End date
-    <input type="date" min={normal.start||today} value={normal.end} onChange={event=>update({...normal,end:event.currentTarget.value})}/>
-   </label>}
-  </div>
-  {normal.mode==='months'&&validMonth(month)&&normal.start&&<p className="batch-muted selling-schedule-note">{formatDate(normal.start)} – {formatDate(monthRange(month).to)}</p>}
-  {normal.mode==='long'&&<p className="batch-muted selling-schedule-note">Repeats monthly until you end the package.</p>}
-  {normal.mode==='custom'&&<p className="batch-muted selling-schedule-note">Uses one Early Bird price throughout these dates.</p>}
-  {showCampaign&&normal.mode!=='custom'&&<fieldset className="selling-campaign-options">
-   <legend>Campaign days</legend>
-   <div className="batch-events">{recurringEventIds.map(id=><label key={id}>
-    <input type="checkbox" disabled={!eligible.includes(id)} checked={eligible.includes(id)&&selected.includes(id)}
-     onChange={event=>update(normal,event.currentTarget.checked?[...selected,id]:selected.filter(item=>item!==id))}/>
-    {campaigns[id]}</label>)}</div>
-   <p className="batch-muted selling-schedule-note">{eligible.some(id=>selected.includes(id))
+  {normal.mode==='months'?<>
+   <div className="selling-month-calendar" role="group" aria-labelledby={calendarTitle}>
+    <div className="selling-calendar-header">
+     <strong id={calendarTitle}>Selling months</strong>
+     <div className="selling-calendar-year">
+      <button type="button" aria-label="Previous year" disabled={year<=Math.min(currentYear,Number(months[0]?.slice(0,4)??currentYear))} onClick={()=>setYear(year-1)}>‹</button>
+      <b aria-live="polite">{year}</b>
+      <button type="button" aria-label="Next year" onClick={()=>setYear(year+1)}>›</button>
+     </div>
+    </div>
+    <div className="selling-calendar-months">{Array.from({length:12},(_,index)=>{
+     const month=monthKey(year,index);
+     const selected=months.includes(month);
+     return <button key={month} type="button" aria-label={monthLabel(month)} aria-pressed={selected}
+      disabled={!selected&&month<currentMonth} onClick={()=>toggleMonth(month)}>{shortMonth.format(utcDate(month+'-01'))}</button>;
+    })}</div>
+    <p className="selling-schedule-note batch-muted" aria-live="polite">{months.length
+     ? `${months.length} ${months.length===1?'month':'months'} selected`
+     : 'Select one or more months.'}</p>
+   </div>
+   {months.length>0&&<div className="selling-month-plans" role="group" aria-label={showCampaign?'Selected months and Campaign dates':'Selected months'}>{months.map(month=>{
+    const range=batchMonthRange(value,month);
+    const title=monthLabel(month);
+    return <fieldset key={month} className="selling-month-plan">
+     <legend>{title}</legend>
+     <p className="selling-schedule-note batch-muted">{dateRange(range.from,range.to)}</p>
+     {showCampaign&&<CampaignChoices month={month} start={range.from} selected={monthEvents(month)} onToggle={id=>
+      onChange({...value,campaign:{...campaign,months:{...campaign.months,[month]:toggleEvent(monthEvents(month),id)}}})}/>}
+    </fieldset>;
+   })}</div>}
+   {showCampaign&&months.length>0&&<p className="batch-muted selling-schedule-note">{activeMonthly
     ? 'Selected events share one Campaign price. Other days use the Normal price.'
-    : 'Normal prices apply every day.'}</p>
-  </fieldset>}
+    : 'Normal prices apply every day.'}</p>}
+  </>:<>
+   <div className="batch-fields selling-schedule-fields">
+    <label>Start date<input type="date" min={today} value={normal.start} onChange={event=>changeDate({...normal,start:event.currentTarget.value})}/></label>
+    {normal.mode==='custom'&&<label>End date
+     <input type="date" min={normal.start||today} value={normal.end} onChange={event=>changeDate({...normal,end:event.currentTarget.value})}/>
+    </label>}
+   </div>
+   {normal.mode==='long'?<>
+    <p className="batch-muted selling-schedule-note">Repeats monthly until you end the package.</p>
+    {showCampaign&&<fieldset className="selling-campaign-options">
+     <legend>{validStart?'Upcoming Campaign dates':'Campaign days'}</legend>
+     <CampaignChoices month={validStart?normal.start.slice(0,7):''} start={normal.start} selected={campaign.events} ongoing
+      onToggle={id=>onChange({...value,campaign:{...campaign,events:toggleEvent(campaign.events,id)}})}/>
+     <p className="batch-muted selling-schedule-note">{!validStart?'Choose a start date to see event dates.':campaign.events.length
+      ? 'Selected events repeat monthly. Other days use the Normal price.'
+      : 'Normal prices apply every day.'}</p>
+    </fieldset>}
+   </>:<p className="batch-muted selling-schedule-note">Uses one Early Bird price throughout these dates.</p>}
+  </>}
  </div>;
 }
