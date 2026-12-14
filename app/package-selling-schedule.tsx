@@ -1,4 +1,4 @@
-import {useId,useRef,useState} from 'react';
+import {useId,useRef,useState,type ReactNode} from 'react';
 import {batchCampaignWindow,batchMonthRange,blankDates,monthRange,validDate,validMonth,type BatchDates} from './package-batch-model';
 import {recurringEventIds,type RecurringEventId} from './recurring-campaign';
 
@@ -45,8 +45,8 @@ function CampaignChoices({month,start,selected,onToggle,ongoing=false,dates}:{
  })}</div>;
 }
 
-export function PackageSellingSchedule({value,onChange,today,showCampaign=true}:{
- value:BatchDates; onChange:(value:BatchDates)=>void; today:string; showCampaign?:boolean;
+export function PackageSellingSchedule({value,onChange,today,showCampaign=true,heading,pricing}:{
+ value:BatchDates; onChange:(value:BatchDates)=>void; today:string; showCampaign?:boolean; heading?:ReactNode; pricing?:ReactNode;
 }) {
  const {normal,campaign} = value;
  const currentMonth=today.slice(0,7);
@@ -83,74 +83,69 @@ export function PackageSellingSchedule({value,onChange,today,showCampaign=true}:
   const mapped=Object.fromEntries(nextMonths.map(key=>[key,monthEvents(key).filter(id=>batchCampaignWindow(key,id,batchMonthRange(next,key).from,next).available)]));
   onChange({...next,campaign:{...campaign,months:mapped}});
  };
- const activeMonthly=months.some(month=>monthEvents(month).some(id=>batchCampaignWindow(month,id,batchMonthRange(value,month).from,value).available));
  const validStart=validDate(normal.start);
  return <div className="package-selling-schedule">
-  <div className="batch-mode" role="group" aria-label="Selling schedule type">
-   {(Object.keys(types) as (keyof typeof types)[]).map(mode=>
-    <button key={mode} type="button" aria-pressed={normal.mode===mode} onClick={()=>{if(normal.mode!==mode)changeType(mode);}}>{types[mode]}</button>)}
-  </div>
-  {normal.mode==='months'?<>
-   <details ref={monthPicker} className="selling-month-picker" onKeyDown={event=>{
-    if(event.key==='Escape'&&monthPicker.current?.open){event.preventDefault();closeCalendar();}
-   }}>
-    <summary>
-     <span>Selling months</span>
-     <strong>{months.length===1?monthLabel(months[0]):months.length?`${months.length} selected`:'Select months'}</strong>
-     <span aria-hidden="true" className="selling-picker-chevron">▾</span>
-    </summary>
-    <div className="selling-month-calendar" role="group" aria-labelledby={calendarTitle}>
-    <div className="selling-calendar-header">
-     <strong id={calendarTitle}>Selling months</strong>
-     <div className="selling-calendar-year">
-      <button type="button" aria-label="Previous year" disabled={year<=Math.min(currentYear,Number(months[0]?.slice(0,4)??currentYear))} onClick={()=>setYear(year-1)}>‹</button>
-      <b aria-live="polite">{year}</b>
-      <button type="button" aria-label="Next year" onClick={()=>setYear(year+1)}>›</button>
+  <div className="selling-toolbar">
+   {heading}
+   <div className="selling-mode" role="group" aria-label="Selling schedule type">
+    {(Object.keys(types) as (keyof typeof types)[]).map(mode=>
+     <button key={mode} type="button" aria-pressed={normal.mode===mode} onClick={()=>{if(normal.mode!==mode)changeType(mode);}}>{types[mode]}</button>)}
+   </div>
+   <div className="selling-toolbar-fields">
+    {normal.mode==='months'?<details ref={monthPicker} className="selling-month-picker" onKeyDown={event=>{
+     if(event.key==='Escape'&&monthPicker.current?.open){event.preventDefault();closeCalendar();}
+    }}>
+     <summary aria-label={months.length?`Choose selling months, ${months.length} selected`:'Select selling months'}>
+      <span>{months.length===1?monthLabel(months[0]):months.length?`${months.length} months`:'Select months'}</span>
+      <span aria-hidden="true" className="selling-picker-chevron">▾</span>
+     </summary>
+     <div className="selling-month-calendar" role="group" aria-labelledby={calendarTitle}>
+      <div className="selling-calendar-header">
+       <strong id={calendarTitle}>Selling months</strong>
+       <div className="selling-calendar-year">
+        <button type="button" aria-label="Previous year" disabled={year<=Math.min(currentYear,Number(months[0]?.slice(0,4)??currentYear))} onClick={()=>setYear(year-1)}>‹</button>
+        <b aria-live="polite">{year}</b>
+        <button type="button" aria-label="Next year" onClick={()=>setYear(year+1)}>›</button>
+       </div>
+      </div>
+      <div className="selling-calendar-months">{Array.from({length:12},(_,index)=>{
+       const month=monthKey(year,index);
+       const selected=months.includes(month);
+       return <button key={month} type="button" aria-label={monthLabel(month)} aria-pressed={selected}
+        disabled={!selected&&month<currentMonth} onClick={()=>toggleMonth(month)}>{shortMonth.format(utcDate(month+'-01'))}</button>;
+      })}</div>
+      <div className="selling-calendar-footer">
+       <small aria-live="polite">{months.length?`${months.length} selected`:'Select one or more months'}</small>
+       <button type="button" className="batch-text-button" onClick={closeCalendar}>Done</button>
+      </div>
      </div>
-    </div>
-    <div className="selling-calendar-months">{Array.from({length:12},(_,index)=>{
-     const month=monthKey(year,index);
-     const selected=months.includes(month);
-     return <button key={month} type="button" aria-label={monthLabel(month)} aria-pressed={selected}
-      disabled={!selected&&month<currentMonth} onClick={()=>toggleMonth(month)}>{shortMonth.format(utcDate(month+'-01'))}</button>;
-    })}</div>
-    <div className="selling-calendar-footer">
-     <small aria-live="polite">{months.length?`${months.length} selected`:'Select one or more months'}</small>
-     <button type="button" className="batch-text-button" onClick={closeCalendar}>Done</button>
-    </div>
-    </div>
-   </details>
-   {months.length>0&&<div className="selling-month-plans" role="group" aria-label={showCampaign?'Selected months and Campaign dates':'Selected months'}>{months.map(month=>{
+    </details>:<>
+     <label className="selling-toolbar-date"><span>Starts</span><input aria-label="Start date" type="date" min={today} value={normal.start} onChange={event=>changeDate({...normal,start:event.currentTarget.value})}/></label>
+     {normal.mode==='custom'
+      ? <label className="selling-toolbar-date"><span>Ends</span><input aria-label="End date" type="date" min={normal.start||today} value={normal.end} onChange={event=>changeDate({...normal,end:event.currentTarget.value})}/></label>
+      : <span className="batch-muted selling-until-ended">Until ended</span>}
+    </>}
+    {normal.mode!=='custom'&&pricing}
+   </div>
+  </div>
+  {normal.mode==='months'&&months.length>0&&<div className="selling-month-plans" role="group" aria-label={showCampaign?'Selected months and Campaign dates':'Selected months'}>
+   {showCampaign&&<div className="selling-event-head" aria-hidden="true">
+    <span>Selling period</span>{recurringEventIds.map(id=><span key={id}>{campaigns[id]}</span>)}
+   </div>}
+   {months.map(month=>{
     const range=batchMonthRange(value,month);
     const title=monthLabel(month);
-    return <fieldset key={month} className="selling-month-plan">
-     <legend>{title}</legend>
-     <p className="selling-schedule-note batch-muted">{dateRange(range.from,range.to)}</p>
+    return <div key={month} role="group" aria-label={title} className="selling-month-plan">
+     <div className="selling-period"><strong>{title}</strong><small>{dateRange(range.from,range.to)}</small></div>
      {showCampaign&&<CampaignChoices month={month} start={range.from} dates={value} selected={monthEvents(month)} onToggle={id=>
       onChange({...value,campaign:{...campaign,months:{...campaign.months,[month]:toggleEvent(monthEvents(month),id)}}})}/>}
-    </fieldset>;
-   })}</div>}
-   {showCampaign&&months.length>0&&<p className="batch-muted selling-schedule-note">{activeMonthly
-    ? 'Selected events share one Campaign price. Other days use the Normal price.'
-    : 'Normal prices apply every day.'}</p>}
-  </>:<>
-   <div className="batch-fields selling-schedule-fields">
-    <label>Start date<input type="date" min={today} value={normal.start} onChange={event=>changeDate({...normal,start:event.currentTarget.value})}/></label>
-    {normal.mode==='custom'&&<label>End date
-     <input type="date" min={normal.start||today} value={normal.end} onChange={event=>changeDate({...normal,end:event.currentTarget.value})}/>
-    </label>}
-   </div>
-   {normal.mode==='long'?<>
-    <p className="batch-muted selling-schedule-note">Repeats monthly until you end the package.</p>
-    {showCampaign&&<fieldset className="selling-campaign-options">
-     <legend>{validStart?'Upcoming Campaign dates':'Campaign days'}</legend>
-     <CampaignChoices month={validStart?normal.start.slice(0,7):''} start={normal.start} selected={campaign.events} ongoing
-      onToggle={id=>onChange({...value,campaign:{...campaign,events:toggleEvent(campaign.events,id)}})}/>
-     <p className="batch-muted selling-schedule-note">{!validStart?'Choose a start date to see event dates.':campaign.events.length
-      ? 'Selected events repeat monthly. Other days use the Normal price.'
-      : 'Normal prices apply every day.'}</p>
-    </fieldset>}
-   </>:<p className="batch-muted selling-schedule-note">Uses one Early Bird price throughout these dates.</p>}
-  </>}
+    </div>;
+   })}
+  </div>}
+  {normal.mode==='long'&&showCampaign&&<fieldset className="selling-campaign-options">
+   <legend>{validStart?'Upcoming Campaign dates':'Campaign days'}</legend>
+   <CampaignChoices month={validStart?normal.start.slice(0,7):''} start={normal.start} selected={campaign.events} ongoing
+    onToggle={id=>onChange({...value,campaign:{...campaign,events:toggleEvent(campaign.events,id)}})}/>
+  </fieldset>}
  </div>;
 }

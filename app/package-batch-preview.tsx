@@ -3,7 +3,7 @@ import "./pricing-periods.css";
 import {PACKAGE_PRICING_MODES,PRICE_SOURCE_PERIODS,pricingModeLabels,pricingPeriodLabels,type PriceSourcePeriod} from './pricing-periods';
 import {PlatformListingInputs} from './platform-listing-inputs';
 import {indexListings, listingConflict, listingPlatforms, listingValues} from './listing-skus';
-import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {applyBatchPricing,batchIssues,blankDates,dateIssues,hasBatchCampaign,sameBatchPrice,type BatchDates,type BatchPackage} from './package-batch-model';
 import {recurringEventIds,recurringEventLabels,type RecurringEventId} from './recurring-campaign';
 import './package-batch.css';
@@ -273,30 +273,30 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   return rows;
  };
  const setSchedule=(update:React.SetStateAction<Schedule>)=>{setShared(update);setDirty(true);setError('');};
- const scheduleFields=(value:Schedule,onChange:(value:Schedule)=>void)=>{
-  const pricingOptions=
-  <div className="batch-fields"><label>Package pricing
-   <select value={value.mode} onChange={event=>onChange({...value,mode:event.currentTarget.value as Schedule['mode']})}>
-    {PACKAGE_PRICING_MODES.map(mode=><option key={mode} value={mode}>{pricingModeLabels[mode]}</option>)}
-   </select></label>
-   {value.mode==='uniform'&&<label>Whole-month price from
-    <select value={value.source} onChange={event=>onChange({...value,source:event.currentTarget.value as Schedule['source']})}>
-     <option value="">Select a price</option>{PRICE_SOURCE_PERIODS.map(period=><option key={period} value={period}>{pricingPeriodLabels[period]}</option>)}
+ const scheduleFields=(value:Schedule,onChange:(value:Schedule)=>void,heading?:ReactNode)=>{
+  const compact=value.dates.compact;
+  const pricingOptions=<div className={compact?'selling-toolbar-pricing':'batch-fields'}>
+   <label>{compact?<span>Pricing</span>:'Package pricing'}
+    <select aria-label="Package pricing" value={value.mode} onChange={event=>onChange({...value,mode:event.currentTarget.value as Schedule['mode']})}>
+     {PACKAGE_PRICING_MODES.map(mode=><option key={mode} value={mode}>{compact?(mode==='uniform'?'One price':'By period'):pricingModeLabels[mode]}</option>)}
+    </select>
+   </label>
+   {value.mode==='uniform'&&<label>{!compact&&'Whole-month price from'}
+    <select aria-label="Whole-month price from" value={value.source} onChange={event=>onChange({...value,source:event.currentTarget.value as Schedule['source']})}>
+     <option value="">Use price from…</option>{PRICE_SOURCE_PERIODS.map(period=><option key={period} value={period}>{pricingPeriodLabels[period]}</option>)}
     </select>
    </label>}
   </div>;
+  const updateDates=(dates:BatchDates)=>onChange({...value,dates});
   return <fieldset className="batch-schedule" disabled={busy}>
-   {datesEditor(value.dates,dates=>onChange({...value,dates}),value.mode!=='uniform')}
-   {value.dates.compact
-    ? value.dates.normal.mode!=='custom'&&<details className="selling-price-options"><summary>Price options</summary>{pricingOptions}</details>
-    : pricingOptions}
+   {compact?<PackageSellingSchedule value={value.dates} onChange={updateDates} today={today} showCampaign={value.mode!=='uniform'} heading={heading} pricing={pricingOptions}/>
+    : <>{heading}{datesEditor(value.dates,updateDates,value.mode!=='uniform')}{pricingOptions}</>}
   </fieldset>;
  };
  return <section className="batch-workspace"><header><div><p className="kicker">{staging?"STAGING · ":""}{storeName}</p><h2>{calculatorBatch?'Create Packages from Calculator':'Create Packages'}</h2></div><button className="batch-secondary" type="button" disabled={busy} onClick={exit}>Back to Packages</button></header>
  {!journal&&<>
-  <section className="batch-create-section" aria-labelledby="batch-dates-title">
-   <h3 id="batch-dates-title">Selling Schedule</h3><p className="batch-muted">Applies to all packages. Set exceptions on individual packages below.</p>
-   {scheduleFields(shared,setSchedule)}
+  <section className="batch-create-section batch-schedule-section" aria-labelledby="batch-dates-title">
+   {scheduleFields(shared,setSchedule,<h3 id="batch-dates-title">Selling Schedule</h3>)}
   </section>
   <section className="batch-create-section" aria-labelledby="batch-details-title">
    <h3 id="batch-details-title">Package details</h3>

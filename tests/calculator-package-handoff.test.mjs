@@ -76,7 +76,11 @@ test('selling schedule asks for a month and keeps advanced dates out of the defa
   const panel=document.querySelector('.package-selling-schedule');
   assert.equal(panel.querySelectorAll('.selling-calendar-months [aria-pressed="true"]').length,0);
   assert.equal(panel.querySelectorAll('input[type=date]').length,0);
-  const picker=panel.querySelector('.selling-month-picker');
+  const toolbar=panel.querySelector('.selling-toolbar');
+  const priceMode=toolbar.querySelector('select[aria-label="Package pricing"]');
+  assert.equal(toolbar.querySelector('h3').textContent,'Selling Schedule');
+  assert.equal(priceMode.value,'split_normal');
+  const picker=toolbar.querySelector('.selling-month-picker');
   assert.equal(picker.open,false);
   await act(async()=>picker.querySelector('summary').click());
   assert.equal(picker.open,true);
@@ -99,10 +103,19 @@ test('selling schedule asks for a month and keeps advanced dates out of the defa
 
   await env.click('Done');
   assert.equal(picker.open,false);
-  assert.match(picker.querySelector('summary').textContent,/2 selected/);
+  assert.match(picker.querySelector('summary').textContent,/2 months/);
+  const selectPriceMode=async value=>act(async()=>{
+   priceMode.value=value;
+   priceMode.dispatchEvent(new env.dom.window.Event('change',{bubbles:true}));
+  });
+  await selectPriceMode('uniform');
+  assert.ok(toolbar.querySelector('select[aria-label="Whole-month price from"]'));
+  assert.equal(panel.querySelectorAll('.selling-month-plan input[type=checkbox]').length,0);
+  await selectPriceMode('split_normal');
+  assert.equal(panel.querySelectorAll('.selling-month-plan input[type=checkbox]').length,6);
   await env.click('Long-term');
   assert.equal(panel.querySelectorAll('input[type=date]').length,1);
-  assert.equal(panel.querySelector('select'),null);
+  assert.equal(panel.querySelectorAll('.selling-month-picker').length,0);
   await env.click('Early Bird');
   assert.equal(panel.querySelectorAll('input[type=date]').length,2);
   assert.equal(panel.querySelectorAll('input[type=checkbox]').length,0);
