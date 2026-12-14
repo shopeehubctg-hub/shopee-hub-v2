@@ -76,6 +76,10 @@ test('selling schedule asks for a month and keeps advanced dates out of the defa
   const panel=document.querySelector('.package-selling-schedule');
   assert.equal(panel.querySelectorAll('.selling-calendar-months [aria-pressed="true"]').length,0);
   assert.equal(panel.querySelectorAll('input[type=date]').length,0);
+  const picker=panel.querySelector('.selling-month-picker');
+  assert.equal(picker.open,false);
+  await act(async()=>picker.querySelector('summary').click());
+  assert.equal(picker.open,true);
   await env.click('›');
   const [jan,,march]=panel.querySelectorAll('.selling-calendar-months button');
   await act(async()=>jan.click());
@@ -93,6 +97,9 @@ test('selling schedule asks for a month and keeps advanced dates out of the defa
   await act(async()=>jan.click());
   assert.equal(panel.querySelector('.selling-month-plan [aria-label="Mid Month"]').checked,false);
 
+  await env.click('Done');
+  assert.equal(picker.open,false);
+  assert.match(picker.querySelector('summary').textContent,/2 selected/);
   await env.click('Long-term');
   assert.equal(panel.querySelectorAll('input[type=date]').length,1);
   assert.equal(panel.querySelector('select'),null);

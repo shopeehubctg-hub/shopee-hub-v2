@@ -97,3 +97,20 @@ test('compact Monthly keeps gaps, preserves month-specific opt-outs and clips on
  schedule.dates.campaign.months['2027-02']=['dday'];
  assert.throws(()=>batchCreatePayload(schedule,'store','Store',id),/check the events for 2027-02/);
 });
+
+test('new four-day D-Day may use an adjacent selected Normal month, never an unselected one',()=>{
+ const schedule=structuredClone(row);
+ schedule.pricingMode='split_normal';
+ for(const price of Object.values(schedule.prices))price.normalLate=price.normal;
+ schedule.dates={
+  compact:true,
+  normal:{mode:'months',months:['2026-12','2027-01','2027-03'],start:'2026-12-01',end:''},
+  campaign:{mode:'months',months:{'2026-12':['dday'],'2027-01':['dday'],'2027-03':['dday']},start:'',events:['dday']},
+ };
+ const result=batchCreatePayload(schedule,'store','Store',id);
+ assert.deepEqual(result.priceSchedules.filter(price=>price.market==='MY'&&price.priceType==='campaign').map(({effectiveFrom,effectiveTo})=>[effectiveFrom,effectiveTo]),[
+  ['2026-12-09','2026-12-12'],
+  ['2026-12-29','2027-01-01'],
+  ['2027-03-01','2027-03-03'],
+ ]);
+});

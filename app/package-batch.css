@@ -159,12 +159,18 @@
 .selling-price-options summary{width:fit-content;color:#075670;font-weight:650;cursor:pointer}
 .selling-price-options .batch-fields{margin-top:8px}
 .batch-unused-price{display:block;padding:8px 10px;color:var(--batch-muted)}
-.selling-month-calendar{max-width:390px;border:1px solid var(--batch-line);border-radius:12px;padding:12px;background:#f8fbfc}
+.selling-month-picker{position:relative;width:fit-content;max-width:100%}
+.selling-month-picker>summary{display:flex;align-items:center;gap:10px;min-height:38px;padding:6px 10px;border:1px solid var(--batch-line);border-radius:9px;background:#fff;cursor:pointer;list-style:none}
+.selling-month-picker>summary::-webkit-details-marker{display:none}
+.selling-month-picker>summary strong,.selling-picker-chevron{color:#075670}
+.selling-month-calendar{position:absolute;inset-block-start:calc(100% + 5px);inset-inline-start:0;z-index:6;width:min(300px,calc(100vw - 68px));border:1px solid var(--batch-line);border-radius:12px;padding:10px;background:#fff;box-shadow:0 8px 28px #0a35421a}
+.selling-calendar-footer{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:6px}
+.selling-event-full{display:block}
 .selling-calendar-header,.selling-calendar-year{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .selling-calendar-year b{min-width:4ch;text-align:center;font-variant-numeric:tabular-nums}
 .batch-workspace .selling-calendar-year button,.batch-workspace .selling-calendar-months button{min-height:38px;margin:0;border:1px solid var(--batch-line);background:#fff;color:#284454;padding:5px 8px}
 .batch-workspace .selling-calendar-year button{width:38px;font-size:18px;line-height:1}
-.selling-calendar-months{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;margin-top:10px}
+.selling-calendar-months{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-top:6px}
 .batch-workspace .selling-calendar-months button[aria-pressed=true]{background:#075670;color:#fff;border-color:#075670}
 .batch-workspace .selling-calendar-months button:disabled,.batch-workspace .selling-calendar-year button:disabled{background:#edf2f4;color:#637680;opacity:.75;cursor:default}
 .selling-month-plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));gap:10px;margin-top:12px}
@@ -173,4 +179,4 @@
 .batch-workspace .selling-event-list label:has(>input[type=checkbox]){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px;row-gap:0;align-items:center;margin:0;padding:7px 0;border-bottom:1px solid var(--batch-line)}
 .selling-event-list label:last-child{border-bottom:0}
 .selling-event-list small{grid-column:2;font-weight:500;font-variant-numeric:tabular-nums}
-@media(max-width:520px){.selling-calendar-months{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:360px){.selling-calendar-months{grid-template-columns:repeat(4,minmax(0,1fr))}}

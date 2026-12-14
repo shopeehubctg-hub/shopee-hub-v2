@@ -31,9 +31,17 @@ export function batchMonthRange(dates:BatchDates,month:string) {
   ? {...range,from:dates.normal.start}
   : range;
 }
-export function batchCampaignWindow(month:string,event:RecurringEventId,start='') {
- const window=recurringEventWindow(month,defaultRecurringEvent(event));
- return {...window,from:window.from<start&&start<=window.to?start:window.from,available:window.to>=start};
+export function batchCampaignWindow(month:string,event:RecurringEventId,start='',dates?:BatchDates) {
+ const template=defaultRecurringEvent(event);
+ const window=recurringEventWindow(month,dates&&!dates.compact&&event==='dday'
+  ? {...template,startOffset:-2,crossMonth:undefined}
+  : template);
+ const previousMonth=window.from.slice(0,7);
+ const first=dates?.compact&&previousMonth!==month&&dates.normal.months.includes(previousMonth)
+  ? batchMonthRange(dates,previousMonth).from
+  : start;
+ const from=window.from<first&&first<=window.to?first:window.from;
+ return {...window,from,available:window.to>=first,fullStart:window.from};
 }
 export const sameBatchPrice=(p:BatchPackage)=>p.pricingMode!=='split_normal'&&Object.values(p.prices).every(v=>!v.campaign||Number(v.normal)===Number(v.campaign));
 export function dateIssues(d:BatchDates|null,same:boolean):string[]{
@@ -45,7 +53,7 @@ export function dateIssues(d:BatchDates|null,same:boolean):string[]{
   if(same||errors.length)return errors;
   for(const [month,events] of Object.entries(c.months)){
    if(!n.months.includes(month)||new Set(events).size!==events.length||events.some(event=>
-     !recurringEventIds.includes(event)||!batchCampaignWindow(month,event,batchMonthRange(d,month).from).available)){
+     !recurringEventIds.includes(event)||!batchCampaignWindow(month,event,batchMonthRange(d,month).from,d).available)){
     errors.push(`Campaign dates: check the events for ${month}.`);
    }
   }

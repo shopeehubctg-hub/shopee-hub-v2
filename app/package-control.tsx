@@ -30,7 +30,7 @@ import { PackageChangeBadge, usePackageChangeBadges } from "./package-update-bad
 import { packageSamples } from "./package-samples";
 import type { CalculatorSnapshot, PackagePrefill } from "./calculator-types";
 import { calculatorSnapshots, packageHistoryChanges, packageHistoryTime, type PackageHistorySnapshot } from "./package-history";
-import { defaultRecurringEvent, recurringEventIds, recurringEventLabels, validateRecurringCampaign, type RecurringCampaignEvent, type RecurringCampaignRule } from "./recurring-campaign";
+import { defaultRecurringEvent, recurringEventWindow, recurringEventIds, recurringEventLabels, validateRecurringCampaign, type RecurringCampaignEvent, type RecurringCampaignRule } from "./recurring-campaign";
 
 type ComponentLine = { inventorySku:string; name:string; quantity:number; kind:"product"|"gift"; uiKey?:string };
 type PlatformName = "Shopee"|"Lazada"|"TikTok Shop";
@@ -122,18 +122,22 @@ function monthDates(month:string) {
 
 function campaignDates(month:string,event:CampaignEvent) {
   if (!/^\d{4}-\d{2}$/.test(month)) return { from:"", to:"" };
-  const monthNumber=Number(month.slice(5));
-  const [startDay,endDay]=event==="dday"?[Math.max(1,monthNumber-2),monthNumber]:event==="mid_month"?[14,15]:[24,25];
-  const day=(value:number)=>String(value).padStart(2,"0");
-  return {from:`${month}-${day(startDay)}`,to:`${month}-${day(endDay)}`};
+  return recurringEventWindow(month,{...defaultRecurringEvent(event),crossMonth:undefined});
 }
 
 function campaignEventForDates(from:string,to:string):CampaignEvent|null {
-  const month=from.slice(0,7);
-  return (["dday","mid_month","payday"] as CampaignEvent[]).find(event=>{
-    const dates=campaignDates(month,event);
-    return dates.from===from&&dates.to===to;
+  const month=to.slice(0,7);
+  if(!/^\d{4}-\d{2}$/.test(month))return null;
+  return recurringEventIds.find(event=>{
+    const template=defaultRecurringEvent(event);
+    const windows=[campaignDates(month,event),recurringEventWindow(month,template)];
+    if(event==="dday")windows.push(recurringEventWindow(month,{...template,startOffset:-2,crossMonth:undefined}));
+    return windows.some(dates=>dates.from===from&&dates.to===to);
   })??null;
+}
+
+function campaignPeriodMonth(from:string,to:string) {
+  return campaignEventForDates(from,to)==="dday"?to.slice(0,7):from.slice(0,7);
 }
 
 function packageMonthLabel(month:string) {
@@ -651,14 +655,14 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       <label>Add a Campaign month<input type="month" min={campaignStart?.slice(0,7)} value="" onChange={event=>addSelectedMonth(event.target.value)}/></label>
       {campaignPeriods.length===1&&!campaignEventForDates(campaignPeriods[0].effectiveFrom,campaignPeriods[0].effectiveTo)&&<div className="date-fields"><label>Start Date<input type="date" disabled={Boolean(campaignStart)} value={campaignPeriods[0].effectiveFrom} onChange={event=>setCampaignPeriods(current=>current.map(line=>({...line,effectiveFrom:event.target.value})))}/></label><label>End Date<input type="date" min={campaignPeriods[0].effectiveFrom} value={campaignPeriods[0].effectiveTo} onChange={event=>setCampaignPeriods(current=>current.map(line=>({...line,effectiveTo:event.target.value})))}/></label></div>}
       {campaignMonths.map(month=>{
-        const monthPeriods=campaignPeriods.filter(period=>period.effectiveFrom.slice(0,7)===month);
+        const monthPeriods=campaignPeriods.filter(period=>campaignPeriodMonth(period.effectiveFrom,period.effectiveTo)===month);
         const monthName=new Date(month+"-01T00:00:00Z").toLocaleString("en-US",{month:"long",year:"numeric",timeZone:"UTC"});
         return <div className="campaign-month-card" key={month}>
-          <div className="campaign-month-head"><strong>{monthName}</strong><button type="button" onClick={()=>{setCampaignMonths(current=>current.filter(value=>value!==month));setCampaignPeriods(current=>current.filter(period=>period.effectiveFrom.slice(0,7)!==month));}} disabled={Boolean(campaignStart&&month===campaignStart.slice(0,7))} aria-label={"Remove "+month+" Campaign month"}>Remove month</button></div>
+          <div className="campaign-month-head"><strong>{monthName}</strong><button type="button" onClick={()=>{setCampaignMonths(current=>current.filter(value=>value!==month));setCampaignPeriods(current=>current.filter(period=>campaignPeriodMonth(period.effectiveFrom,period.effectiveTo)!==month));}} disabled={Boolean(campaignStart&&month===campaignStart.slice(0,7))} aria-label={"Remove "+month+" Campaign month"}>Remove month</button></div>
           <fieldset><legend>Campaign Events · Multi-Select</legend>{events.map(event=>{
             const dates=campaignDates(month,event);
-            const selected=monthPeriods.some(period=>period.effectiveFrom===dates.from&&period.effectiveTo===dates.to);
-            return <label key={event} className={selected?"selected":""}><input type="checkbox" checked={selected} disabled={Boolean(campaignStart&&dates.from<=campaignStart)} onChange={()=>setCampaignPeriods(current=>selected?current.filter(period=>!(period.effectiveFrom===dates.from&&period.effectiveTo===dates.to)):[...current.filter(period=>campaignEventForDates(period.effectiveFrom,period.effectiveTo)||!(period.effectiveFrom.slice(0,7)===month||period.effectiveFrom<=dates.to&&dates.from<=period.effectiveTo)),{effectiveFrom:dates.from,effectiveTo:dates.to}])}/><span><b>{labels[event]}</b></span></label>;
+            const matching=monthPeriods.find(period=>campaignEventForDates(period.effectiveFrom,period.effectiveTo)===event);
+            return <label key={event} className={matching?"selected":""}><input type="checkbox" checked={Boolean(matching)} disabled={Boolean(campaignStart&&(matching?.effectiveFrom??dates.from)<=campaignStart)} onChange={()=>setCampaignPeriods(current=>matching?current.filter(period=>period!==matching):[...current.filter(period=>campaignEventForDates(period.effectiveFrom,period.effectiveTo)||!(campaignPeriodMonth(period.effectiveFrom,period.effectiveTo)===month||period.effectiveFrom<=dates.to&&dates.from<=period.effectiveTo)),{effectiveFrom:dates.from,effectiveTo:dates.to}])}/><span><b>{labels[event]}</b></span></label>;
           })}</fieldset>
         </div>;
       })}
@@ -775,7 +779,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       } else if (!withoutCampaign&&!form.samePricing) {
         if (!campaignPeriods.length) addError("Pricing & Promotion","Add at least one Campaign date range.");
         if(!form.longTerm&&form.nonCampaign.promotionType==="monthly"&&campaignMonths.some(month=>!nonCampaignMonths.includes(month)))addError("Pricing & Promotion","Every Campaign month must also be selected under Normal Day.");
-        campaignMonths.forEach(month=>{if(!campaignPeriods.some(period=>period.effectiveFrom.slice(0,7)===month)) addError("Pricing & Promotion","Select an event or keep custom dates for "+month+".");});
+        campaignMonths.forEach(month=>{if(!campaignPeriods.some(period=>campaignPeriodMonth(period.effectiveFrom,period.effectiveTo)===month)) addError("Pricing & Promotion","Select an event or keep custom dates for "+month+".");});
         campaignPeriods.forEach((period,index)=>{
           if (!period.effectiveFrom||!period.effectiveTo) addError("Pricing & Promotion",`Enter both dates for Campaign period ${index+1}.`);
           else if (period.effectiveTo<period.effectiveFrom) addError("Pricing & Promotion",`Campaign period ${index+1} end date cannot be before its start date.`);
@@ -1122,7 +1126,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     const finiteCampaignPeriods=sourceSchedules.filter(line=>line.market===markets[0]&&line.priceType==="campaign").map(line=>({effectiveFrom:line.effectiveFrom,effectiveTo:line.effectiveTo??"",originalFrom:line.effectiveFrom,originalTo:line.effectiveTo??""}));
     setNonCampaignMonths(sourceSchedules.filter(line=>line.market===markets[0]&&line.priceType==="non_campaign"&&line.promotionType==="monthly").map(line=>line.effectiveFrom.slice(0,7)).sort());
     setCampaignPeriods(finiteCampaignPeriods);
-    setCampaignMonths([...new Set(finiteCampaignPeriods.map(period=>period.effectiveFrom.slice(0,7)).filter(Boolean))].sort());
+    setCampaignMonths([...new Set(finiteCampaignPeriods.map(period=>campaignPeriodMonth(period.effectiveFrom,period.effectiveTo)).filter(Boolean))].sort());
     setEditingPackageId(stored ? item.id : null);
     setEditingVersion(stored ? item.version : null);
     setEditingStore({id:item.storeId,name:item.storeName??storeName,platform:item.storePlatform??storePlatform});
