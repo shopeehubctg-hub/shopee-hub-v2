@@ -167,7 +167,7 @@ export function PackageSellingSchedule({value,onChange,today,showCampaign=true,h
     </div>;
    })}
   </div>}
-  {normal.mode==='long'&&showCampaign&&<fieldset className="selling-campaign-options">
+  {normal.mode==='long'&&showCampaign&&<fieldset className="selling-campaign-options selling-campaign-long">
    <legend>{validStart?'Upcoming Campaign dates':'Campaign days'}</legend>
    <CampaignChoices month={validStart?normal.start.slice(0,7):''} start={normal.start} selected={campaign.events} ongoing
     onToggle={id=>onChange({...value,campaign:{...campaign,events:toggleEvent(campaign.events,id)}})}/>

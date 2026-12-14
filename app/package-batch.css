@@ -173,6 +173,9 @@
 }
 .selling-campaign-options .selling-event-list small{grid-column:2}
 .selling-campaign-options .selling-event-list small>span{display:block}
+.selling-campaign-long .selling-event-list{display:grid;width:fit-content;max-width:100%;grid-template-columns:repeat(3,minmax(0,1fr))}
+.batch-workspace .selling-campaign-long .selling-event-list label:has(>input[type=checkbox]){align-content:start;align-items:start}
+.selling-campaign-long .selling-event-list small{grid-column:1 / -1;overflow-wrap:anywhere}
 .batch-unused-price{display:block;padding:8px 10px;color:var(--batch-muted)}
 .selling-month-picker{position:relative;width:fit-content;max-width:100%}
 .selling-month-picker>summary{display:flex;align-items:center;gap:10px;min-height:36px;padding:5px 9px;border:1px solid #cbdce4;border-radius:8px;background:#fff;color:#075670;font-size:12px;font-weight:650;cursor:pointer;list-style:none}
