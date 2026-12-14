@@ -410,6 +410,7 @@ async function savePackage(request: Request) {
     calculatorSettings?: Record<string, unknown> | null;
     priceSchedules?: PriceScheduleInput[];
     samePricing?: boolean;
+    campaignDisabled?: boolean;
     longTerm?: boolean;
     campaignLongTerm?: boolean;
     recurringCampaign?: unknown;
@@ -439,6 +440,10 @@ async function savePackage(request: Request) {
   if (markets.some(market=>!isMarket(market)) || schedules.some(item=>!markets.includes(item.market))) {
     return packageError("Pricing & Promotion","The selected markets do not match the price cards. Select MY, SG, TH or PH again.");
   }
+  const campaignDisabled=body.campaignDisabled===true;
+  if(campaignDisabled&&(body.campaignLongTerm||body.recurringCampaign!=null||schedules.some(item=>item.priceType==="campaign"))) {
+    return packageError("Pricing & Promotion","A package without Campaign events cannot have Campaign pricing or dates.");
+  }
   let recurringCampaign:RecurringCampaignRule|null=null;
   if(body.recurringCampaign!=null){
     try { recurringCampaign=validateRecurringCampaign(body.recurringCampaign,markets as RecurringMarket[]); }
@@ -450,7 +455,7 @@ async function savePackage(request: Request) {
       return !first||!current||first.originalPrice!==current.originalPrice||first.sellingPrice!==current.sellingPrice;
     }))) return packageError("Pricing & Promotion","Use one shared Campaign price for Double Day, Mid Month Madness and Payday.");
   }
-  if (!markets.length || markets.some(market=>!schedules.some(item=>item.market===market&&item.priceType==="non_campaign")||!schedules.some(item=>item.market===market&&item.priceType==="campaign"))) {
+  if (!markets.length || markets.some(market=>!schedules.some(item=>item.market===market&&item.priceType==="non_campaign")||!campaignDisabled&&!schedules.some(item=>item.market===market&&item.priceType==="campaign"))) {
     return packageError("Pricing & Promotion","Select at least one market and complete its Non-Campaign and Campaign pricing.");
   }
   if(markets.some(market=>{
@@ -582,11 +587,11 @@ async function savePackage(request: Request) {
     db.select().from(packagePlatformSkus).where(eq(packagePlatformSkus.versionId,previousVersion.id)),
   ]) : [[], []];
   const longTermLifecycle=Boolean(body.longTerm||body.campaignLongTerm||recurringCampaign||previousVersion?.calculatorSettings?._longTermLifecycle===true);
-  if(!body.longTerm&&!body.campaignLongTerm){
+  if(!body.longTerm&&!body.campaignLongTerm&&!campaignDisabled){
     const bounded=boundCampaignPeriods(schedules);
     schedules.splice(0,schedules.length,...bounded);
   }
-  const primaryPeriod=schedules.find(item=>item.effectiveTo===null)??schedules.find(item=>item.priceType==="campaign")!;
+  const primaryPeriod=schedules.find(item=>item.effectiveTo===null)??schedules.find(item=>item.priceType==="campaign")??schedules[0];
   const changeSummary = nextVersion === 1 ? (normalMonthlyRule?"Created · "+Object.entries(normalMonthlyRule.prices).map(([m,p])=>`${m}: Normal 1st–15th ${p!.early.sellingPrice.toFixed(2)}, 16th–End ${p!.late.sellingPrice.toFixed(2)}`).join(" | "):"新开配套") : previousVersion
     ? emailChangeSummary({components,calculatorSettings:{_packageMetadata:metadata,_recurringCampaign:recurringCampaign,_pricingMode:selectedPricingMode,_normalMonthlyRule:normalMonthlyRule}},previousVersion,schedules,oldPrices,platforms,oldSkus)
     : "配套资料修改（历史比较资料不足）";
@@ -646,7 +651,7 @@ async function savePackage(request: Request) {
       packageId,
       version:nextVersion,
       components,
-      promotionType:schedules.find(item=>item.priceType==="campaign")?.promotionType ?? "monthly",
+      promotionType:schedules.find(item=>item.priceType==="campaign")?.promotionType ?? primaryPeriod.promotionType,
       addedComponents:diff.added,
       removedComponents:diff.removed,
       sheetSyncStatus:mode==="draft"?"not_sent":localReceipt?"synced":"pending",

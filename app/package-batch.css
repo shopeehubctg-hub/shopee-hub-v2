@@ -149,3 +149,16 @@
 .batch-row-date>summary,.batch-row-images>summary{cursor:pointer;font-weight:650;color:#075670}
 .batch-preview-card small+small{margin-left:10px}
 .batch-workspace .batch-save-actions{position:sticky;bottom:0;z-index:2;margin:18px 0 0;padding:12px 0;background:#fff;border-top:1px solid var(--batch-line)}
+
+.package-selling-schedule{max-width:680px}
+.selling-schedule-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),240px))}
+.selling-schedule-note{margin:8px 0 0}
+.batch-workspace .selling-campaign-options{border:0;padding:0;margin:16px 0 0}
+.selling-campaign-options legend{padding:0;margin-bottom:6px}
+.selling-campaign-options .batch-events{display:flex;gap:8px;flex-wrap:wrap}
+.selling-campaign-options .batch-events label{padding-inline:12px}
+.selling-campaign-options label:has(:disabled){color:var(--batch-muted);background:#f6f8f9}
+.selling-price-options{max-width:680px;margin-top:12px}
+.selling-price-options summary{width:fit-content;color:#075670;font-weight:650;cursor:pointer}
+.selling-price-options .batch-fields{margin-top:8px}
+.batch-unused-price{display:block;padding:8px 10px;color:var(--batch-muted)}

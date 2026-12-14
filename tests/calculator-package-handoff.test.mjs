@@ -45,7 +45,7 @@ test('selected packages open directly in the same Dashboard grid with three Calc
   assert.ok(Number(doc.querySelector('input[aria-label="Row 1 · MY · RM · Normal · 16th–End"]').value)>358);
   assert.doesNotMatch(doc.body.textContent,/Import Excel|Replace File/);
   assert.equal(doc.querySelector('input[type=file]'),null);
-  assert.equal(doc.querySelector('.batch-entry-table').closest('.batch-workspace').querySelectorAll('select')[1].value,'product');
+  assert.equal(doc.querySelector('.batch-grid-tools label:nth-child(2) select').value,'product');
   assert.ok(env.calls.every(c=>!c.options.method),'opening the grid must not create packages or save pricing records');
  }finally{await env.close();}
 });
@@ -64,5 +64,34 @@ test('accounts without package access stay in Calculator and see the reason',asy
   assert.match(env.dom.window.document.querySelector('[role=alert]').textContent,/access to Packages/);
   assert.ok(env.dom.window.document.querySelector('.price-calculator'));
   assert.ok(env.calls.every(c=>!c.options.method));
+ }finally{await env.close();}
+});
+
+test('selling schedule asks for a month and keeps advanced dates out of the default view',async()=>{
+ const env=await setup();
+ try{
+  const {document,Event}=env.dom.window;
+  await env.click('Create Package');
+  await waitFor(()=>document.querySelector('.package-selling-schedule'));
+  const panel=document.querySelector('.package-selling-schedule');
+  const month=panel.querySelector('select');
+  assert.equal(month.value,'');
+  assert.equal(panel.querySelectorAll('input[type=date]').length,0);
+  assert.deepEqual([...panel.querySelectorAll('input[type=checkbox]')].map(field=>field.checked),[true,true,true]);
+
+  const future=month.options[2].value;
+  await act(async()=>{ month.value=future; month.dispatchEvent(new Event('change',{bubbles:true})); });
+  assert.equal(month.value,future);
+  await act(async()=>panel.querySelectorAll('input[type=checkbox]')[1].click());
+  assert.deepEqual([...panel.querySelectorAll('input[type=checkbox]')].map(field=>field.checked),[true,false,true]);
+
+  await env.click('Long-term');
+  assert.equal(panel.querySelectorAll('input[type=date]').length,1);
+  assert.equal(panel.querySelector('select'),null);
+  await env.click('Early Bird');
+  assert.equal(panel.querySelectorAll('input[type=date]').length,2);
+  assert.equal(panel.querySelectorAll('input[type=checkbox]').length,0);
+  assert.ok(document.querySelector('input[aria-label="Row 1 · MY · RM · Early Bird Price"]'));
+  assert.ok(env.calls.every(call=>!call.options.method));
  }finally{await env.close();}
 });

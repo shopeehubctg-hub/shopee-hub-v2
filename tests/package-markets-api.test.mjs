@@ -373,3 +373,28 @@ test('an expired or ended package cannot be edited, republished, revived by retr
   assert.equal((await create.json()).status,'active');
  }
 });
+
+test('normal-only monthly packages keep two Normal prices and have no Campaign period on reload',async()=>{
+ const state=fixture('MY');
+ const body=payload(['MY']);
+ body.campaignDisabled=true;
+ body.pricingMode='split_normal';
+ const original=body.priceSchedules[0].originalPrice;
+ const selling=body.priceSchedules[0].sellingPrice;
+ body.normalMonthlyRule={schema:1,prices:{MY:{
+  early:{originalPrice:Number(original),sellingPrice:Number(selling)},
+  late:{originalPrice:Number(original),sellingPrice:Number(selling)-1},
+ }}};
+ let response=await POST(request(body));
+ assert.equal(response.status,400,'an explicit opt-out must reject contradictory Campaign rows');
+ assert.equal(state.packages.length,0);
+
+ body.priceSchedules=body.priceSchedules.filter(line=>line.priceType==='non_campaign');
+ response=await POST(request(body));
+ assert.equal(response.status,201,await response.clone().text());
+ assert.equal(state.prices.length,1);
+ assert.equal(state.prices[0].priceType,'non_campaign');
+ const [saved]=await read();
+ assert.ok(saved.priceSchedules.every(line=>line.priceType==='non_campaign'));
+ assert.equal(saved.calculatorSettings._normalMonthlyRule.prices.MY.late.sellingPrice,Number(selling)-1);
+});

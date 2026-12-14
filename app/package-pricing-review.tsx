@@ -164,7 +164,7 @@ export function PackagePricingReview({storeId,rows,onClose,onComplete}:{storeId:
    </select></label>
    {target&&<><div className="reprice-comparison">
     <b>Price Period</b><b>Existing Price</b><b>New Price</b>
-    {threeRepriceTypes.map(type=>{
+    {threeRepriceTypes.filter(type=>type!=='campaign'||target.priceSchedules?.some(p=>p.priceType==='campaign'&&priceMarket(p.market,undefined)==='MY')).map(type=>{
      const amount=type==='campaign'?amounts?.campaign:type==='normal_late'?amounts?.normalLate:amounts?.normal;
      return <div className="reprice-compare-row" key={type}>
       <span>{pricingPeriodLabels[periods[type]]}</span><span>{oldPrice(target,type)}</span>

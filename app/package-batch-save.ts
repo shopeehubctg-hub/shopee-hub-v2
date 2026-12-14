@@ -1,20 +1,32 @@
 import type {PackageImageSlot} from './package-image-markets';
 import {platformListings} from './listing-skus';
-import {batchIssues,monthRange,sameBatchPrice,type BatchPackage,type BatchMarket} from './package-batch-model';
+import {batchIssues,hasBatchCampaign,monthRange,sameBatchPrice,type BatchPackage,type BatchMarket} from './package-batch-model';
 import {defaultRecurringEvent,recurringEventWindow,type RecurringCampaignRule} from './recurring-campaign';
 
 export function batchCreatePayload(row:BatchPackage,storeId:string,storeName:string,clientRequestId:string,fromCalculator=false){
  if(!storeId||!clientRequestId||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clientRequestId))throw Error('Missing store or stable save request ID.');
  const errors=batchIssues(row,[row],true,fromCalculator);if(errors.length)throw Error(errors.join(' '));
  const d=row.dates!,same=sameBatchPrice(row),markets=Object.keys(row.prices) as BatchMarket[];
- const normal=d.normal.mode==='months'?[...new Set(d.normal.months)].sort().map(m=>({...monthRange(m),promotionType:'monthly' as const})):[{from:d.normal.start,to:d.normal.mode==='long'?null:d.normal.end,promotionType:'custom' as const}];
- const campaign=same?normal:d.campaign.mode==='long'?[{from:d.campaign.start,to:null,promotionType:'custom' as const}]:Object.entries(d.campaign.months).sort(([a],[b])=>a.localeCompare(b)).flatMap(([m,events])=>events.map(e=>({...recurringEventWindow(m,defaultRecurringEvent(e)),promotionType:'custom' as const})));
+ const normal=d.normal.mode==='months'
+  ? [...new Set(d.normal.months)].sort().map(month=>{
+   const range=monthRange(month);
+   return {...range,from:d.compact?d.normal.start:range.from,promotionType:'monthly' as const};
+  })
+  : [{from:d.normal.start,to:d.normal.mode==='long'?null:d.normal.end,promotionType:'custom' as const}];
+ const noCampaign=Boolean(d.compact&&!same&&!hasBatchCampaign(d));
+ const finiteCampaign=Object.entries(d.campaign.months).sort(([a],[b])=>a.localeCompare(b)).flatMap(([month,events])=>events.flatMap(event=>{
+  const window=recurringEventWindow(month,defaultRecurringEvent(event));
+  const from=d.compact&&window.from<d.normal.start?d.normal.start:window.from;
+  return from>window.to?[]:[{from,to:window.to,promotionType:'custom' as const}];
+ }));
+ const campaign=same?normal:noCampaign?[]:d.campaign.mode==='long'
+  ? [{from:d.campaign.start,to:null,promotionType:'custom' as const}]:finiteCampaign;
  const priceSchedules=markets.flatMap(m=>{
   const p=row.prices[m]!;
   return [...normal.map(w=>({market:m,priceType:'non_campaign' as const,originalPrice:Number(p.original),sellingPrice:Number(p.normal),promotionType:w.promotionType,effectiveFrom:w.from,effectiveTo:w.to})),...campaign.map(w=>({market:m,priceType:'campaign' as const,originalPrice:Number(p.original),sellingPrice:Number(p.campaign||p.normal),promotionType:w.promotionType,effectiveFrom:w.from,effectiveTo:w.to}))];
  });
- const recurringCampaign:RecurringCampaignRule|null=!same&&d.campaign.mode==='long'?{schema:1,startDate:d.campaign.start,endDate:null,events:d.campaign.events.map(e=>({...defaultRecurringEvent(e),prices:Object.fromEntries(markets.map(m=>[m,{originalPrice:Number(row.prices[m]!.original),sellingPrice:Number(row.prices[m]!.campaign||row.prices[m]!.normal)}]))}))}:null;
- return {calculatorEntryId:fromCalculator ? row.id : undefined,priceApplication:row.priceApplication,pricingMode:row.pricingMode??(same?'uniform':'normal_campaign'),normalMonthlyRule:row.pricingMode==='split_normal'?{schema:1,prices:Object.fromEntries(markets.map(m=>[m,{early:{originalPrice:Number(row.prices[m]!.original),sellingPrice:Number(row.prices[m]!.normal)},late:{originalPrice:Number(row.prices[m]!.original),sellingPrice:Number(row.prices[m]!.normalLate)}}]))}:null,exportId:row.exportId,priceAdjustmentReason:row.priceAdjustmentReason,batchUpload:true,mode:'publish' as const,clientRequestId,storeId,storeName,name:row.name.trim(),markets,priceSchedules,samePricing:same,longTerm:d.normal.mode==='long',campaignLongTerm:campaign.every(w=>w.to===null),recurringCampaign,
+ const recurringCampaign:RecurringCampaignRule|null=!same&&!noCampaign&&d.campaign.mode==='long'?{schema:1,startDate:d.campaign.start,endDate:null,events:d.campaign.events.map(e=>({...defaultRecurringEvent(e),prices:Object.fromEntries(markets.map(m=>[m,{originalPrice:Number(row.prices[m]!.original),sellingPrice:Number(row.prices[m]!.campaign||row.prices[m]!.normal)}]))}))}:null;
+ return {calculatorEntryId:fromCalculator ? row.id : undefined,priceApplication:row.priceApplication,pricingMode:row.pricingMode??(same?'uniform':'normal_campaign'),normalMonthlyRule:row.pricingMode==='split_normal'?{schema:1,prices:Object.fromEntries(markets.map(m=>[m,{early:{originalPrice:Number(row.prices[m]!.original),sellingPrice:Number(row.prices[m]!.normal)},late:{originalPrice:Number(row.prices[m]!.original),sellingPrice:Number(row.prices[m]!.normalLate)}}]))}:null,exportId:row.exportId,priceAdjustmentReason:row.priceAdjustmentReason,batchUpload:true,mode:'publish' as const,clientRequestId,storeId,storeName,name:row.name.trim(),markets,priceSchedules,samePricing:same,longTerm:d.normal.mode==='long',campaignLongTerm:campaign.length>0&&campaign.every(w=>w.to===null),...(noCampaign?{campaignDisabled:true}:{}),recurringCampaign,
   platforms:platformListings(row.skus).map(({platform,packageSku})=>({platform:platform==='TikTok'?'TikTok Shop':platform,packageSku})),
   components:row.items.filter(i=>i.sku||i.quantity).map(i=>({inventorySku:i.sku.trim(),name:i.name?.trim()||i.sku.trim(),quantity:Number(i.quantity),kind:'product'})),changeNote:row.exportId?'Created from Calculator prices':'Created with Batch Create'};
 }

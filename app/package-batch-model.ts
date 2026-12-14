@@ -10,9 +10,18 @@ export const gridMarketChoices=[...marketChoices,'SG','TH','PH','MY+SG+PH','MY+T
 export type MarketChoice=typeof gridMarketChoices[number];
 export const marketChoiceLabel=(choice:MarketChoice)=>choice.includes('+')?choice:choice+' Only';
 export const batchMarkets=(choice:MarketChoice|'SG'):BatchMarket[]=>choice.split('+') as BatchMarket[];
-export type BatchDates={normal:{mode:'months'|'custom'|'long';months:string[];start:string;end:string};campaign:{mode:'months'|'long';months:Record<string,RecurringEventId[]>;start:string;events:RecurringEventId[]}};
+export type BatchDates={compact?:true;normal:{mode:'months'|'custom'|'long';months:string[];start:string;end:string};campaign:{mode:'months'|'long';months:Record<string,RecurringEventId[]>;start:string;events:RecurringEventId[]}};
 export type BatchPackage={priceApplication?:PriceApplication;threePeriodPrices?:BatchPackage['prices'];id:string;name:string;pricingMode?:PricingMode;prices:Partial<Record<BatchMarket,{original:string;normal:string;campaign:string;normalLate?:string}>>;skus:{Shopee:string;Lazada:string;TikTok:string};items:{sku:string;quantity:string;name?:string;uiKey?:string}[];dates:BatchDates|null;exportId?:string;fileStoreId?:string;exportSnapshot?:ExportSnapshot;priceAdjustmentReason?:string;catalogRequired?:boolean};
-export const blankDates=():BatchDates=>({normal:{mode:'months',months:[],start:'',end:''},campaign:{mode:'months',months:{},start:'',events:[]}});
+export const blankDates=(compact=false):BatchDates=>({
+ ...(compact?{compact:true as const}:{}),
+ normal:{mode:'months',months:[],start:'',end:''},
+ campaign:{mode:'months',months:{},start:'',events:compact?[...recurringEventIds]:[]},
+});
+export function hasBatchCampaign(dates:BatchDates) {
+ return dates.normal.mode!=='custom'&&(dates.campaign.mode==='long'||!dates.normal.months.length
+  ? dates.campaign.events.length>0
+  : Object.values(dates.campaign.months).some(events=>events.length>0));
+}
 export const validDate=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 export const validMonth=(v:string)=>/^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 export function monthRange(m:string){return {from:m+'-01',to:m+'-'+new Date(Date.UTC(Number(m.slice(0,4)),Number(m.slice(5)),0)).getUTCDate()};}
@@ -21,7 +30,10 @@ export function dateIssues(d:BatchDates|null,same:boolean):string[]{
  if(!d)return ['Dates: set the Normal Day period.'];const errors:string[]=[];const n=d.normal,c=d.campaign;
  if(n.mode==='months'){if(!n.months.length||n.months.some(m=>!validMonth(m)))errors.push('Normal dates: select valid months.');}
  else {if(!validDate(n.start))errors.push('Normal dates: enter a valid start date.');if(n.mode==='custom'&&(!validDate(n.end)||n.end<n.start))errors.push('Normal dates: end must be on or after start.');}
- if(same)return errors;
+ if(d.compact&&n.mode==='months'&&(n.months.length!==1||!validDate(n.start)||n.start.slice(0,7)!==n.months[0])) {
+  return ['Dates: select a selling month.'];
+ }
+ if(same||d.compact&&!hasBatchCampaign(d))return errors;
  const covered=(from:string,to:string)=>n.mode==='long'?from>=n.start:n.mode==='custom'?from>=n.start&&to<=n.end:n.months.includes(from.slice(0,7));
  if(c.mode==='long'){
   if(!validDate(c.start)||!c.events.length||c.events.some(e=>!recurringEventIds.includes(e)))errors.push('Campaign dates: select a start date and monthly events.');
@@ -62,6 +74,11 @@ export function batchIssues(p:BatchPackage,all:BatchPackage[],includeDates=true,
  if(p.pricingMode==='uniform'&&Object.values(p.prices).some(v=>v.campaign&&Number(v.campaign)!==Number(v.normal)))issues.push('Same Price All Month: Normal and Campaign prices must match.');
  try{pricingMode(p.pricingMode);}catch(e){issues.push((e as Error).message);}
  if(p.pricingMode==='split_normal')for(const [market,v] of Object.entries(p.prices))if(!v.normalLate||!Number.isFinite(Number(v.normalLate))||Number(v.normalLate)<=0)issues.push(`${market} late-month price: enter a positive price within Original Price.`);
+ if(p.dates?.compact&&!sameBatchPrice(p)&&hasBatchCampaign(p.dates)) {
+  for(const [market,prices] of Object.entries(p.prices)) {
+   if(!prices.campaign)issues.push(`${market} Campaign price: enter a positive number.`);
+  }
+ }
  for(const [market,v] of Object.entries(p.prices))for(const key of ['original','normal','campaign'] as const){if(key==='campaign'&&!v[key])continue;if(!v[key].trim()||!Number.isFinite(Number(v[key]))||Number(v[key])<=0)issues.push(`${market} ${key} price: enter a positive number.`);}
  for(const [market,v] of Object.entries(p.prices)){const warning=originalPriceWarning(market as BatchMarket,v,p.pricingMode==='split_normal');if(warning)issues.push(market+' '+warning);if(Object.values(v).some(x=>x&&Math.abs(Number(x)*100-Math.round(Number(x)*100))>0.000001))issues.push(`${market} prices: use at most two decimal places.`);}
  const entered=p.items.filter(i=>i.sku||i.quantity);if(!entered.length)issues.push('Inventory: add at least one item.');if(entered.length>MAX_INVENTORY_ITEMS)issues.push(`Inventory: maximum ${MAX_INVENTORY_ITEMS} items.`);

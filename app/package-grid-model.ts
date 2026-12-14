@@ -116,7 +116,7 @@ export function pasteGrid(rows: GridRow[], choice: MarketChoice, mode: GridMode,
   return {rows: nextRows, slots: nextSlots};
 }
 
-export function gridReview(grid: GridRow[], choice: MarketChoice, slots: number, products: InventoryProduct[], entries?: CalculatorEntry[]) {
+export function gridReview(grid: GridRow[], choice: MarketChoice, slots: number, products: InventoryProduct[], entries?: CalculatorEntry[], prepareRow?: (row:BatchPackage)=>BatchPackage) {
   const rows: BatchPackage[] = [];
   const issues: {row: number; message: string; fields: string[]}[] = [];
   const positions: number[] = [];
@@ -151,7 +151,7 @@ export function gridReview(grid: GridRow[], choice: MarketChoice, slots: number,
   });
   const listingIndex=indexListings(rows);
   rows.forEach((pkg, i) => {
-    for (const message of batchIssues(pkg, rows, false, false, listingIndex)) {
+    for (const message of batchIssues(prepareRow?.(pkg)??pkg, rows, false, false, listingIndex)) {
       let fields: string[] = [];
       const [prefix, detail] = message.split(' ');
       if (prefix === 'Package') fields = ['name'];
