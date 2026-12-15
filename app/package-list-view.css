@@ -26,7 +26,7 @@
   .package-control .package-filter-row {display:grid;gap:8px}
   .package-control .package-filter-row > div + div {border-inline-start:0;padding-inline-start:0}
   .package-control .package-view-controls {justify-content:flex-start}
-  .package-control .package-controls .package-catalog-search {flex:1 1 180px}
+  .package-control .package-controls .package-catalog-search {flex:1 0 100%}
 }
 .package-control .package-controls button:focus-visible,.package-control .package-sheet button:focus-visible,.package-control .package-sheet-scroll:focus-visible{outline:2px solid var(--red);outline-offset:3px}
 .package-control .package-sheet-scroll{max-height:70vh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:#fff}
