@@ -111,7 +111,7 @@ async function completeCurrentForm(dom, index) {
     assert.equal(sections.length, 2);
     input(dom, '.scenario-editor.nonCampaign input[type="number"]', "1000");
     input(dom, '.scenario-editor.campaign input[type="number"]', "1000");
-    input(dom, '.scenario-editor.nonCampaign input[type="month"]', "2026-10");
+    dom.window.document.querySelector('.selling-month-picker button[aria-label="October 2026"]').click();
     input(dom, '.scenario-editor.campaign input[type="month"]', "2026-10");
 
   });
@@ -127,14 +127,14 @@ test("same pricing hides the Campaign card and copies Non-Campaign dates even af
     await act(async () => {
       input(harness.dom, 'input[aria-label="Shopee Listing 1 SKU"]', "SAME-PRICE-SKU");
       input(harness.dom, '.scenario-editor.nonCampaign input[type="number"]', "1000");
-      input(harness.dom, '.scenario-editor.nonCampaign input[type="month"]', "2026-10");
+      harness.dom.window.document.querySelector('.selling-month-picker button[aria-label="October 2026"]').click();
       input(harness.dom, '.scenario-editor.campaign input[type="month"]', "2026-11");
 
     });
     await addInventory(harness.dom, "SAME-PRICE-ITEM");
-    await act(async () => click(harness.dom, 'Same Price All Month'));
+    await act(async () => click(harness.dom, 'Same Price Every Day'));
     assert.equal(harness.dom.window.document.querySelector('.scenario-editor.campaign'), null);
-    assert.match(harness.dom.window.document.querySelector('.pricing-section').textContent, /Campaign dates will follow Non-Campaign dates/);
+    assert.match(harness.dom.window.document.querySelector('.pricing-section').textContent, /The same selling price applies on normal days and campaign days/);
     await act(async () => click(harness.dom, "Save Draft"));
     assert.equal(harness.posts.length, 1);
     const schedules=harness.posts[0].priceSchedules;

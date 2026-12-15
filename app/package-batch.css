@@ -154,17 +154,17 @@
 .batch-workspace .batch-schedule-section{margin-top:14px;padding-top:12px}
 .batch-schedule-section+.batch-create-section{margin-top:16px;padding-top:14px}
 .selling-toolbar,.selling-toolbar-fields,.selling-toolbar-pricing{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
-.batch-workspace .selling-toolbar h3{margin:0 6px 0 0;font-size:14px}
+.selling-toolbar :is(h3,h4){margin:0 6px 0 0;font-size:14px}
 .selling-mode{display:inline-flex;padding:2px;gap:2px;border-radius:9px;background:#eef3f5}
-.batch-workspace .selling-mode button{min-height:32px;padding:4px 9px;border-radius:7px;color:#365364;background:transparent;white-space:nowrap}
-.batch-workspace .selling-mode button[aria-pressed=true]{background:#fff;color:#075670;border-color:#dce8ec;box-shadow:0 1px 2px #0a354217}
+:is(.batch-workspace,.package-form) .selling-mode button{min-height:32px;padding:4px 9px;border-radius:7px;color:#365364;background:transparent;white-space:nowrap}
+:is(.batch-workspace,.package-form) .selling-mode button[aria-pressed=true]{background:#fff;color:#075670;border-color:#dce8ec;box-shadow:0 1px 2px #0a354217}
 .selling-price-mode{max-width:100%}
-.batch-workspace .selling-price-mode button{white-space:normal;line-height:1.3}
-.batch-workspace .selling-toolbar label{margin:0}
+:is(.batch-workspace,.package-form) .selling-price-mode button{white-space:normal;line-height:1.3}
+:is(.batch-workspace,.package-form) .selling-toolbar label{margin:0}
 .batch-workspace .selling-toolbar-pricing label{display:flex;align-items:center;gap:5px;color:#415a69}
-.batch-workspace .selling-toolbar select,.batch-workspace .selling-toolbar input[type=date]{width:auto;min-height:36px;margin:0;padding:5px 8px;font-size:12px;line-height:18px;border-radius:8px}
+.batch-workspace .selling-toolbar select,:is(.batch-workspace,.package-form) .selling-toolbar input[type=date]{width:auto;min-height:36px;margin:0;padding:5px 8px;font-size:12px;line-height:18px;border-radius:8px}
 .batch-workspace .selling-toolbar-pricing select{background:#f6f8f9;border-color:#e2ebee}
-.batch-workspace .selling-toolbar-date{display:flex;align-items:center;gap:5px;color:#415a69}
+:is(.batch-workspace,.package-form) .selling-toolbar-date{display:flex;align-items:center;gap:5px;color:#415a69}
 .batch-workspace .selling-campaign-options{max-width:950px;min-width:0;border:0;padding:0;margin:10px 0 0}
 .selling-campaign-options legend{padding:0;margin-bottom:4px;color:#415a69}
 .selling-campaign-options .selling-event-list{display:flex;flex-wrap:wrap;gap:4px 8px}
@@ -186,11 +186,11 @@
 .selling-event-full{display:block}
 .selling-calendar-header,.selling-calendar-year{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .selling-calendar-year b{min-width:4ch;text-align:center;font-variant-numeric:tabular-nums}
-.batch-workspace .selling-calendar-year button,.batch-workspace .selling-calendar-months button{min-height:38px;margin:0;border:1px solid var(--batch-line);background:#fff;color:#284454;padding:5px 8px}
-.batch-workspace .selling-calendar-year button{width:38px;font-size:18px;line-height:1}
+:is(.batch-workspace,.package-form) .selling-calendar-year button,:is(.batch-workspace,.package-form) .selling-calendar-months button{min-height:38px;margin:0;border:1px solid var(--batch-line);background:#fff;color:#284454;padding:5px 8px}
+:is(.batch-workspace,.package-form) .selling-calendar-year button{width:38px;font-size:18px;line-height:1}
 .selling-calendar-months{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-top:6px}
-.batch-workspace .selling-calendar-months button[aria-pressed=true]{background:#075670;color:#fff;border-color:#075670}
-.batch-workspace .selling-calendar-months button:disabled,.batch-workspace .selling-calendar-year button:disabled{background:#edf2f4;color:#637680;opacity:.75;cursor:default}
+:is(.batch-workspace,.package-form) .selling-calendar-months button[aria-pressed=true]{background:#075670;color:#fff;border-color:#075670}
+:is(.batch-workspace,.package-form) .selling-calendar-months button:disabled,:is(.batch-workspace,.package-form) .selling-calendar-year button:disabled{background:#edf2f4;color:#637680;opacity:.75;cursor:default}
 .selling-month-plans{--selling-columns:minmax(120px,.85fr) repeat(3,minmax(0,1fr));container-type:inline-size;max-width:950px;margin-top:9px;border:1px solid var(--batch-line);border-radius:9px}
 .selling-event-head{display:none}
 .selling-month-plan+.selling-month-plan{border-top:1px solid var(--batch-line)}
@@ -212,7 +212,7 @@
 }
 @media(max-width:600px){
  .selling-toolbar{gap:6px}
- .batch-workspace .selling-mode button{padding-inline:7px}
+ :is(.batch-workspace,.package-form) .selling-mode button{padding-inline:7px}
  .selling-toolbar-fields,.selling-toolbar-pricing{gap:5px}
  .selling-month-plans{margin-top:8px}
 }
@@ -220,3 +220,7 @@
 
 .batch-workspace .selling-pricing-rule{margin:5px 0 0;color:#466170;font-size:12px;line-height:1.5}
 .batch-workspace .selling-pricing-rule strong{color:#173e51}
+
+.package-form .package-selling-schedule{margin-bottom:12px}
+.package-form .selling-mode button:disabled{opacity:.55;cursor:default}
+.campaign-month-card label small{display:block;font-weight:500}

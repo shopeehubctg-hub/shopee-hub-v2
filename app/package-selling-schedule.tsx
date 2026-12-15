@@ -1,21 +1,9 @@
-import {useId,useRef,useState,type ReactNode} from 'react';
+import {useId,useRef,type ReactNode} from 'react';
 import {batchCampaignWindow,batchMonthRange,blankDates,earlyBirdCampaignWindows,monthRange,validDate,validMonth,type BatchDates} from './package-batch-model';
 import {recurringEventIds,type RecurringEventId} from './recurring-campaign';
 
-const types = {months:'Monthly', long:'Long-term', custom:'Early Bird'} as const;
-const campaigns = {dday:'D-Day', mid_month:'Mid Month', payday:'Pay Day'} as const;
-const monthFormat = new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
-const shortMonth = new Intl.DateTimeFormat('en-GB',{month:'short',timeZone:'UTC'});
-const dateFormat = new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
-const shortDate = new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});
-const utcDate = (date:string) => new Date(date+'T00:00:00Z');
-const monthLabel = (month:string) => monthFormat.format(utcDate(month+'-01'));
-const formatDate = (date:string) => dateFormat.format(utcDate(date));
+import {SellingScheduleMonthPicker,SellingScheduleTypeButtons,sellingCampaignLabels as campaigns,sellingMonthLabel as monthLabel,sellingDateRangeLabel as dateRange} from './package-selling-schedule-controls';
 const monthKey = (year:number,index:number) => new Date(Date.UTC(year,index,1)).toISOString().slice(0,7);
-
-function dateRange(from:string,to:string) {
- return from===to?formatDate(from):`${shortDate.format(utcDate(from))} – ${formatDate(to)}`;
-}
 
 function dayLabel(from:string,to:string) {
  const count=(Date.parse(to)-Date.parse(from))/86400000+1;
@@ -68,16 +56,7 @@ export function PackageSellingSchedule({value,onChange,today,showCampaign=true,h
 }) {
  const {normal,campaign} = value;
  const currentMonth=today.slice(0,7);
- const currentYear=Number(currentMonth.slice(0,4));
  const months=[...new Set(normal.months.filter(validMonth))].sort();
- const [year,setYear]=useState(()=>months.length?Number(months[0].slice(0,4)):currentYear);
- const calendarTitle=useId();
- const monthPicker=useRef<HTMLDetailsElement>(null);
- const closeCalendar=()=>{
-  if(!monthPicker.current)return;
-  monthPicker.current.open=false;
-  monthPicker.current.querySelector('summary')?.focus();
- };
  const uncheckedMonths=useRef<Record<string,RecurringEventId[]>>({});
  const toggleEvent=(events:RecurringEventId[],id:RecurringEventId)=>
   events.includes(id)?events.filter(event=>event!==id):[...events,id];
@@ -105,39 +84,9 @@ export function PackageSellingSchedule({value,onChange,today,showCampaign=true,h
  return <div className="package-selling-schedule">
   <div className="selling-toolbar">
    {heading}
-   <div className="selling-mode" role="group" aria-label="Selling schedule type">
-    {(Object.keys(types) as (keyof typeof types)[]).map(mode=>
-     <button key={mode} type="button" aria-pressed={normal.mode===mode} onClick={()=>{if(normal.mode!==mode)changeType(mode);}}>{types[mode]}</button>)}
-   </div>
+   <SellingScheduleTypeButtons value={normal.mode} onChange={changeType}/>
    <div className="selling-toolbar-fields">
-    {normal.mode==='months'?<details ref={monthPicker} className="selling-month-picker" onKeyDown={event=>{
-     if(event.key==='Escape'&&monthPicker.current?.open){event.preventDefault();closeCalendar();}
-    }}>
-     <summary aria-label={months.length?`Choose selling months, ${months.length} selected`:'Select selling months'}>
-      <span>{months.length===1?monthLabel(months[0]):months.length?`${months.length} months`:'Select months'}</span>
-      <span aria-hidden="true" className="selling-picker-chevron">▾</span>
-     </summary>
-     <div className="selling-month-calendar" role="group" aria-labelledby={calendarTitle}>
-      <div className="selling-calendar-header">
-       <strong id={calendarTitle}>Selling months</strong>
-       <div className="selling-calendar-year">
-        <button type="button" aria-label="Previous year" disabled={year<=Math.min(currentYear,Number(months[0]?.slice(0,4)??currentYear))} onClick={()=>setYear(year-1)}>‹</button>
-        <b aria-live="polite">{year}</b>
-        <button type="button" aria-label="Next year" onClick={()=>setYear(year+1)}>›</button>
-       </div>
-      </div>
-      <div className="selling-calendar-months">{Array.from({length:12},(_,index)=>{
-       const month=monthKey(year,index);
-       const selected=months.includes(month);
-       return <button key={month} type="button" aria-label={monthLabel(month)} aria-pressed={selected}
-        disabled={!selected&&month<currentMonth} onClick={()=>toggleMonth(month)}>{shortMonth.format(utcDate(month+'-01'))}</button>;
-      })}</div>
-      <div className="selling-calendar-footer">
-       <small aria-live="polite">{months.length?`${months.length} selected`:'Select one or more months'}</small>
-       <button type="button" className="batch-text-button" onClick={closeCalendar}>Done</button>
-      </div>
-     </div>
-    </details>:<>
+    {normal.mode==='months'?<SellingScheduleMonthPicker selectedMonths={months} today={today} minMonth={currentMonth} onToggle={toggleMonth}/>:<>
      <label className="selling-toolbar-date"><span>Starts</span><input aria-label="Start date" type="date" min={today} value={normal.start} onChange={event=>changeDate({...normal,start:event.currentTarget.value})}/></label>
      {normal.mode==='custom'
       ? <label className="selling-toolbar-date"><span>Ends</span><input aria-label="End date" type="date" min={normal.start||today} value={normal.end} onChange={event=>changeDate({...normal,end:event.currentTarget.value})}/></label>

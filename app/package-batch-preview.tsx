@@ -21,6 +21,7 @@ import {duplicateInventory,MAX_INVENTORY_ITEMS} from './inventory-items';
 import {adjustedPrices} from './pricing-evidence';
 import {marketDate,type MarketCode} from './markets';
 import {PackageSellingSchedule} from './package-selling-schedule';
+import {SellingSchedulePriceButtons} from './package-selling-schedule-controls';
 import {batchCreatePayload,submitBatch,type BatchSaveJournal} from './package-batch-save';
 const monthLabel=(m:string)=>new Date(m+'-01T00:00:00Z').toLocaleDateString('en-GB',{month:'short',year:'numeric',timeZone:'UTC'});
 const isEarlyBird=(dates:BatchDates)=>dates.compact&&dates.normal.mode==='custom';
@@ -28,12 +29,6 @@ const scheduleMode=({dates,mode}:CreateDraftSchedule)=>isEarlyBird(dates)&&mode=
 const compactSamePrice=(schedule:CreateDraftSchedule)=>!!schedule.dates.compact&&scheduleMode(schedule)==='uniform';
 const uniformSource=(schedule:CreateDraftSchedule)=>schedule.source||'normal_1_15';
 
-function PriceModeButtons({mode,periodMode,onChange}:{mode:CreateDraftSchedule['mode'];periodMode:'normal_campaign'|'split_normal';onChange:(value:CreateDraftSchedule['mode'])=>void}){
- return <div className="selling-mode selling-price-mode" role="group" aria-label="Package pricing">
-  <button type="button" aria-pressed={mode==='uniform'} onClick={()=>onChange('uniform')}>Same Price Every Day</button>
-  <button type="button" aria-pressed={mode===periodMode} onClick={()=>onChange(periodMode)}>Normal Day Price &amp; Campaign Day Price</button>
- </div>;
-}
 export function BatchDatesEditor({value,onChange,showCampaign}:{value:BatchDates;onChange:(v:BatchDates)=>void;showCampaign:boolean}){
  const n=value.normal,c=value.campaign;
  const normal=(patch:Partial<BatchDates['normal']>)=>onChange({...value,normal:{...n,...patch}});
@@ -312,7 +307,7 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   const chooseSource=mode==='uniform'&&!compact;
   const updateMode=(next:Schedule['mode'])=>onChange({...value,mode:next});
   const pricingOptions=<div className={compact?'selling-toolbar-pricing':'batch-fields'}>
-   {compact?<PriceModeButtons mode={mode} periodMode={periodMode} onChange={updateMode}/>
+   {compact?<SellingSchedulePriceButtons samePrice={mode==='uniform'} onChange={same=>updateMode(same?'uniform':periodMode)}/>
    :<label>Package pricing
     <select aria-label="Package pricing" value={mode} onChange={event=>updateMode(event.currentTarget.value as Schedule['mode'])}>
      {PACKAGE_PRICING_MODES.map(option=><option key={option} value={option}>{pricingModeLabels[option]}</option>)}
@@ -349,8 +344,8 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
  </>}
  {rows.filter(p=>p.id===expanded&&journal?.results[p.id]?.kind==='rejected').map(p=>{const issues=rowIssues(p,false);return <div className="batch-panel batch-editor" key={p.id} ref={editorRef}><button type="button" className="batch-close" aria-label="Close Package Editor" onClick={()=>{setExpanded(null);setError('');}}>×</button><h3>Edit {p.name||'Package'}</h3><p className="batch-muted">Changes are kept in this batch as you edit.</p>{journal?.results[p.id]?.kind==='rejected'&&<p role="alert" className="batch-error">{journal.results[p.id].message} This package was not created.</p>}<label>Package Name<input aria-label="Package Name" aria-invalid={issues.some(i=>i.startsWith('Package Name'))} value={p.name} onChange={e=>patch(p.id,{name:e.target.value})}/>{showIssue(issues,i=>i.startsWith('Package Name'))}</label>
  <div className="batch-fields">
- {p.dates?.compact?<PriceModeButtons mode={p.pricingMode??'split_normal'} periodMode={isEarlyBird(p.dates)?'normal_campaign':'split_normal'}
-  onChange={mode=>{if(mode!==p.pricingMode)patch(p.id,applyBatchPricing(p,mode,mode==='uniform'?'normal_1_15':undefined));}}/>
+ {p.dates?.compact?<SellingSchedulePriceButtons samePrice={p.pricingMode==='uniform'} onChange={same=>
+  patch(p.id,applyBatchPricing(p,same?'uniform':isEarlyBird(p.dates!)?'normal_campaign':'split_normal',same?'normal_1_15':undefined))}/>
   : <label>Package Pricing<select aria-label="Package Pricing" value={p.pricingMode==='uniform'?'uniform':'split_normal'} onChange={e=>{if(e.target.value==='split_normal')patch(p.id,applyBatchPricing(p,'split_normal'));else patch(p.id,{pricingMode:'uniform',threePeriodPrices:structuredClone(p.threePeriodPrices??p.prices),priceApplication:undefined});}}>{PACKAGE_PRICING_MODES.map(mode=><option key={mode} value={mode}>{pricingModeLabels[mode]}</option>)}</select></label>}
  {p.pricingMode==='uniform'&&!p.dates?.compact&&<label>Whole-month Price From<select aria-label="Whole-month Price From" value={p.priceApplication?.sourcePeriod??''} onChange={e=>{try{patch(p.id,applyBatchPricing(p,'uniform',e.target.value as PriceSourcePeriod));setError('');}catch(err){setError((err as Error).message);}}}><option value="">Select a price</option>{PRICE_SOURCE_PERIODS.map(period=><option key={period} value={period}>{pricingPeriodLabels[period]}</option>)}</select></label>}
  </div>

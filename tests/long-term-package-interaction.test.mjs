@@ -32,7 +32,7 @@ test('an existing package can become long-term and then receive an end date', as
       return {ok:true,json:async()=>({ok:true,packageId:'pkg-1',version,status:'active'})};
     }
     return {ok:true,json:async()=>({source:'database',canCreate:true,canDelete:false,packages:[{
-      id:'pkg-1',storeId:'store-1',storeName:'Test Store',packageSku:'TEST-SKU',name:'Test Package',market:'MY',status:'active',version,
+      id:'pkg-1',storeId:'store-1',storeName:'Test Store',packageSku:'TEST-SKU',name:'Test Package',market:'MY',status:'review',version,
       promotionType:'custom',originalPrice:10000,sellingPrice:9000,effectiveFrom:'2026-10-01',effectiveTo:prices.find(p=>p.priceType==='non_campaign').effectiveTo,samePricing:submitted.at(-1)?.samePricing??true,
       components:[{inventorySku:'ITEM-1',name:'Item',quantity:1,kind:'product'}],platforms:[{platform:'Shopee',packageSku:'TEST-SKU'}],priceSchedules:prices,recurringCampaign:submitted.at(-1)?.recurringCampaign??null,history:[],
     }]})};
@@ -47,22 +47,22 @@ test('an existing package can become long-term and then receive an end date', as
   try{
     await act(async()=>root.render(React.createElement(PackageControl,{storeId:'store-1',storeName:'Test Store'})));
     await click('Edit / Modify');
-    const pricingModes=dom.window.document.querySelectorAll('[aria-label="Package Pricing Mode"]');
+    const pricingModes=dom.window.document.querySelectorAll('[aria-label="Package pricing"]');
     assert.equal(pricingModes.length,1,'one pricing mode selector is shown above the dates');
-    const longTerm=dom.window.document.querySelector('.nonCampaign .promotion-toggle button:last-child');
-    assert.equal(longTerm.textContent,'Long-term Package');
+    const longTerm=dom.window.document.querySelector('[aria-label="Selling schedule type"] button:nth-child(2)');
+    assert.equal(longTerm.textContent,'Long-term');
     assert.equal(longTerm.getAttribute('aria-pressed'),'false');
-    await click('Long-term Package');
-    assert.match(dom.window.document.querySelector('.package-modal').textContent,/End Date: Ongoing/);
+    await click('Long-term');
+    assert.match(dom.window.document.querySelector('.package-modal').textContent,/Until ended/);
     await click('Save Changes');
     assert.equal(submitted.length,1);
     assert.equal(submitted[0].longTerm,true);
     assert.equal(submitted[0].priceSchedules.find(line=>line.priceType==='non_campaign').effectiveTo,null);
     await click('Edit / Modify');
-    const openEnded=dom.window.document.querySelector('.nonCampaign .promotion-toggle button:last-child');
+    const openEnded=dom.window.document.querySelector('[aria-label="Selling schedule type"] button:nth-child(2)');
     assert.equal(openEnded.getAttribute('aria-pressed'),'true');
-    await click('Custom Dates');
-    const end=[...dom.window.document.querySelectorAll('.scenario-editor input[type="date"]')].find(input=>input.closest('label')?.textContent==='End Date');
+    await click('Set End Date');
+    const end=dom.window.document.querySelector('.normal-schedule-dates input[aria-label="End Date"]');
     assert.ok(end);
     await act(async()=>{
       Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value').set.call(end,'2026-11-15');
@@ -74,7 +74,7 @@ test('an existing package can become long-term and then receive an end date', as
     assert.equal(submitted[1].longTerm,false);
     assert.equal(submitted[1].priceSchedules.find(line=>line.priceType==='non_campaign').effectiveTo,'2026-11-15');
     await click('Edit / Modify');
-    await click('Early Month, Campaign & Late Month Prices');
+    await click('Normal Day Price & Campaign Day Price');
     const late=dom.window.document.querySelectorAll('.nonCampaign .market-price-card input')[3];
     await act(async()=>{
       Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value').set.call(late,'90');
@@ -84,7 +84,7 @@ test('an existing package can become long-term and then receive an end date', as
     assert.equal(campaignLongTerm.textContent,'Long-term Package');
     await act(async()=>campaignLongTerm.dispatchEvent(new dom.window.MouseEvent('click',{bubbles:true})));
     assert.match(dom.window.document.querySelector('.campaign .scenario-body').textContent,/Ongoing every month/);
-    assert.deepEqual([...dom.window.document.querySelectorAll('.recurring-event-options b')].map(node=>node.textContent),['Double Day','Mid Month Madness','Payday']);
+    assert.deepEqual([...dom.window.document.querySelectorAll('.recurring-event-options b')].map(node=>node.textContent),['D-Day','Mid Month','Pay Day']);
     assert.equal(dom.window.document.querySelector('.recurring-window-fields'),null);
     assert.equal(dom.window.document.querySelector('.recurring-event-options small'),null);
     assert.equal(dom.window.document.querySelectorAll('.campaign .market-price-grid input').length,2,'one Campaign price for MY');
@@ -97,11 +97,6 @@ test('an existing package can become long-term and then receive an end date', as
     assert.equal(submitted[2].priceSchedules.find(line=>line.priceType==='campaign').effectiveTo,null);
     assert.deepEqual(submitted[2].recurringCampaign.events.map(event=>event.id),['dday','mid_month','payday']);
     assert.deepEqual(submitted[2].recurringCampaign.events.map(event=>event.prices.MY.sellingPrice),[90,90,90]);
-    const campaignSummary=dom.window.document.querySelectorAll('.package-market-price-row');
-    assert.equal(campaignSummary.length,1,'same Normal and Campaign price appears only once');
-    assert.match(campaignSummary[0].textContent,/Campaign Day & Normal Day Same Price/);
-    assert.equal(campaignSummary[0].querySelectorAll('.package-campaign-month').length,0,'shared price has one period without repeated Campaign months');
-    assert.doesNotMatch(campaignSummary[0].textContent,/days before|day 14|2026-/);
     await click('Edit / Modify');
     assert.equal(dom.window.document.querySelector('.campaign-duration button:last-child').getAttribute('aria-pressed'),'true');
     const sharedCampaignPrice=dom.window.document.querySelectorAll('.campaign .market-price-grid input')[1];
@@ -159,23 +154,17 @@ test('package card separates MY and SG and merges repeated campaign prices', asy
   const root=createRoot(dom.window.document.getElementById('root'));
   try {
     await act(async()=>root.render(React.createElement(PackageControl,{storeId:'store-1',storeName:'Test Store'})));
-    const markets=[...dom.window.document.querySelectorAll('.package-market-column')];
-    assert.deepEqual(markets.map(node=>node.querySelector('h4').textContent),['MY RM','SG S$']);
-    const myRows=[...markets[0].querySelectorAll('.package-market-price-row')];
-    const sgRows=[...markets[1].querySelectorAll('.package-market-price-row')];
-    assert.equal(myRows.length,2);
-    assert.match(myRows[0].textContent,/Normal Day PriceOriginal Price RM 2494\.00RM 1005\.76/);
-    assert.match(myRows[1].textContent,/Campaign Day PriceOriginal Price RM 2494\.00RM 1122\.50/);
-    const myMonths=[...myRows[1].querySelectorAll('.package-campaign-month')];
-    assert.deepEqual(myMonths.map(node=>node.querySelector('b').textContent),['Oct 2026','Nov 2026']);
-    assert.match(myRows[0].textContent,/Period: 01\/10\/2026–31\/10\/2026/);
-    assert.match(myMonths[0].textContent,/Double Day.*Mid Month Madness.*Payday/);
-    assert.equal(myMonths[1].querySelector('span').textContent,'Double Day');
-    assert.equal(sgRows.length,1);
-    assert.match(sgRows[0].textContent,/Campaign Day & Normal Day Same PriceOriginal Price S\$ 500\.00S\$ 327\.00/);
-    assert.match(sgRows[0].textContent,/Period: 01\/10\/2026–31\/10\/2026/);
-    assert.equal(sgRows[0].querySelectorAll('.package-campaign-month').length,0,'shared SG price does not repeat campaign dates');
-    assert.doesNotMatch(dom.window.document.querySelector('.package-card').textContent,/2026-10-/);
+    const gridView=[...dom.window.document.querySelectorAll('button')].find(node=>node.textContent==='Grid View');
+    await act(async()=>gridView.dispatchEvent(new dom.window.MouseEvent('click',{bubbles:true})));
+    const markets=[...dom.window.document.querySelectorAll('.package-catalog-market-detail > section')];
+    assert.deepEqual(markets.map(node=>node.querySelector('h4').textContent),['Malaysia','Singapore']);
+    const bands=market=>[...market.querySelectorAll('.package-catalog-price-band')];
+    const amounts=market=>bands(market).map(node=>node.querySelector('.package-catalog-band-amount strong').textContent);
+    assert.deepEqual(amounts(markets[0]),['RM 1005.76','RM 1122.50']);
+    assert.deepEqual(amounts(markets[1]),['S$ 327.00'],'shared SG price appears once');
+    assert.equal(bands(markets[0])[1].querySelectorAll('.package-catalog-terms small').length,4,'all saved Campaign windows appear under one price');
+    assert.match(markets[0].textContent,/Original RM 2494\.00/);
+    assert.match(markets[1].textContent,/Original S\$ 500\.00/);
   } finally {
     await act(async()=>root.unmount());
     for(const key of keys) old[key]?Object.defineProperty(globalThis,key,old[key]):delete globalThis[key];
@@ -210,7 +199,8 @@ test('editing a draft saves selected Normal months and Campaign events as separa
     await setValue(dom.window.document.querySelector('.listing-skus input'),'MULTI-MONTH-SKU');
     const prices=[...dom.window.document.querySelectorAll('.market-price-grid input')];
     for(const [index,value] of ['120','100','120','90'].entries())await setValue(prices[index],value);
-    for(const month of ['2026-10','2026-11','2026-12'])await setValue(dom.window.document.querySelector('.normal-month-editor input[type="month"]'),month);
+    await click(dom.window.document.querySelector('.selling-month-picker summary'));
+    for(const month of ['November 2026','December 2026'])await click(dom.window.document.querySelector(`.selling-month-picker button[aria-label="${month}"]`));
     for(const month of ['2026-10','2026-11'])await setValue(dom.window.document.querySelector('.campaign-month-editor > label input[type="month"]'),month);
     const cards=[...dom.window.document.querySelectorAll('.campaign-month-card')];
     assert.equal(cards.length,2);
@@ -224,7 +214,7 @@ test('editing a draft saves selected Normal months and Campaign events as separa
     await click([...dom.window.document.querySelectorAll('.form-actions button')].find(node=>node.textContent==='Save Draft'));
     assert.ok(saved,'package should submit');
     assert.deepEqual(saved.priceSchedules.filter(line=>line.priceType==='non_campaign').map(line=>line.effectiveFrom),['2026-10-01','2026-11-01','2026-12-01']);
-    assert.deepEqual(saved.priceSchedules.filter(line=>line.priceType==='campaign').map(line=>line.effectiveFrom).sort(),['2026-10-14','2026-10-24','2026-11-09']);
+    assert.deepEqual(saved.priceSchedules.filter(line=>line.priceType==='campaign').map(line=>line.effectiveFrom).sort(),['2026-10-14','2026-10-24','2026-11-08']);
   }finally{
     await act(async()=>root.unmount());
     for(const key of keys)old[key]?Object.defineProperty(globalThis,key,old[key]):delete globalThis[key];

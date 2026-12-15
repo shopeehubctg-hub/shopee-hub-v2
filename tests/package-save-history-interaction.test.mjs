@@ -80,8 +80,8 @@ test('Save Changes refreshes and auto-opens metadata-only history without crashi
     };
     await act(async () => click('Edit / Modify'));
     assert.ok(dom.window.document.querySelector('.package-modal'));
-    const pricingMode = [...dom.window.document.querySelectorAll('[aria-label="Package Pricing Mode"] button')]
-      .find(button => button.textContent === 'Same Price All Month');
+    const pricingMode = [...dom.window.document.querySelectorAll('[aria-label="Package pricing"] button')]
+      .find(button => button.textContent === 'Same Price Every Day');
     assert.equal(pricingMode?.getAttribute('aria-pressed'), 'true');
     assert.equal(pricingMode.disabled, true, 'saved pricing mode is locked');
     assert.equal(dom.window.document.querySelector('.scenario-editor.campaign'), null, 'same pricing hides the Campaign card');
@@ -168,7 +168,7 @@ test('View History opens a legacy metadata-only package without editing it', asy
   }
 });
 
-test('adding a Campaign month preserves existing per-market prices', async t => {
+test('adding a Campaign month preserves saved Normal fragments and per-market prices', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-05T03:00:00Z') });
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'https://local.test/' });
   const keys = ['window', 'document', 'navigator', 'HTMLElement', 'Event', 'MouseEvent', 'fetch'];
@@ -179,10 +179,12 @@ test('adding a Campaign month preserves existing per-market prices', async t => 
   })) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const priceSchedules = [
-    { market: 'MY', priceType: 'non_campaign', originalPrice: 500, sellingPrice: 450, promotionType: 'monthly', effectiveFrom: '2026-10-01', effectiveTo: '2026-10-31' },
+    { market: 'MY', priceType: 'non_campaign', originalPrice: 500, sellingPrice: 450, promotionType: 'monthly', effectiveFrom: '2026-10-01', effectiveTo: '2026-10-18' },
+    { market: 'MY', priceType: 'non_campaign', originalPrice: 500, sellingPrice: 430, promotionType: 'monthly', effectiveFrom: '2026-10-21', effectiveTo: '2026-10-28' },
     { market: 'MY', priceType: 'campaign', originalPrice: 500, sellingPrice: 460, promotionType: 'custom', effectiveFrom: '2026-10-08', effectiveTo: '2026-10-10' },
     { market: 'MY', priceType: 'campaign', originalPrice: 500, sellingPrice: 440, promotionType: 'custom', effectiveFrom: '2026-10-24', effectiveTo: '2026-10-25' },
-    { market: 'SG', priceType: 'non_campaign', originalPrice: 300, sellingPrice: 270, promotionType: 'monthly', effectiveFrom: '2026-10-01', effectiveTo: '2026-10-31' },
+    { market: 'SG', priceType: 'non_campaign', originalPrice: 300, sellingPrice: 270, promotionType: 'monthly', effectiveFrom: '2026-10-01', effectiveTo: '2026-10-18' },
+    { market: 'SG', priceType: 'non_campaign', originalPrice: 300, sellingPrice: 250, promotionType: 'monthly', effectiveFrom: '2026-10-21', effectiveTo: '2026-10-28' },
     { market: 'SG', priceType: 'campaign', originalPrice: 300, sellingPrice: 240, promotionType: 'custom', effectiveFrom: '2026-10-24', effectiveTo: '2026-10-25' },
     { market: 'SG', priceType: 'campaign', originalPrice: 300, sellingPrice: 260, promotionType: 'custom', effectiveFrom: '2026-10-08', effectiveTo: '2026-10-10' },
   ];
@@ -211,16 +213,16 @@ test('adding a Campaign month preserves existing per-market prices', async t => 
     };
     await act(async () => click('Edit / Modify'));
     assert.ok(dom.window.document.querySelector('.scenario-editor.campaign'), 'different prices show Campaign editing');
-    const uniformMode = [...dom.window.document.querySelectorAll('[aria-label="Package Pricing Mode"] button')]
-      .find(button => button.textContent === 'Same Price All Month');
+    const uniformMode = [...dom.window.document.querySelectorAll('[aria-label="Package pricing"] button')]
+      .find(button => button.textContent === 'Same Price Every Day');
     assert.equal(uniformMode?.getAttribute('aria-pressed'), 'false');
     assert.match(dom.window.document.querySelector('.campaign-month-editor').textContent, /October 2026/);
     await act(async () => click('+ Add Campaign Month'));
     const november = [...dom.window.document.querySelectorAll('.campaign-month-card')].find(card => card.textContent.includes('November 2026'));
-    const payday = [...november.querySelectorAll('label')].find(label => label.textContent.includes('Payday'));
+    const payday = [...november.querySelectorAll('label')].find(label => label.textContent.includes('Pay Day'));
     await act(async () => payday.querySelector('input').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
     await act(async () => click('Save Changes'));
-    assert.deepEqual(savedRequest.priceSchedules.filter(line => line.market === 'MY' && line.priceType === 'non_campaign').map(line => [line.effectiveFrom, line.effectiveTo]), [['2026-10-01','2026-10-31'],['2026-11-01','2026-11-30']]);
+    assert.deepEqual(savedRequest.priceSchedules.filter(line => line.market === 'MY' && line.priceType === 'non_campaign').map(line => [line.effectiveFrom, line.effectiveTo, line.sellingPrice]), [['2026-10-01','2026-10-18','450'],['2026-10-21','2026-10-28','430'],['2026-11-01','2026-11-30','450']]);
     assert.deepEqual(savedRequest.priceSchedules.filter(line => line.market === 'MY' && line.priceType === 'campaign').map(line => [line.effectiveFrom, line.effectiveTo, line.sellingPrice]), [
       ['2026-10-08', '2026-10-10', '460'],
       ['2026-10-24', '2026-10-25', '440'],

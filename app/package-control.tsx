@@ -7,7 +7,7 @@ import { PackageImageFields, type PackageImageSelection, type PackageImageValida
 import { packageImageDestination } from "./package-image-destination";
 import { PACKAGE_IMAGE_SLOTS, packageImageMarkets, packageImageSlotTarget, type PackageImageSlot } from "./package-image-markets";
 import "./pricing-periods.css";
-import {PACKAGE_PRICING_MODES,PRICE_SOURCE_PERIODS,type PriceApplication,type PriceSourcePeriod,pricingMode,pricingModeLabels,readNormalMonthlyRule,pricingPeriodLabels,snapshotPeriod,type PricingMode} from "./pricing-periods";
+import {type PriceApplication,pricingMode,readNormalMonthlyRule,pricingPeriodLabels,snapshotPeriod,type PricingMode} from "./pricing-periods";
 import "./package-repricing.css";
 import {changedPackageStart,startedPackageDates} from "./package-start-date-policy";
 import {expiredPackageMessage} from "./package-lifecycle";
@@ -18,6 +18,7 @@ import type {PricingEvidence} from "./pricing-evidence";
 import {InventorySkuPicker} from "./inventory-sku-picker";
 import type {CalculatorBatch} from "./calculator-batch-entry";
 import {PackageBatchPreview} from "./package-batch-preview";
+import {SellingScheduleMonthPicker,SellingSchedulePriceButtons,SellingScheduleTypeButtons,sellingCampaignLabels,sellingDateRangeLabel,type SellingScheduleType} from "./package-selling-schedule-controls";
 import {createDraftKey,readCreateDraft,type CreateDraft} from "./package-create-draft";
 import {PackageBulkImages, type BulkImageAssignment} from "./package-bulk-images";
 import {checkPackageImageFolders} from "./package-image-readiness";
@@ -573,21 +574,46 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     setPlatforms(current=>current.filter((_,itemIndex)=>itemIndex!==index));
   }
 
-  function updatePromotionMonth(period:"nonCampaign"|"campaign",month:string) {
-    const dates = period==="campaign"?campaignDates(month,form.campaign.campaignEvents[0]??"dday"):monthDates(month);
-    setForm(current=>({...current,[period]:{...current[period],promotionMonth:month,effectiveFrom:dates.from,effectiveTo:dates.to}}));
-    if(period==="nonCampaign")setNonCampaignMonths(month?[month]:[]);
+  function setSellingScheduleType(type:SellingScheduleType) {
+    if(type==="months"){
+      const month=form.nonCampaign.promotionMonth||form.nonCampaign.effectiveFrom.slice(0,7);
+      if(month)setNonCampaignMonths(current=>current.length?current:[month]);
+      setForm(current=>{
+        const dates=monthDates(month);
+        return {...current,longTerm:false,nonCampaign:{...current.nonCampaign,promotionType:"monthly",promotionMonth:month,effectiveFrom:dates.from,effectiveTo:dates.to}};
+      });
+    } else {
+      setForm(current=>({...current,longTerm:type==="long",nonCampaign:{...current.nonCampaign,promotionType:"custom",
+        ...(type==="long"?{effectiveFrom:current.nonCampaign.effectiveFrom||monthDates(current.nonCampaign.promotionMonth).from,effectiveTo:""}:{})
+      }}));
+    }
   }
 
-  function updateCampaignEvent(campaignEvent:CampaignEvent) {
-    setForm(current=>{
-      const selected=current.campaign.campaignEvents.includes(campaignEvent)
-        ? current.campaign.campaignEvents.filter(item=>item!==campaignEvent)
-        : [...current.campaign.campaignEvents,campaignEvent];
-      const campaignEvents=selected.length?selected:[campaignEvent];
-      const dates=campaignDates(current.campaign.promotionMonth,campaignEvents[0]);
-      return {...current,campaign:{...current.campaign,campaignEvents,effectiveFrom:dates.from,effectiveTo:dates.to}};
-    });
+  function setNormalEndDate() {
+    const today=marketDate(marketFromPlatform(editingStore?.platform??storePlatform));
+    setForm(current=>({...current,longTerm:false,nonCampaign:{...current.nonCampaign,promotionType:"custom",
+      effectiveTo:today<current.nonCampaign.effectiveFrom?current.nonCampaign.effectiveFrom:today}}));
+  }
+
+  function toggleSellingMonth(month:string) {
+    const months=nonCampaignMonths.includes(month)?nonCampaignMonths.filter(value=>value!==month):[...nonCampaignMonths,month].sort();
+    setNonCampaignMonths(months);
+    setForm(current=>({...current,nonCampaign:{...current.nonCampaign,promotionMonth:months[0]??"",
+      effectiveFrom:normalStart||monthDates(months[0]??"").from,effectiveTo:monthDates(months.at(-1)??"").to}}));
+  }
+
+  function setSellingPriceMode(samePrice:boolean) {
+    if(samePrice){
+      setThreePeriodPrices(structuredClone(form.prices));
+      setPriceApplication(hasCalculatorRecommendations?{mode:"uniform",sourcePeriod:"normal_1_15"}:undefined);
+    } else {
+      setThreePeriodPrices(null);
+      setPriceApplication(undefined);
+    }
+    setForm(current=>({...current,pricingMode:samePrice?"uniform":"split_normal",samePricing:samePrice,
+      campaignLongTerm:samePrice?false:current.campaignLongTerm,
+      prices:!samePrice&&threePeriodPrices?threePeriodPrices:current.prices,
+    }));
   }
 
   function toggleMarket(market:MarketName) {
@@ -623,9 +649,9 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   function recurringCampaignEditor() {
     return <div className="recurring-campaign-editor">
       <div className="date-fields"><label>Start Date<input type="date" disabled={Boolean(campaignStart)} value={form.campaign.effectiveFrom} onChange={event=>setForm(current=>({...current,campaign:{...current.campaign,effectiveFrom:event.target.value}}))}/></label><span>Ongoing every month</span></div>
-      <fieldset className="recurring-event-options"><legend>Campaign Events · Multi-Select</legend>{recurringEvents.map(event=>{
+      <fieldset className="recurring-event-options"><legend>Campaign days</legend>{recurringEvents.map(event=>{
         const selected=form.campaign.campaignEvents.includes(event.id);
-        return <label className={`recurring-event${selected?" selected":""}`} key={event.id}><input type="checkbox" checked={selected} onChange={()=>setForm(current=>({...current,campaign:{...current.campaign,campaignEvents:selected?current.campaign.campaignEvents.filter(id=>id!==event.id):[...current.campaign.campaignEvents,event.id]}}))}/><b>{recurringEventLabels[event.id]}</b></label>;
+        return <label className={`recurring-event${selected?" selected":""}`} key={event.id}><input type="checkbox" checked={selected} onChange={()=>setForm(current=>({...current,campaign:{...current.campaign,campaignEvents:selected?current.campaign.campaignEvents.filter(id=>id!==event.id):[...current.campaign.campaignEvents,event.id]}}))}/><b>{sellingCampaignLabels[event.id]}</b></label>;
       })}</fieldset>
       {editingPackageId&&<div className="recurring-end-date-control">{showRecurringEndDate||form.campaign.effectiveTo?<><label>End Date<input type="date" value={form.campaign.effectiveTo} min={form.campaign.effectiveFrom} onChange={event=>setForm(current=>({...current,campaign:{...current.campaign,effectiveTo:event.target.value}}))}/></label><button type="button" onClick={()=>{setShowRecurringEndDate(false);setForm(current=>({...current,campaign:{...current.campaign,effectiveTo:""}}));}}>Keep Ongoing</button></>:<button type="button" onClick={()=>setShowRecurringEndDate(true)}>Set End Date</button>}</div>}
     </div>;
@@ -633,7 +659,6 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
 
   function finiteCampaignEditor() {
     const events:CampaignEvent[]=["dday","mid_month","payday"];
-    const labels:Record<CampaignEvent,string>={dday:"Double Day",mid_month:"Mid Month Madness",payday:"Payday"};
     const addSelectedMonth=(month:string)=>{
       if(!month||campaignMonths.includes(month)||campaignStart&&month<campaignStart.slice(0,7))return;
       setCampaignMonths(current=>[...current,month].sort());
@@ -659,10 +684,10 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
         const monthName=new Date(month+"-01T00:00:00Z").toLocaleString("en-US",{month:"long",year:"numeric",timeZone:"UTC"});
         return <div className="campaign-month-card" key={month}>
           <div className="campaign-month-head"><strong>{monthName}</strong><button type="button" onClick={()=>{setCampaignMonths(current=>current.filter(value=>value!==month));setCampaignPeriods(current=>current.filter(period=>campaignPeriodMonth(period.effectiveFrom,period.effectiveTo)!==month));}} disabled={Boolean(campaignStart&&month===campaignStart.slice(0,7))} aria-label={"Remove "+month+" Campaign month"}>Remove month</button></div>
-          <fieldset><legend>Campaign Events · Multi-Select</legend>{events.map(event=>{
+          <fieldset><legend>Campaign days</legend>{events.map(event=>{
             const dates=campaignDates(month,event);
             const matching=monthPeriods.find(period=>campaignEventForDates(period.effectiveFrom,period.effectiveTo)===event);
-            return <label key={event} className={matching?"selected":""}><input type="checkbox" checked={Boolean(matching)} disabled={Boolean(campaignStart&&(matching?.effectiveFrom??dates.from)<=campaignStart)} onChange={()=>setCampaignPeriods(current=>matching?current.filter(period=>period!==matching):[...current.filter(period=>campaignEventForDates(period.effectiveFrom,period.effectiveTo)||!(campaignPeriodMonth(period.effectiveFrom,period.effectiveTo)===month||period.effectiveFrom<=dates.to&&dates.from<=period.effectiveTo)),{effectiveFrom:dates.from,effectiveTo:dates.to}])}/><span><b>{labels[event]}</b></span></label>;
+            return <label key={event} className={matching?"selected":""}><input type="checkbox" checked={Boolean(matching)} disabled={Boolean(campaignStart&&(matching?.effectiveFrom??dates.from)<=campaignStart)} onChange={()=>setCampaignPeriods(current=>matching?current.filter(period=>period!==matching):[...current.filter(period=>campaignEventForDates(period.effectiveFrom,period.effectiveTo)||!(campaignPeriodMonth(period.effectiveFrom,period.effectiveTo)===month||period.effectiveFrom<=dates.to&&dates.from<=period.effectiveTo)),{effectiveFrom:dates.from,effectiveTo:dates.to}])}/><span><b>{sellingCampaignLabels[event]}</b><small>{sellingDateRangeLabel(matching?.effectiveFrom??dates.from,matching?.effectiveTo??dates.to)}</small></span></label>;
           })}</fieldset>
         </div>;
       })}
@@ -676,10 +701,18 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     const existingMarkets=lockedOriginal ? form.markets.filter(market=>lockedMarkets.has(market)) : form.markets;
     existingMarkets.forEach(market=>{
       const nonCampaign:PriceScheduleInput={market,priceType:"non_campaign",originalPrice:form.prices[market].nonCampaignOriginal,sellingPrice:form.prices[market].nonCampaignSelling,promotionType:form.nonCampaign.promotionType,effectiveFrom:form.nonCampaign.effectiveFrom,effectiveTo:form.longTerm?null:form.nonCampaign.effectiveTo};
-      const normalLines=form.longTerm||form.nonCampaign.promotionType!=="monthly"?[nonCampaign]:nonCampaignMonths.map(month=>{
-        const existing=savedDateOrigin?.prices.find(line=>line.market===market&&line.priceType==="non_campaign"&&line.effectiveFrom.slice(0,7)===month);
+      const savedNormal=savedDateOrigin?.prices.filter(line=>line.market===market&&line.priceType==="non_campaign")??[];
+      const baseline=savedNormal[0];
+      const originalChanged=baseline&&Number(nonCampaign.originalPrice)!==baseline.originalPrice;
+      const priceChanged=baseline&&Number(nonCampaign.sellingPrice)!==baseline.sellingPrice;
+      const normalLines=form.longTerm||form.nonCampaign.promotionType!=="monthly"?[nonCampaign]:nonCampaignMonths.flatMap(month=>{
+        const existing=savedNormal.filter(line=>line.promotionType==="monthly"&&line.effectiveFrom.slice(0,7)===month);
+        if(existing.length)return existing.map(line=>({...line,
+          originalPrice:originalChanged?nonCampaign.originalPrice:String(line.originalPrice),
+          sellingPrice:priceChanged?nonCampaign.sellingPrice:String(line.sellingPrice),
+        }));
         const range=monthDates(month);
-        return {...nonCampaign,promotionType:"monthly" as const,effectiveFrom:existing?.effectiveFrom??range.from,effectiveTo:range.to};
+        return [{...nonCampaign,promotionType:"monthly" as const,effectiveFrom:range.from,effectiveTo:range.to}];
       });
       schedules.push(...normalLines);
       if(withoutCampaign)return;
@@ -790,7 +823,6 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       }
     }
 
-    if(form.samePricing&&hasCalculatorRecommendations&&threePeriodPrices&&!priceApplication)addError("Pricing & Promotion","Choose which price to use for the whole month.");
     form.markets.forEach(market=>{
       const validatePrice=(label:string,originalValue:string,sellingValue:string)=>{
         const original=Number(originalValue);
@@ -1124,7 +1156,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       }])) as RecurringEventDraft["prices"]};
     }));
     const finiteCampaignPeriods=sourceSchedules.filter(line=>line.market===markets[0]&&line.priceType==="campaign").map(line=>({effectiveFrom:line.effectiveFrom,effectiveTo:line.effectiveTo??"",originalFrom:line.effectiveFrom,originalTo:line.effectiveTo??""}));
-    setNonCampaignMonths(sourceSchedules.filter(line=>line.market===markets[0]&&line.priceType==="non_campaign"&&line.promotionType==="monthly").map(line=>line.effectiveFrom.slice(0,7)).sort());
+    setNonCampaignMonths([...new Set(sourceSchedules.filter(line=>line.market===markets[0]&&line.priceType==="non_campaign"&&line.promotionType==="monthly").map(line=>line.effectiveFrom.slice(0,7)))].sort());
     setCampaignPeriods(finiteCampaignPeriods);
     setCampaignMonths([...new Set(finiteCampaignPeriods.map(period=>campaignPeriodMonth(period.effectiveFrom,period.effectiveTo)).filter(Boolean))].sort());
     setEditingPackageId(stored ? item.id : null);
@@ -1557,30 +1589,40 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
         </div>}
       </section>
 
-      <section className="form-section pricing-section"><div className="form-section-title"><span>2</span><div><h4>Pricing & Promotion Periods</h4><p>{withoutCampaign?"Normal prices apply every day":form.samePricing?"Set one price and period for both day types":"Set Non-Campaign and Campaign prices for each market"}</p></div></div>
+      <section className="form-section pricing-section">
+        <div className="package-selling-schedule">
+          <div className="selling-toolbar">
+            <h4>Selling Schedule</h4>
+            <SellingScheduleTypeButtons value={form.longTerm?"long":form.nonCampaign.promotionType==="monthly"?"months":"custom"}
+              monthlyDisabled={Boolean(normalStart&&(form.nonCampaign.promotionType!=="monthly"||form.longTerm))}
+              onChange={setSellingScheduleType}/>
+            {!form.longTerm&&form.nonCampaign.promotionType==="monthly"?
+              <SellingScheduleMonthPicker selectedMonths={nonCampaignMonths} today={marketDate(marketFromPlatform(editingStore?.platform??storePlatform))}
+                minMonth={normalStart?.slice(0,7)} lockedMonth={normalStart?.slice(0,7)} onToggle={toggleSellingMonth}/>
+              :<div className="selling-toolbar-fields normal-schedule-dates">
+                <label className="selling-toolbar-date"><span>Starts</span><input aria-label="Start Date" type="date" disabled={Boolean(normalStart)}
+                  value={form.nonCampaign.effectiveFrom} onChange={event=>setForm({...form,nonCampaign:{...form.nonCampaign,effectiveFrom:event.target.value}})}/></label>
+                {form.longTerm?<><span className="selling-until-ended">Until ended</span>{editingPackageId&&<button type="button" onClick={setNormalEndDate}>Set End Date</button>}</>
+                 :<label className="selling-toolbar-date"><span>Ends</span><input aria-label="End Date" type="date" value={form.nonCampaign.effectiveTo}
+                   min={form.nonCampaign.effectiveFrom} onChange={event=>setForm({...form,nonCampaign:{...form.nonCampaign,effectiveTo:event.target.value}})}/></label>}
+              </div>}
+            <SellingSchedulePriceButtons samePrice={form.samePricing} disabled={lockedOriginal} onChange={setSellingPriceMode}/>
+          </div>
+        </div>
         {lockedOriginal&&<p className="package-edit-note" id="package-original-price-lock">Select another selling market to enter its prices. {originalPriceLockedMessage}</p>}
-        <div className="pricing-mode-options" role="group" aria-label="Package Pricing Mode">{PACKAGE_PRICING_MODES.map(mode=><button type="button" key={mode} className={(form.samePricing?'uniform':form.pricingMode)===mode?'active':''} aria-pressed={(form.samePricing?'uniform':form.pricingMode)===mode} disabled={lockedOriginal} onClick={()=>{
-          if(mode==='uniform'&&!form.samePricing){setThreePeriodPrices(structuredClone(form.prices));setPriceApplication(undefined);}
-          if(mode==='split_normal'){if(threePeriodPrices)setForm(current=>({...current,prices:threePeriodPrices}));setThreePeriodPrices(null);setPriceApplication(undefined);}
-          setForm(current=>({...current,pricingMode:mode,samePricing:mode==='uniform',campaignLongTerm:mode==='uniform'?false:current.campaignLongTerm}));
-        }}>{pricingModeLabels[mode]}</button>)}</div>
-        {form.samePricing&&hasCalculatorRecommendations&&threePeriodPrices&&<label className="uniform-price-source">Whole-month Price From<select aria-label="Whole-month Price From" value={priceApplication?.sourcePeriod??''} onChange={e=>{if(!e.target.value)return;const period=e.target.value as PriceSourcePeriod,key=period==='campaign'?'campaignSelling':period==='normal_16_end'?'normalLateSelling':'nonCampaignSelling';setPriceApplication({mode:'uniform',sourcePeriod:period});setForm(current=>({...current,prices:Object.fromEntries(MARKET_CODES.map(m=>[m,{...current.prices[m],nonCampaignSelling:threePeriodPrices[m][key],campaignSelling:threePeriodPrices[m][key],normalLateSelling:threePeriodPrices[m][key]}])) as Record<MarketName,MarketPrices>}));}}><option value="">Select a price</option>{PRICE_SOURCE_PERIODS.map(period=><option key={period} value={period}>{pricingPeriodLabels[period]}</option>)}</select></label>}
-
-        {form.samePricing && <div className="same-pricing-note">
-          Campaign prices will match Non-Campaign prices.{" "}
-          {originalRecurringCampaign.current && "The monthly Campaign rules will be removed when you save. "}
-          {editingPackageId ? "Previously saved Campaign dates are preserved." : "Campaign dates will follow Non-Campaign dates."}
-          {editingPackageId && !lockedOriginal && " Choose Early Month, Campaign & Late Month Prices to edit the Campaign dates."}
-        </div>}
-        {([['nonCampaign','Non-Campaign'],['campaign','Campaign']] as const).map(([periodKey,title])=>{
+        {form.samePricing&&<p className="same-pricing-note">
+          The same selling price applies on normal days and campaign days.
+          {editingPackageId&&" Previously saved Campaign dates are preserved."}
+          {originalRecurringCampaign.current&&" Saving this price removes the recurring Campaign pricing rule."}
+        </p>}
+        {([['nonCampaign','Normal Day'],['campaign','Campaign Day']] as const).map(([periodKey,title])=>{
           if (periodKey==="campaign"&&(form.samePricing||withoutCampaign)) return null;
-          const period=form[periodKey];
           const startLocked=periodKey==="nonCampaign"?normalStart:campaignStart;
           return <div className={`scenario-editor ${periodKey}`} key={periodKey}>
-            <div className="scenario-editor-head"><div><b>{title}</b><span>{title==="Campaign"?"Campaign Day Price & Dates":"Always-On Price & Dates"}</span></div>{periodKey==="nonCampaign"&&<div className="promotion-toggle" role="group" aria-label="Non-Campaign duration"><button type="button" disabled={Boolean(normalStart&&(form.nonCampaign.promotionType!=="monthly"||form.longTerm))} className={!form.longTerm&&period.promotionType==="monthly"?"active":""} aria-pressed={!form.longTerm&&period.promotionType==="monthly"} onClick={()=>{const month=form.nonCampaign.promotionMonth||form.nonCampaign.effectiveFrom.slice(0,7);if(month)setNonCampaignMonths(current=>current.length?current:[month]);setForm(current=>{const dates=monthDates(month);return {...current,longTerm:false,nonCampaign:{...current.nonCampaign,promotionType:"monthly",promotionMonth:month,effectiveFrom:dates.from,effectiveTo:dates.to}}});}}>Full Month</button><button type="button" className={!form.longTerm&&period.promotionType==="custom"?"active":""} aria-pressed={!form.longTerm&&period.promotionType==="custom"} onClick={()=>setForm(current=>({...current,longTerm:false,nonCampaign:{...current.nonCampaign,promotionType:"custom"}}))}>Custom Dates</button><button type="button" className={form.longTerm?"active":""} aria-pressed={form.longTerm} onClick={()=>setForm(current=>({...current,longTerm:true,nonCampaign:{...current.nonCampaign,promotionType:"custom",effectiveFrom:current.nonCampaign.effectiveFrom||monthDates(current.nonCampaign.promotionMonth).from,effectiveTo:""}}))}>Long-term Package</button></div>}</div>
+            <div className="scenario-editor-head"><div><b>{form.samePricing?"Prices":title}</b></div></div>
             {periodKey==="campaign"&&<div className="promotion-toggle campaign-duration" role="group" aria-label="Campaign duration"><button type="button" className={!form.campaignLongTerm?"active":""} aria-pressed={!form.campaignLongTerm} disabled={Boolean((lockedOriginal&&originalRecurringCampaign.current)||campaignStart&&form.campaignLongTerm)} onClick={()=>{setForm(current=>({...current,campaignLongTerm:false}));if(editingPackageId){const month=form.campaign.effectiveFrom.slice(0,7);setCampaignMonths(current=>current.length?current:month?[month]:[]);setCampaignPeriods(current=>current.length&&current[0].effectiveTo?current:[]);}}}>Campaign Dates</button><button type="button" className={form.campaignLongTerm?"active":""} aria-pressed={form.campaignLongTerm} onClick={activateRecurringCampaign}>Long-term Package</button></div>}
             {periodKey==="campaign"&&editingPackageId&&!form.campaignLongTerm&&<div className="same-pricing-note">Choose Campaign events for each month, or add a month to extend this package. Existing Campaign dates stay unchanged until you select an event; selecting one replaces the saved custom date range. New events use the Campaign price shown for each market{form.samePricing?" (matching the Non-Campaign price)":""}.</div>}
-            {startLocked&&<p className="package-edit-note">This {title} period has started. The Start Date is locked; you can change the End Date.</p>}
+            {startLocked&&<p className="package-edit-note">This {title} period has started. Its start date is locked. You can still change the end date.</p>}
             <div className="scenario-body"><div className="market-price-grid">{form.markets.map(market=>{
               const prefix=periodKey==="campaign"?"campaign":"nonCampaign";
               const originalKey=`${prefix}Original` as keyof typeof form.prices.MY;
@@ -1589,12 +1631,12 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
               const same=Boolean(form.prices[market][originalKey])&&Number(form.prices[market][originalKey])===Number(form.prices[market][sellingKey]);
               return <div className={`market-price-card ${same?"same-price-warning":""}`} key={market}><strong>{market} <small>{MARKET_CONFIG[market].symbol}</small></strong>
                 {periodKey==='nonCampaign'&&form.pricingMode==='split_normal'&&<b className="price-period-row">Normal Day · 1st–15th</b>}
-                <label>Original Price <em>*</em><input required type="number" min="0.01" step="0.01" value={form.prices[market][originalKey]} readOnly={marketOriginalLocked} aria-describedby={marketOriginalLocked?"package-original-price-lock":undefined} onChange={event=>updatePrice(market,originalKey,event.target.value)}/></label><label>Disc Price<input required type="number" min="0.01" step="0.01" value={form.prices[market][sellingKey]} onChange={event=>updatePrice(market,sellingKey,event.target.value)}/></label>
-                {periodKey==='nonCampaign'&&form.pricingMode==='split_normal'&&<><b className="price-period-row">Normal Day · 16th–End</b><label>Original Price (Same)<input aria-label={`${market} Late Original Price`} readOnly value={form.prices[market].nonCampaignOriginal}/></label><label>Disc Price<input type="number" min=".01" step=".01" value={form.prices[market].normalLateSelling} onChange={e=>updatePrice(market,'normalLateSelling',e.target.value)}/></label></>}
-                {same&&<div className="same-price-alert">⚠️ Original Price equals Disc Price — please double-check.</div>}</div>;
+                <label>Original Price <em>*</em><input required type="number" min="0.01" step="0.01" value={form.prices[market][originalKey]} readOnly={marketOriginalLocked} aria-describedby={marketOriginalLocked?"package-original-price-lock":undefined} onChange={event=>updatePrice(market,originalKey,event.target.value)}/></label><label>Discounted Price<input required type="number" min="0.01" step="0.01" value={form.prices[market][sellingKey]} onChange={event=>updatePrice(market,sellingKey,event.target.value)}/></label>
+                {periodKey==='nonCampaign'&&form.pricingMode==='split_normal'&&<><b className="price-period-row">Normal Day · 16th–End</b><label>Original Price (Same)<input aria-label={`${market} Late Original Price`} readOnly value={form.prices[market].nonCampaignOriginal}/></label><label>Discounted Price<input type="number" min=".01" step=".01" value={form.prices[market].normalLateSelling} onChange={e=>updatePrice(market,'normalLateSelling',e.target.value)}/></label></>}
+                {same&&<div className="same-price-alert">⚠️ Original Price equals Discounted Price — please double-check.</div>}</div>;
             })}</div>
 
-            {periodKey==="campaign"?(form.campaignLongTerm?recurringCampaignEditor():finiteCampaignEditor()):form.longTerm?<div className="date-fields"><label>Start Date<input type="date" disabled={Boolean(normalStart)} value={period.effectiveFrom} onChange={event=>setForm({...form,nonCampaign:{...form.nonCampaign,effectiveFrom:event.target.value}})}/></label><span>End Date: Ongoing</span>{editingPackageId&&<button type="button" onClick={()=>setForm(current=>({...current,longTerm:false,nonCampaign:{...current.nonCampaign,promotionType:"custom",effectiveTo:marketDate(marketFromPlatform(editingStore?.platform??storePlatform))<current.nonCampaign.effectiveFrom?current.nonCampaign.effectiveFrom:marketDate(marketFromPlatform(editingStore?.platform??storePlatform))}}))}>Set End Date</button>}</div>:period.promotionType==="monthly"?<div className="normal-month-editor"><label>Add a Normal Day month<input type="month" min={normalStart?.slice(0,7)} value="" onChange={event=>{const month=event.target.value;if(!month||nonCampaignMonths.includes(month)||normalStart&&month<normalStart.slice(0,7))return;setNonCampaignMonths(current=>[...current,month].sort());const dates=monthDates(month);setForm(current=>({...current,nonCampaign:{...current.nonCampaign,promotionMonth:month,effectiveFrom:normalStart||dates.from,effectiveTo:dates.to}}));}}/></label><div className="selected-months">{nonCampaignMonths.map(month=><span key={month}>{shortMonthLabel(month)} <button type="button" onClick={()=>setNonCampaignMonths(current=>current.filter(value=>value!==month))} disabled={Boolean(normalStart&&month===normalStart.slice(0,7))} aria-label={`Remove ${shortMonthLabel(month)} Normal Day month`}>×</button></span>)}</div></div>:<div className="date-fields"><label>Start Date<input type="date" disabled={Boolean(normalStart)} value={period.effectiveFrom} onChange={event=>setForm({...form,[periodKey]:{...period,effectiveFrom:event.target.value}})}/></label><label>End Date<input type="date" value={period.effectiveTo} min={period.effectiveFrom} onChange={event=>setForm({...form,[periodKey]:{...period,effectiveTo:event.target.value}})}/></label></div>}
+            {periodKey==="campaign"&&(form.campaignLongTerm?recurringCampaignEditor():finiteCampaignEditor())}
             </div>
           </div>;
         })}

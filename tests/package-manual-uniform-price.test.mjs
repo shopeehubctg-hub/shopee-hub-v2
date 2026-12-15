@@ -31,17 +31,19 @@ async function completeDetails(h){
   await h.set('.package-detail-grid input','Test Uniform Price');
   await h.set('[aria-label="Shopee Listing 1 SKU"]','TEST-UNIFORM');
   await h.set('.nonCampaign .market-price-card input','999');
-  await h.set('.nonCampaign input[type="month"]','2026-11');
+  const november=h.doc.querySelector('.selling-month-picker button[aria-label="November 2026"]');
+  assert.ok(november,'the shared month picker shows November');
+  if(november.getAttribute('aria-pressed')==='false')await act(async()=>november.click());
   await h.set('[aria-label="Search Product / Inventory SKU 1"]','TEST-ITEM');
   await h.click('+ Add New Product');
   await h.set('[aria-label="Product Name 1"]','Test Product');
 }
 
-test('editing a manual draft using Same Price All Month has no source selector and submits one entered price for both day types',async()=>{
+test('editing a manual draft using Same Price Every Day has no source selector and submits one entered price for both day types',async()=>{
   const h=await setup();
   try{
     await h.click('Edit Draft');
-    await h.click('Same Price All Month',h.doc.querySelector('.pricing-mode-options'));
+    await h.click('Same Price Every Day',h.doc.querySelector('.selling-price-mode'));
     assert.equal(h.doc.querySelector('[aria-label="Whole-month Price From"]'),null);
     await completeDetails(h);
     await h.set('.nonCampaign .market-price-card label:nth-of-type(2) input','88');
@@ -57,24 +59,22 @@ test('editing a manual draft using Same Price All Month has no source selector a
   }finally{await h.cleanup();}
 });
 
-test('Calculator recommendations still require a source and retain it with the original snapshots',async()=>{
+test('Calculator recommendations seed the editable Discounted Price without asking for a source',async()=>{
   const prefills=['normal_1_15','campaign','normal_16_end'].map((period,index)=>({
     requestId:index+1,calculatorGroupId:'calculator-package',name:'Calculator Test',sellingPrice:80+index*10,
     calculatorSettings:{source:'Shopee Pricing Calculator',calculationKind:'three_period_recommendations',pricingSchemaVersion:2,pricingMode:'split_normal',pricingPeriod:period,packageName:'Calculator Test',category:'Beauty',serviceScenario:period==='campaign'?'Campaign Day':'Non-Campaign Day',facebookPrice:70,suggestedShopeePrice:80+index*10,customerVoucherPrice:70,commissionRate:0,serviceRate:0,actualPayout:70},
   }));
   const h=await setup(prefills);
   try{
-    await h.click('Same Price All Month',h.doc.querySelector('.pricing-mode-options'));
-    assert.ok(h.doc.querySelector('[aria-label="Whole-month Price From"]'));
+    await h.click('Same Price Every Day',h.doc.querySelector('.selling-price-mode'));
+    assert.equal(h.doc.querySelector('[aria-label="Whole-month Price From"]'),null);
+    assert.equal(h.doc.querySelector('.nonCampaign .market-price-card label:nth-of-type(2) input').value,'80.00');
     await completeDetails(h);
+    await h.set('.nonCampaign .market-price-card label:nth-of-type(2) input','77.25');
     await h.click('Save Draft');
-    assert.equal(h.posts.length,0);
-    assert.match(h.doc.body.textContent,/Choose which price to use for the whole month/);
-    await h.set('[aria-label="Whole-month Price From"]','normal_16_end');
-    await h.click('Save Draft');
-    assert.equal(h.posts.length,1,h.doc.querySelector('.package-form-errors')?.textContent);
-    assert.deepEqual(h.posts[0].priceApplication,{mode:'uniform',sourcePeriod:'normal_16_end'});
-    assert.deepEqual(new Set(h.posts[0].priceSchedules.map(line=>Number(line.sellingPrice))),new Set([100]));
+    assert.equal(h.posts.length,1,h.doc.querySelector('.package-error-popout')?.textContent);
+    assert.deepEqual(h.posts[0].priceApplication,{mode:'uniform',sourcePeriod:'normal_1_15'});
+    assert.deepEqual(new Set(h.posts[0].priceSchedules.map(line=>Number(line.sellingPrice))),new Set([77.25]));
     assert.equal(h.posts[0].calculatorSettings.scenarios.length,3);
     assert.equal(h.posts[0].calculatorSettings.scenarios[0].suggestedShopeePrice,80);
   }finally{await h.cleanup();}
