@@ -24,7 +24,7 @@ import {checkPackageImageFolders} from "./package-image-readiness";
 import type {DashboardUploadShortcut} from "./package-folder-shortcut";
 
 import { MARKET_CODES, MARKET_CONFIG, isMarket, marketMoney, marketFromPlatform, marketDate, type MarketCode } from "./markets";
-import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import "./package-list-view.css";
 import { PackageChangeBadge, usePackageChangeBadges } from "./package-update-badge";
 import { packageSamples } from "./package-samples";
@@ -1348,12 +1348,6 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     event.currentTarget.querySelector("summary")?.focus();
   }
 
-  function closeCatalogFilter(event: MouseEvent<HTMLDivElement>){
-    if(!(event.target instanceof HTMLElement)||!event.target.closest("button"))return;
-    const menu=event.currentTarget.closest("details");
-    if(menu){menu.open=false;menu.querySelector("summary")?.focus();}
-  }
-
   if(canCreate&&hasSelectedStore&&!sampleMode&&(batchStore===storeId||activeCalculator?.storeId===storeId||selectedDraft))return <PackageBatchPreview calculatorBatch={activeCalculator??undefined} draftOwner={draftOwner} initialDraft={selectedDraft??undefined} staging={staging} key={JSON.stringify([draftOwner,storeId,activeCalculator?.id,selectedDraft?.revision])} storeId={storeId} storeName={storeName} defaultMarket={marketFromPlatform(storePlatform)} onExit={(notice)=>{if(calculatorBatch)onCalculatorExit?.();setBatchStore(null);setResumeDraft(null);if(notice){setBatchListView(true);setShowCreate(false);setMessage(notice);setMessageType("success");setFilter("all");setSearch("");}void load();}}/>;
   return <div className={`package-control package-workspace${standaloneCreate?" standalone-create":""}`}>
     <section className="package-workspace-frame" aria-label="Package workspace">
@@ -1408,42 +1402,36 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     </section>
 
     <div className="package-controls">
-      <input className="package-catalog-search" aria-label="Search package or platform SKU" value={search}
-        onChange={event=>{resetListScope();setSearch(event.target.value);}} placeholder="Search package or platform SKU"/>
-      <div className="package-filter-row package-catalog-filters">
-        <details className="package-catalog-filter" name="package-catalog-filter" onKeyDown={dismissWorkspaceDisclosure}>
-          <summary>{filter==="all"?"All statuses":filter[0].toUpperCase()+filter.slice(1)}</summary>
-          <div role="group" aria-label="Package status" onClick={closeCatalogFilter}>
-            {["All","Active","Scheduled","Draft","Review","Expired"].map(label=>{
-              const value=label.toLowerCase();
-              return <button type="button" key={value} className={filter===value?"active":""} aria-pressed={filter===value}
-                onClick={()=>{resetListScope();setFilter(value);}}>{label}</button>;
-            })}
-          </div>
-        </details>
-        <details className="package-catalog-filter" name="package-catalog-filter" onKeyDown={dismissWorkspaceDisclosure}>
-          <summary>{durationFilter==="all"?"All types":durationFilter==="long-term"?"Long Term":"Monthly"}</summary>
-          <div role="group" aria-label="Package duration" onClick={closeCatalogFilter}>
-            {[["all","All types"],["long-term","Long Term"],["monthly","Monthly"]].map(([value,label])=>
-              <button type="button" key={value} className={durationFilter===value?"active":""} aria-pressed={durationFilter===value}
-                onClick={()=>{resetListScope();setDurationFilter(value);}}>{label}</button>)}
-          </div>
-        </details>
-        <details className="package-catalog-filter" name="package-catalog-filter" onKeyDown={dismissWorkspaceDisclosure}>
-          <summary>{countryFilter==="all"?"All Countries":MARKET_CONFIG[countryFilter].name}</summary>
-          <div className="package-country-filter" role="group" aria-label="Package country" onClick={closeCatalogFilter}>
-            <button type="button" className={countryFilter==="all"?"active":""} aria-pressed={countryFilter==="all"}
-              onClick={()=>{resetListScope();setCountryFilter("all");}}>All Countries</button>
-            {MARKET_CODES.map(country=><button type="button" key={country} className={countryFilter===country?"active":""}
-              aria-pressed={countryFilter===country} onClick={()=>{resetListScope();setCountryFilter(country);}}>{MARKET_CONFIG[country].name}</button>)}
-          </div>
-        </details>
+      <div className="package-filter-row">
+        <div role="group" aria-label="Package status">
+          {["All","Active","Scheduled","Draft","Review","Expired"].map(label=>{
+            const value=label.toLowerCase();
+            return <button type="button" key={value} className={filter===value?"active":""} aria-pressed={filter===value}
+              onClick={()=>{resetListScope();setFilter(value);}}>{label}</button>;
+          })}
+        </div>
+        <div role="group" aria-label="Package duration">
+          {[["all","All Types"],["long-term","Long Term"],["monthly","Monthly"]].map(([value,label])=>
+            <button type="button" key={value} className={durationFilter===value?"active":""} aria-pressed={durationFilter===value}
+              onClick={()=>{resetListScope();setDurationFilter(value);}}>{label}</button>)}
+        </div>
+        <div className="package-country-filter" role="group" aria-label="Package country">
+          <button type="button" className={countryFilter==="all"?"active":""} aria-pressed={countryFilter==="all"}
+            onClick={()=>{resetListScope();setCountryFilter("all");}}>All Countries</button>
+          {MARKET_CODES.map(country=><button type="button" key={country} className={countryFilter===country?"active":""}
+            aria-pressed={countryFilter===country} onClick={()=>{resetListScope();setCountryFilter(country);}}>{MARKET_CONFIG[country].name}</button>)}
+        </div>
       </div>
-      <div className="package-view-controls"><div role="group" aria-label="Package view">
-        {(["list","grid"] as const).map(value=><button type="button" key={value} aria-pressed={view===value}
-          className={view===value?"active":""} onClick={()=>setView(value)}>{value==="grid"?"Grid View":"List View"}</button>)}
-      </div></div>
+      <div className="package-view-controls">
+        <div role="group" aria-label="Package view">
+          {(["grid","list"] as const).map(value=><button type="button" key={value} aria-pressed={view===value}
+            className={view===value?"active":""} onClick={()=>setView(value)}>{value==="grid"?"Grid View":"List View"}</button>)}
+        </div>
+        <input className="package-catalog-search" aria-label="Search package or platform SKU" value={search}
+          onChange={event=>{resetListScope();setSearch(event.target.value);}} placeholder="Search package or platform SKU"/>
+      </div>
     </div>
+
 
     {draftAvailable&&draftReadIssue&&<p role="status">Drafts saved on this device could not be loaded.</p>}
     {bulkImageStore === storeId && canBulkUpload &&

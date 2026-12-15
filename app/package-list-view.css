@@ -1,10 +1,33 @@
-.package-control .package-controls{flex-wrap:wrap;align-items:center}
+.package-control .package-controls{display:grid;gap:12px;min-width:0}
 .package-control .package-sample-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:18px 0;color:var(--muted);font-size:12px}
 .package-control .package-sample-toolbar button{font:inherit;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:9px 12px;cursor:pointer}
 .package-control .package-sample-toolbar button:focus-visible{outline:2px solid var(--red);outline-offset:3px}
-.package-control .package-filter-row,.package-control .package-filter-row>div,.package-control .package-view-controls,.package-control .package-view-controls>div{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.package-control .package-filter-divider{width:1px;height:24px;background:var(--line);margin:0 5px}
-.package-control .package-view-controls{margin-left:auto}
+.package-control .package-filter-row,
+.package-control .package-filter-row > div,
+.package-control .package-view-controls,
+.package-control .package-view-controls > div {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:6px;
+  min-width:0;
+}
+.package-control .package-filter-row {column-gap:12px}
+.package-control .package-filter-row > div + div {border-inline-start:1px solid var(--line);padding-inline-start:12px}
+.package-control .package-view-controls {justify-content:flex-end}
+.package-control .package-controls button {min-height:35px;font-size:11px;white-space:nowrap}
+.package-control .package-controls .package-catalog-search {
+  width:min(260px,100%);
+  min-width:0;
+  min-height:36px;
+  font-size:12px;
+}
+@media (max-width:680px) {
+  .package-control .package-filter-row {display:grid;gap:8px}
+  .package-control .package-filter-row > div + div {border-inline-start:0;padding-inline-start:0}
+  .package-control .package-view-controls {justify-content:flex-start}
+  .package-control .package-controls .package-catalog-search {flex:1 1 180px}
+}
 .package-control .package-controls button:focus-visible,.package-control .package-sheet button:focus-visible,.package-control .package-sheet-scroll:focus-visible{outline:2px solid var(--red);outline-offset:3px}
 .package-control .package-sheet-scroll{max-height:70vh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:#fff}
 .package-control .package-sheet{width:100%;border-collapse:separate;border-spacing:0;font-size:11px;line-height:1.55;color:var(--ink)}
@@ -27,7 +50,7 @@
 .package-control .package-sheet-dates{min-width:210px}
 .package-control .package-sheet-dates>div{display:grid;gap:2px;margin-bottom:7px}
 .package-control .package-sheet-detail>td{padding:18px;background:var(--paper,#f7f5f2)}
-@media(max-width:680px){.package-control .package-view-controls{margin-left:0;width:100%}.package-control .package-view-controls input{flex:1;min-width:160px}.package-control .package-sheet .package-sheet-name{min-width:170px;max-width:190px}}
+@media(max-width:680px){.package-control .package-sheet .package-sheet-name{min-width:170px;max-width:190px}}
 .package-control .package-summary-scope,.package-control .package-result-count{margin:0;color:var(--muted);font-size:10px;line-height:1.5}
 .package-control .package-summary-scope{margin-bottom:-8px}
 
@@ -196,19 +219,6 @@
   .package-workspace .package-card {padding:15px}
 }
 
-.package-workspace .package-controls {gap:10px 16px; min-width:0}
-.package-workspace .package-controls button {min-height:35px; font-size:11px}
-.package-workspace .package-controls input {min-width:0; max-width:100%; font-size:12px}
-.package-workspace :is(.package-filter-row,.package-view-controls) {min-width:0}
-.package-workspace .package-filter-row>div {min-width:0}
-@media (max-width:680px) {
-  .package-workspace .package-controls {display:flex}
-  .package-workspace .package-filter-row {display:grid; gap:7px}
-  .package-workspace .package-filter-divider {display:none}
-  .package-workspace .package-view-controls {gap:8px}
-  .package-workspace .package-view-controls input {flex:1 1 150px}
-}
-
 .package-workspace .package-catalog-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0,1fr));
@@ -265,7 +275,7 @@
 }
 .package-catalog-title button:hover { text-decoration: underline; }
 .package-catalog-title button:focus-visible,
-.package-catalog-group button:focus-visible,.package-catalog-filter > summary:focus-visible {
+.package-catalog-group button:focus-visible {
   outline: 2px solid var(--navy);
   outline-offset: 3px;
 }
@@ -468,55 +478,4 @@
   .package-catalog-identity { gap: 5px; }
   .package-catalog-title button { font-size: 11px; }
   .package-catalog-secondary { font-size: 10px; }
-}
-.package-workspace .package-catalog-search {
-  flex: 1 1 205px;
-  height: 36px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--card);
-}
-.package-workspace .package-catalog-filters { display: flex; gap: 6px; }
-.package-catalog-filter { position: relative; min-width: 0; }
-.package-catalog-filter > summary {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 9px;
-  min-height: 36px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  color: var(--navy);
-  background: var(--card);
-  font-size: 11px;
-  font-weight: 650;
-  white-space: nowrap;
-  list-style: none;
-  cursor: pointer;
-}
-.package-catalog-filter summary::-webkit-details-marker { display: none; }
-.package-catalog-filter summary::after { content: "▾"; }
-.package-catalog-filter > [role=group] {
-  position: absolute;
-  inset-inline-start: 0;
-  z-index: 5;
-  display: grid;
-  min-width: max(100%,110px);
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--card);
-  box-shadow: 0 6px 15px rgb(10 49 69 / 12%);
-}
-.package-catalog-filter:not([open]) > [role=group] { display: none; }
-.package-workspace .package-catalog-filter [role=group] button {
-  width: 100%;
-  text-align: start;
-  white-space: nowrap;
-}
-.package-workspace .package-catalog-filter [role=group] button:focus-visible { outline-color: var(--navy); }
-@media (max-width: 680px) {
-  .package-workspace .package-catalog-search { flex-basis: 100%; }
-  .package-workspace .package-view-controls { width: auto; }
 }

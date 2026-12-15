@@ -69,7 +69,7 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  assert.equal(doc.querySelectorAll('.package-sheet tbody>tr').length,2);assert.equal(named('Select Long for fulfillment sheet').checked,false);
  assert.deepEqual([...doc.querySelectorAll('.package-sheet-name .package-change-name button')].map(n=>n.textContent),['Long','Legacy']);
  await click('Monthly');assert.ok(!doc.querySelector('.package-sheet').textContent.includes('Not recorded'));assert.ok(doc.querySelector('.package-sheet').textContent.includes('Monthly'));
- await click('All types');await click('All');await click('Grid View');
+ await click('All Types');await click('All');await click('Grid View');
  assert.equal(doc.querySelectorAll('.package-card').length,30);await click('Show more packages (8 remaining)');assert.equal(doc.querySelectorAll('.package-card').length,38);
  // Native input events must reach React, including its value tracking.
  const input=named('Search package or platform SKU');
@@ -121,7 +121,7 @@ test('Staging samples stay separate from real packages and expose no mutation or
   await act(async()=>doc.querySelector('[aria-label="View details for Daily Wellness · 日常保健套装"]').click());assert.match(doc.querySelector('.package-sheet-detail').textContent,/DEMO-GIFT/);
   assert.equal(doc.querySelector('.package-sheet-detail .package-delete'),null);
   await click('Long Term');assert.equal(doc.querySelectorAll('.package-sheet tbody>tr').length,3);
-  await click('All types');await click('Draft');assert.equal(doc.querySelectorAll('.package-sheet tbody>tr').length,1);
+  await click('All Types');await click('Draft');assert.equal(doc.querySelectorAll('.package-sheet tbody>tr').length,1);
   await click('Back to real data');assert.match(doc.body.textContent,/Real saved package/);assert.doesNotMatch(doc.body.textContent,/Daily Wellness/);
   assert.ok(requests.every(r=>r.method==='GET'));
   await act(async()=>root.render(React.createElement(PackageControl,{storeId:'',storeName:'No Store Selected',allowSamplePreview:true})));
