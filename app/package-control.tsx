@@ -201,7 +201,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   const imageRetryLabel = editingPackageId && !editingDraft ? "Save Changes" : "Retry Save";
   const [editingVersion,setEditingVersion] = useState<number|null>(null);
   const [editingStore,setEditingStore] = useState<{id:string;name:string;platform?:string}|null>(null);
-  const [savedDateOrigin,setSavedDateOrigin]=useState<{prices:PriceSchedule[];status:string;normalFrom:string;normalTo:string;normalType:PriceSchedule["promotionType"];evidence?:PricingEvidence}|null>(null);
+  const [savedDateOrigin,setSavedDateOrigin]=useState<{prices:PriceSchedule[];status:string;normalFrom:string;normalTo:string;normalType:PriceSchedule["promotionType"];normalMonths:string[];evidence?:PricingEvidence}|null>(null);
   const withoutCampaign=Boolean(savedDateOrigin?.prices.some(line=>line.priceType==="non_campaign")&&
     !savedDateOrigin.prices.some(line=>line.priceType==="campaign"));
   const lockedOriginal = Boolean(savedDateOrigin && originalPriceLocked(savedDateOrigin.status));
@@ -811,6 +811,13 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       if (period.effectiveFrom&&period.effectiveTo&&period.effectiveTo<period.effectiveFrom) addError("Pricing & Promotion",`${label} end date cannot be before its start date.`);
     };
     if(!form.longTerm&&form.nonCampaign.promotionType==="monthly"){
+      const hiddenSavedMonths=savedDateOrigin?.prices.filter(line=>line.priceType==="non_campaign"&&line.promotionType==="monthly")
+        .map(line=>line.effectiveFrom.slice(0,7))
+        .filter(month=>!savedDateOrigin.normalMonths.includes(month)&&!nonCampaignMonths.includes(month))??[];
+      if(hiddenSavedMonths.length){
+        const months=[...new Set(hiddenSavedMonths)].sort().map(shortMonthLabel).join(", ");
+        addError("Pricing & Promotion",`Some markets already sell in ${months}. Select those months to include them in the shared schedule before saving.`);
+      }
       if(!nonCampaignMonths.length)addError("Pricing & Promotion","Select at least one Normal Day month.");
       if(nonCampaignMonths.some(month=>!/^\d{4}-\d{2}$/.test(month)))addError("Pricing & Promotion","Choose a valid Normal Day month.");
     } else validatePeriod("Non-Campaign",form.nonCampaign);
@@ -1148,7 +1155,6 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     const normalFrom=savedNormal.map(line=>line.effectiveFrom).sort()[0]??nc.effectiveFrom;
     const normalTo=savedNormal.map(line=>line.effectiveTo??"").sort().at(-1)??"";
     const evidence=item.calculatorSettings?._pricingEvidence as PricingEvidence|undefined;
-    setSavedDateOrigin(stored?{prices:sourceSchedules,status:item.status,normalFrom,normalTo,normalType:nc.promotionType,evidence}:null);
     const campaign=schedules.find(line=>line.priceType==="campaign")??fallbackSchedule("campaign");
     const markets=[...new Set(schedules.map(line=>line.market))] as MarketName[];
     const priceFor=(market:MarketName,type:PriceType)=>schedules.find(line=>line.market===market&&line.priceType===type);
@@ -1169,7 +1175,9 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       }])) as RecurringEventDraft["prices"]};
     }));
     const finiteCampaignPeriods=sourceSchedules.filter(line=>line.market===markets[0]&&line.priceType==="campaign").map(line=>({effectiveFrom:line.effectiveFrom,effectiveTo:line.effectiveTo??"",originalFrom:line.effectiveFrom,originalTo:line.effectiveTo??""}));
-    setNonCampaignMonths([...new Set(sourceSchedules.filter(line=>line.market===markets[0]&&line.priceType==="non_campaign"&&line.promotionType==="monthly").map(line=>line.effectiveFrom.slice(0,7)))].sort());
+    const normalMonths=[...new Set(savedNormal.filter(line=>line.market===markets[0]&&line.promotionType==="monthly").map(line=>line.effectiveFrom.slice(0,7)))].sort();
+    setNonCampaignMonths(normalMonths);
+    setSavedDateOrigin(stored?{prices:sourceSchedules,status:item.status,normalFrom,normalTo,normalType:nc.promotionType,normalMonths,evidence}:null);
     setCampaignPeriods(finiteCampaignPeriods);
     setCampaignMonths([...new Set(finiteCampaignPeriods.map(period=>campaignPeriodMonth(period.effectiveFrom,period.effectiveTo)).filter(Boolean))].sort());
     setEditingPackageId(stored ? item.id : null);

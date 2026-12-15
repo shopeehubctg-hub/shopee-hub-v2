@@ -168,7 +168,7 @@ test('View History opens a legacy metadata-only package without editing it', asy
   }
 });
 
-async function verifySavedNormalFragments(t, promotionType) {
+async function verifySavedNormalFragments(t, promotionType, hasAdditionalMarketMonth = false) {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-05T03:00:00Z') });
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'https://local.test/' });
   const keys = ['window', 'document', 'navigator', 'HTMLElement', 'Event', 'MouseEvent', 'fetch'];
@@ -188,6 +188,10 @@ async function verifySavedNormalFragments(t, promotionType) {
     { market: 'SG', priceType: 'campaign', originalPrice: 300, sellingPrice: 240, promotionType: 'custom', effectiveFrom: '2026-10-24', effectiveTo: '2026-10-25' },
     { market: 'SG', priceType: 'campaign', originalPrice: 300, sellingPrice: 260, promotionType: 'custom', effectiveFrom: '2026-10-08', effectiveTo: '2026-10-10' },
   ];
+  if(hasAdditionalMarketMonth)priceSchedules.push({
+    market: 'SG', priceType: 'non_campaign', originalPrice: 300, sellingPrice: 245,
+    promotionType: 'monthly', effectiveFrom: '2026-11-01', effectiveTo: '2026-11-30',
+  });
   let savedRequest;
   Object.defineProperty(globalThis, 'fetch', { configurable: true, writable: true, value: async (_url, options = {}) => {
     if (options.method === 'POST') {
@@ -217,6 +221,12 @@ async function verifySavedNormalFragments(t, promotionType) {
       .find(button => button.textContent === 'Same Price Every Day');
     assert.equal(uniformMode?.getAttribute('aria-pressed'), 'false');
     assert.match(dom.window.document.querySelector('.campaign-month-editor').textContent, /October 2026/);
+    if(hasAdditionalMarketMonth){
+      await act(async () => click('Save Changes'));
+      assert.equal(savedRequest,undefined,'an unrelated save must not drop a hidden month from Singapore');
+      assert.match(dom.window.document.querySelector('.package-error-popout').textContent,/Some markets already sell in Nov 2026/);
+      return;
+    }
     if (promotionType === 'monthly') {
       await act(async () => click('+ Add Campaign Month'));
       const november = [...dom.window.document.querySelectorAll('.campaign-month-card')].find(card => card.textContent.includes('November 2026'));
@@ -247,3 +257,4 @@ async function verifySavedNormalFragments(t, promotionType) {
 }
 test('adding a Campaign month preserves saved Normal fragments and per-market prices', t => verifySavedNormalFragments(t,'monthly'));
 test('saving finite custom dates retains separate Normal ranges and their prices', t => verifySavedNormalFragments(t,'custom'));
+test('saving cannot silently drop a month stored only in another market', t => verifySavedNormalFragments(t,'monthly',true));
