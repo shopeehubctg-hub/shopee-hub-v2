@@ -168,7 +168,7 @@ test('View History opens a legacy metadata-only package without editing it', asy
   }
 });
 
-test('adding a Campaign month preserves saved Normal fragments and per-market prices', async t => {
+async function verifySavedNormalFragments(t, promotionType) {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-05T03:00:00Z') });
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'https://local.test/' });
   const keys = ['window', 'document', 'navigator', 'HTMLElement', 'Event', 'MouseEvent', 'fetch'];
@@ -179,12 +179,12 @@ test('adding a Campaign month preserves saved Normal fragments and per-market pr
   })) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const priceSchedules = [
-    { market: 'MY', priceType: 'non_campaign', originalPrice: 500, sellingPrice: 450, promotionType: 'monthly', effectiveFrom: '2026-10-01', effectiveTo: '2026-10-18' },
-    { market: 'MY', priceType: 'non_campaign', originalPrice: 500, sellingPrice: 430, promotionType: 'monthly', effectiveFrom: '2026-10-21', effectiveTo: '2026-10-28' },
+    { market: 'MY', priceType: 'non_campaign', originalPrice: 500, sellingPrice: 450, promotionType, effectiveFrom: '2026-10-01', effectiveTo: '2026-10-18' },
+    { market: 'MY', priceType: 'non_campaign', originalPrice: 500, sellingPrice: 430, promotionType, effectiveFrom: '2026-10-21', effectiveTo: '2026-10-28' },
     { market: 'MY', priceType: 'campaign', originalPrice: 500, sellingPrice: 460, promotionType: 'custom', effectiveFrom: '2026-10-08', effectiveTo: '2026-10-10' },
     { market: 'MY', priceType: 'campaign', originalPrice: 500, sellingPrice: 440, promotionType: 'custom', effectiveFrom: '2026-10-24', effectiveTo: '2026-10-25' },
-    { market: 'SG', priceType: 'non_campaign', originalPrice: 300, sellingPrice: 270, promotionType: 'monthly', effectiveFrom: '2026-10-01', effectiveTo: '2026-10-18' },
-    { market: 'SG', priceType: 'non_campaign', originalPrice: 300, sellingPrice: 250, promotionType: 'monthly', effectiveFrom: '2026-10-21', effectiveTo: '2026-10-28' },
+    { market: 'SG', priceType: 'non_campaign', originalPrice: 300, sellingPrice: 270, promotionType, effectiveFrom: '2026-10-01', effectiveTo: '2026-10-18' },
+    { market: 'SG', priceType: 'non_campaign', originalPrice: 300, sellingPrice: 250, promotionType, effectiveFrom: '2026-10-21', effectiveTo: '2026-10-28' },
     { market: 'SG', priceType: 'campaign', originalPrice: 300, sellingPrice: 240, promotionType: 'custom', effectiveFrom: '2026-10-24', effectiveTo: '2026-10-25' },
     { market: 'SG', priceType: 'campaign', originalPrice: 300, sellingPrice: 260, promotionType: 'custom', effectiveFrom: '2026-10-08', effectiveTo: '2026-10-10' },
   ];
@@ -217,21 +217,23 @@ test('adding a Campaign month preserves saved Normal fragments and per-market pr
       .find(button => button.textContent === 'Same Price Every Day');
     assert.equal(uniformMode?.getAttribute('aria-pressed'), 'false');
     assert.match(dom.window.document.querySelector('.campaign-month-editor').textContent, /October 2026/);
-    await act(async () => click('+ Add Campaign Month'));
-    const november = [...dom.window.document.querySelectorAll('.campaign-month-card')].find(card => card.textContent.includes('November 2026'));
-    const payday = [...november.querySelectorAll('label')].find(label => label.textContent.includes('Pay Day'));
-    await act(async () => payday.querySelector('input').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
+    if (promotionType === 'monthly') {
+      await act(async () => click('+ Add Campaign Month'));
+      const november = [...dom.window.document.querySelectorAll('.campaign-month-card')].find(card => card.textContent.includes('November 2026'));
+      const payday = [...november.querySelectorAll('label')].find(label => label.textContent.includes('Pay Day'));
+      await act(async () => payday.querySelector('input').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
+    }
     await act(async () => click('Save Changes'));
-    assert.deepEqual(savedRequest.priceSchedules.filter(line => line.market === 'MY' && line.priceType === 'non_campaign').map(line => [line.effectiveFrom, line.effectiveTo, line.sellingPrice]), [['2026-10-01','2026-10-18','450'],['2026-10-21','2026-10-28','430'],['2026-11-01','2026-11-30','450']]);
+    assert.deepEqual(savedRequest.priceSchedules.filter(line => line.market === 'MY' && line.priceType === 'non_campaign').map(line => [line.effectiveFrom, line.effectiveTo, line.sellingPrice]), [['2026-10-01','2026-10-18','450'],['2026-10-21','2026-10-28','430'],...(promotionType === 'monthly' ? [['2026-11-01','2026-11-30','450']] : [])]);
     assert.deepEqual(savedRequest.priceSchedules.filter(line => line.market === 'MY' && line.priceType === 'campaign').map(line => [line.effectiveFrom, line.effectiveTo, line.sellingPrice]), [
       ['2026-10-08', '2026-10-10', '460'],
       ['2026-10-24', '2026-10-25', '440'],
-      ['2026-11-24', '2026-11-25', '460'],
+      ...(promotionType === 'monthly' ? [['2026-11-24', '2026-11-25', '460']] : []),
     ]);
     assert.deepEqual(savedRequest.priceSchedules.filter(line => line.market === 'SG' && line.priceType === 'campaign').map(line => [line.effectiveFrom, line.effectiveTo, line.sellingPrice]), [
       ['2026-10-08', '2026-10-10', '260'],
       ['2026-10-24', '2026-10-25', '240'],
-      ['2026-11-24', '2026-11-25', '240'],
+      ...(promotionType === 'monthly' ? [['2026-11-24', '2026-11-25', '240']] : []),
     ], 'a different SG row order must not swap the existing prices between dates');
   } finally {
     await act(async () => root.unmount());
@@ -242,4 +244,6 @@ test('adding a Campaign month preserves saved Normal fragments and per-market pr
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;
     dom.window.close();
   }
-});
+}
+test('adding a Campaign month preserves saved Normal fragments and per-market prices', t => verifySavedNormalFragments(t,'monthly'));
+test('saving finite custom dates retains separate Normal ranges and their prices', t => verifySavedNormalFragments(t,'custom'));

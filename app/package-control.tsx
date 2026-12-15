@@ -201,7 +201,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   const imageRetryLabel = editingPackageId && !editingDraft ? "Save Changes" : "Retry Save";
   const [editingVersion,setEditingVersion] = useState<number|null>(null);
   const [editingStore,setEditingStore] = useState<{id:string;name:string;platform?:string}|null>(null);
-  const [savedDateOrigin,setSavedDateOrigin]=useState<{prices:PriceSchedule[];status:string}|null>(null);
+  const [savedDateOrigin,setSavedDateOrigin]=useState<{prices:PriceSchedule[];status:string;normalFrom:string;normalTo:string;normalType:PriceSchedule["promotionType"];evidence?:PricingEvidence}|null>(null);
   const withoutCampaign=Boolean(savedDateOrigin?.prices.some(line=>line.priceType==="non_campaign")&&
     !savedDateOrigin.prices.some(line=>line.priceType==="campaign"));
   const lockedOriginal = Boolean(savedDateOrigin && originalPriceLocked(savedDateOrigin.status));
@@ -239,7 +239,6 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   const [threePeriodPrices,setThreePeriodPrices]=useState<Record<MarketName,MarketPrices>|null>(null);
   const [platforms,setPlatforms] = useState<PlatformLine[]>([{platform:"Shopee",packageSku:""}]);
   const [calculatorSettings,setCalculatorSettings] = useState<CalculatorSnapshot|null>(null);
-  const hasCalculatorRecommendations=calculatorSettings?.calculationKind==="three_period_recommendations";
   const [prefillQueue,setPrefillQueue] = useState<PackagePrefill[][]>([]);
   const [prefillBatch,setPrefillBatch] = useState<PackagePrefill[]>([]);
   const createRequestId=useRef<string>("");
@@ -605,7 +604,11 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   function setSellingPriceMode(samePrice:boolean) {
     if(samePrice){
       setThreePeriodPrices(structuredClone(form.prices));
-      setPriceApplication(hasCalculatorRecommendations?{mode:"uniform",sourcePeriod:"normal_1_15"}:undefined);
+      const evidence=savedDateOrigin?.evidence;
+      const scenarios=evidence?.scenarios;
+      const fixedThree=calculatorSettings?.calculationKind==="three_period_recommendations"||
+        scenarios?.length===3&&scenarios.every(scenario=>scenario.calculationKind==="three_period_recommendations");
+      setPriceApplication(evidence?.priceApplication??(fixedThree?{mode:"uniform",sourcePeriod:"normal_1_15"}:undefined));
     } else {
       setThreePeriodPrices(null);
       setPriceApplication(undefined);
@@ -705,12 +708,18 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       const baseline=savedNormal[0];
       const originalChanged=baseline&&Number(nonCampaign.originalPrice)!==baseline.originalPrice;
       const priceChanged=baseline&&Number(nonCampaign.sellingPrice)!==baseline.sellingPrice;
-      const normalLines=form.longTerm||form.nonCampaign.promotionType!=="monthly"?[nonCampaign]:nonCampaignMonths.flatMap(month=>{
+      const preserveNormal=(line:PriceSchedule):PriceScheduleInput=>({...line,
+        originalPrice:originalChanged?nonCampaign.originalPrice:String(line.originalPrice),
+        sellingPrice:priceChanged?nonCampaign.sellingPrice:String(line.sellingPrice),
+      });
+      const keepCustomDates=!form.longTerm&&savedDateOrigin?.normalType==="custom"&&savedNormal.length>0&&
+        savedNormal.every(line=>line.effectiveTo!==null)&&nonCampaign.effectiveFrom===savedDateOrigin.normalFrom&&
+        nonCampaign.effectiveTo===savedDateOrigin.normalTo;
+      const normalLines=form.longTerm||form.nonCampaign.promotionType!=="monthly"
+        ? keepCustomDates?savedNormal.map(preserveNormal):[nonCampaign]
+        : nonCampaignMonths.flatMap(month=>{
         const existing=savedNormal.filter(line=>line.promotionType==="monthly"&&line.effectiveFrom.slice(0,7)===month);
-        if(existing.length)return existing.map(line=>({...line,
-          originalPrice:originalChanged?nonCampaign.originalPrice:String(line.originalPrice),
-          sellingPrice:priceChanged?nonCampaign.sellingPrice:String(line.sellingPrice),
-        }));
+        if(existing.length)return existing.map(preserveNormal);
         const range=monthDates(month);
         return [{...nonCampaign,promotionType:"monthly" as const,effectiveFrom:range.from,effectiveTo:range.to}];
       });
@@ -1128,7 +1137,6 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     const legacyMarket=isMarket(item.market)?item.market:"MY";
     const fallbackSchedule=(priceType:PriceType):PriceSchedule=>({market:legacyMarket,priceType,originalPrice:stored?item.originalPrice/100:item.originalPrice,sellingPrice:stored?item.sellingPrice/100:item.sellingPrice,promotionType:item.promotionType,effectiveFrom:item.effectiveFrom,effectiveTo:item.effectiveTo??null});
     const sourceSchedules=storedSchedules.length?storedSchedules:[fallbackSchedule("non_campaign"),fallbackSchedule("campaign")];
-    setSavedDateOrigin(stored?{prices:sourceSchedules,status:item.status}:null);
     const sourceMarkets=MARKET_CODES.filter(market=>sourceSchedules.some(line=>line.market===market)||item.recurringCampaign?.events.some(event=>event.prices[market]));
     const schedules=sourceMarkets.flatMap(market=>{
       const available=sourceSchedules.filter(line=>line.market===market);
@@ -1136,6 +1144,11 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       return (["non_campaign","campaign"] as PriceType[]).map(priceType=>available.find(line=>line.priceType===priceType)??{...base,priceType,market});
     });
     const nc=schedules.find(line=>line.priceType==="non_campaign")??fallbackSchedule("non_campaign");
+    const savedNormal=sourceSchedules.filter(line=>line.priceType==="non_campaign");
+    const normalFrom=savedNormal.map(line=>line.effectiveFrom).sort()[0]??nc.effectiveFrom;
+    const normalTo=savedNormal.map(line=>line.effectiveTo??"").sort().at(-1)??"";
+    const evidence=item.calculatorSettings?._pricingEvidence as PricingEvidence|undefined;
+    setSavedDateOrigin(stored?{prices:sourceSchedules,status:item.status,normalFrom,normalTo,normalType:nc.promotionType,evidence}:null);
     const campaign=schedules.find(line=>line.priceType==="campaign")??fallbackSchedule("campaign");
     const markets=[...new Set(schedules.map(line=>line.market))] as MarketName[];
     const priceFor=(market:MarketName,type:PriceType)=>schedules.find(line=>line.market===market&&line.priceType===type);
@@ -1164,17 +1177,17 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     setEditingStore({id:item.storeId,name:item.storeName??storeName,platform:item.storePlatform??storePlatform});
     setForm({
       name:item.name,markets,samePricing,pricingMode:pricingMode(item.calculatorSettings?._pricingMode),longTerm:sourceSchedules.some(line=>line.priceType==="non_campaign"&&line.effectiveTo==null),campaignLongTerm:Boolean(item.recurringCampaign)||sourceSchedules.some(line=>line.priceType==="campaign"&&line.effectiveTo==null),
-      nonCampaign:{promotionType:nc.promotionType,promotionMonth:nc.promotionType==="monthly"?sourceSchedules.filter(line=>line.priceType==="non_campaign").map(line=>line.effectiveFrom).sort()[0]?.slice(0,7)??"":"",effectiveFrom:sourceSchedules.filter(line=>line.priceType==="non_campaign").map(line=>line.effectiveFrom).sort()[0]??nc.effectiveFrom,effectiveTo:sourceSchedules.filter(line=>line.priceType==="non_campaign").map(line=>line.effectiveTo??"").sort().at(-1)??""},
+      nonCampaign:{promotionType:nc.promotionType,promotionMonth:nc.promotionType==="monthly"?sourceSchedules.filter(line=>line.priceType==="non_campaign").map(line=>line.effectiveFrom).sort()[0]?.slice(0,7)??"":"",effectiveFrom:normalFrom,effectiveTo:normalTo},
       campaign:{promotionType:"custom",promotionMonth:campaign.effectiveFrom.slice(0,7),campaignEvents:item.recurringCampaign?.events.map(event=>event.id)??[...new Set(sourceSchedules.filter(line=>line.priceType==="campaign").map(line=>campaignEventForDates(line.effectiveFrom,line.effectiveTo??"")).filter((event):event is CampaignEvent=>event!==null))],effectiveFrom:item.recurringCampaign?.startDate??sourceSchedules.filter(line=>line.priceType==="campaign").map(line=>line.effectiveFrom).sort()[0]??campaign.effectiveFrom,effectiveTo:item.recurringCampaign?.endDate??campaign.effectiveTo??""},
       prices:Object.fromEntries(MARKET_CODES.map(market=>{const normal=priceFor(market,"non_campaign");const campaign=item.recurringCampaign?.events.find(event=>event.prices[market])?.prices[market]??priceFor(market,"campaign");return [market,{nonCampaignOriginal:String(normal?.originalPrice??""),nonCampaignSelling:String(normal?.sellingPrice??""),campaignOriginal:String(campaign?.originalPrice??""),campaignSelling:String(campaign?.sellingPrice??""),normalLateSelling:String(readNormalMonthlyRule(item.calculatorSettings)?.prices[market]?.late.sellingPrice??"")}];})) as Record<MarketName,MarketPrices>,
       changeNote:stored ? `Changes from Version ${item.version}` : "Migrated from Fulfillment Sheet",
     });
     originalInventory.current=structuredClone(item.savedComponents??item.components);
     setComponents((item.savedComponents??item.components).map(line=>({...line,uiKey:crypto.randomUUID()})));
-    setPriceAdjustmentReason(String((item.calculatorSettings?._pricingEvidence as PricingEvidence|undefined)?.adjustmentReason??""));
+    setPriceAdjustmentReason(String(evidence?.adjustmentReason??""));
     setPlatforms((item.platforms?.length ? item.platforms : [{platform:"Shopee" as const,packageSku:item.packageSku}]).map(line=>({...line})));
     setCalculatorSettings(null);
-    setPriceApplication((item.calculatorSettings?._pricingEvidence as PricingEvidence|undefined)?.priceApplication);
+    setPriceApplication(evidence?.priceApplication);
     setThreePeriodPrices(null);
     setFormErrors([]);
     setEditingDraft(stored&&item.status==="draft");

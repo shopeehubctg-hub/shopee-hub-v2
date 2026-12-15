@@ -10,7 +10,7 @@ await mkdir(dir,{recursive:true});
 await build({entryPoints:[new URL('../app/package-control.tsx',import.meta.url).pathname],outfile:new URL('ui.mjs',dir).pathname,bundle:true,format:'esm',platform:'browser',jsx:'automatic',packages:'external',logLevel:'silent'});
 const {PackageControl}=await import(new URL('ui.mjs',dir));
 
-async function setup(prefills=[]){
+async function setup(prefills=[],draftOverrides={}){
   const dom=new JSDOM('<div id="root"></div>',{url:'https://local.test/'}),doc=dom.window.document,posts=[];
   const values={window:dom.window,document:doc,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,Event:dom.window.Event,MouseEvent:dom.window.MouseEvent,crypto:dom.window.crypto,IS_REACT_ACT_ENVIRONMENT:true};
   const prior=Object.fromEntries([...Object.keys(values),'fetch'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
@@ -18,7 +18,7 @@ async function setup(prefills=[]){
   globalThis.fetch=async(url,options={})=>{
     if(options.method==='POST'){posts.push(JSON.parse(options.body));return {ok:true,json:async()=>({ok:true,packageId:'test-package',version:1,status:'draft'})};}
     if(String(url).includes('inventory-skus'))return {ok:true,json:async()=>({products:[],canEdit:false})};
-    return {ok:true,json:async()=>({packages:prefills.length?[]:[{id:'draft',storeId:'test-store',name:'Manual draft',packageSku:'DRAFT',market:'MY',status:'draft',version:1,promotionType:'monthly',effectiveFrom:'2026-11-01',effectiveTo:'2026-11-30',originalPrice:99900,sellingPrice:8800,components:[{inventorySku:'',name:'',quantity:1,kind:'product'}]}],source:'database',canDelete:false})};
+    return {ok:true,json:async()=>({packages:prefills.length?[]:[{id:'draft',storeId:'test-store',name:'Manual draft',packageSku:'DRAFT',market:'MY',status:'draft',version:1,promotionType:'monthly',effectiveFrom:'2026-11-01',effectiveTo:'2026-11-30',originalPrice:99900,sellingPrice:8800,components:[{inventorySku:'',name:'',quantity:1,kind:'product'}],...draftOverrides}],source:'database',canDelete:false})};
   };
   const {createRoot}=await import('react-dom/client'),root=createRoot(doc.getElementById('root'));
   const click=async(label,scope=doc)=>{const button=[...scope.querySelectorAll('button')].find(node=>node.textContent===label);assert.ok(button,`Missing button: ${label}`);await act(async()=>button.click());};
@@ -77,5 +77,27 @@ test('Calculator recommendations seed the editable Discounted Price without aski
     assert.deepEqual(new Set(h.posts[0].priceSchedules.map(line=>Number(line.sellingPrice))),new Set([77.25]));
     assert.equal(h.posts[0].calculatorSettings.scenarios.length,3);
     assert.equal(h.posts[0].calculatorSettings.scenarios[0].suggestedShopeePrice,80);
+  }finally{await h.cleanup();}
+});
+
+test('changing an existing Calculator draft to one price keeps its saved Calculator reference',async()=>{
+  const scenarios=['normal_1_15','campaign','normal_16_end'].map(pricingPeriod=>({
+    pricingPeriod,calculationKind:'three_period_recommendations',
+  }));
+  const h=await setup([],{
+    calculatorSettings:{_pricingMode:'split_normal',_normalMonthlyRule:{schema:1,prices:{MY:{early:{originalPrice:999,sellingPrice:80},late:{originalPrice:999,sellingPrice:100}}}},_pricingEvidence:{exportId:'saved-export',source:'Calculator',scenarios}},
+    sellingPrice:8000,
+  });
+  try{
+    await h.click('Edit Draft');
+    await h.click('Same Price Every Day',h.doc.querySelector('.selling-price-mode'));
+    assert.equal(h.doc.querySelector('[aria-label="Whole-month Price From"]'),null);
+    await completeDetails(h);
+    await h.click('Save Draft');
+    assert.equal(h.posts.length,1,h.doc.querySelector('.package-form-errors')?.textContent);
+    assert.equal(h.posts[0].packageId,'draft');
+    assert.equal(h.posts[0].calculatorSettings,null,'the API keeps the persisted Calculator record');
+    assert.deepEqual(h.posts[0].priceApplication,{mode:'uniform',sourcePeriod:'normal_1_15'});
+    assert.deepEqual(new Set(h.posts[0].priceSchedules.map(line=>Number(line.sellingPrice))),new Set([80]));
   }finally{await h.cleanup();}
 });
