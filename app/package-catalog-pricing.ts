@@ -1,7 +1,7 @@
 import { type MarketCode } from "./markets";
+import { monthlyDDayLeadInPrices } from "./package-dday";
 import type { PackageItem } from "./package-control";
 import { normalPeriodAmounts, readNormalMonthlyRule } from "./pricing-periods";
-import { recurringEventLabels } from "./recurring-campaign";
 
 export const packagePriceColumns = [
   { label: "Original Price", key: "original" },
@@ -67,7 +67,7 @@ function splitNormalWindow(from: string, to: string | null, late: boolean) {
   return from >= cutoff ? "" : catalogDateRange(from,to < cutoff ? to : month+"-15");
 }
 
-export function catalogPriceBands(item: PackageItem, market: MarketCode) {
+function catalogPriceBands(item: PackageItem, market: MarketCode, openStart: string | undefined) {
   const bands = new Map<string,CatalogBand>();
   const add = (original:number,selling:number,label:string,window:string,periods:CatalogPeriod[]) => {
     if (!Number.isFinite(original) || !Number.isFinite(selling) || original <= 0 || selling <= 0) return;
@@ -82,11 +82,11 @@ export function catalogPriceBands(item: PackageItem, market: MarketCode) {
       || a.effectiveFrom.localeCompare(b.effectiveFrom));
   const [early,late] = normalPeriodAmounts(readNormalMonthlyRule(item.calculatorSettings),market);
   for (const line of schedules) {
-    const window = catalogDateRange(line.effectiveFrom,line.effectiveTo);
+    const window = line.effectiveTo===null&&line.effectiveFrom===openStart ? "" : catalogDateRange(line.effectiveFrom,line.effectiveTo);
     if (line.priceType === "non_campaign") {
       if (early && late && (early.sellingPrice!==late.sellingPrice || early.originalPrice!==late.originalPrice)) {
         add(early.originalPrice,early.sellingPrice,"Normal 1–15",splitNormalWindow(line.effectiveFrom,line.effectiveTo,false),["early"]);
-        add(late.originalPrice,late.sellingPrice,"Normal 16–end",splitNormalWindow(line.effectiveFrom,line.effectiveTo,true),["late"]);
+        add(late.originalPrice,late.sellingPrice,openStart?"Normal 16–31":"Normal 16–end",splitNormalWindow(line.effectiveFrom,line.effectiveTo,true),["late"]);
       } else {
         add(early?.originalPrice??line.originalPrice,early?.sellingPrice??line.sellingPrice,"Normal",window,["early","late"]);
       }
@@ -97,17 +97,80 @@ export function catalogPriceBands(item: PackageItem, market: MarketCode) {
   for (const event of item.recurringCampaign?.events ?? []) {
     const price = event.prices[market];
     if (!price) continue;
-    const label = recurringEventLabels[event.id];
-    const startOffset=event.startOffset??-2;
-    const endOffset=event.endOffset??0;
-    const window = event.id==="dday"
-      ? startOffset===-3&&endOffset===0&&event.crossMonth ? "4 days through D-Day"
-        : `${startOffset} to +${endOffset} days from D-Day`
-      : `Day ${event.startDay??1}–${event.endDay??31} monthly`;
-    add(price.originalPrice,price.sellingPrice,label,window,["campaign"]);
+    const {startDate,endDate}=item.recurringCampaign!;
+    const window=startDate===openStart&&endDate===null?"":catalogDateRange(startDate,endDate);
+    add(price.originalPrice,price.sellingPrice,"Campaign",window,["campaign"]);
   }
   if (!bands.size && !item.priceSchedules?.length && item.market === market) {
-    add(item.originalPrice/100,item.sellingPrice/100,"Normal",catalogDateRange(item.effectiveFrom,item.effectiveTo),["early","late"]);
+    const window=openStart?"":catalogDateRange(item.effectiveFrom,item.effectiveTo);
+    add(item.originalPrice/100,item.sellingPrice/100,"Normal",window,["early","late"]);
+  }
+  if(bands.size===1) {
+    const band=[...bands.values()][0];
+    const normal=band.terms.filter(term=>term.periods.includes("early")||term.periods.includes("late"));
+    const campaign=band.terms.filter(term=>term.periods.includes("campaign"));
+    const normalDates=new Set(normal.map(term=>term.window));
+    const uniform=item.samePricing===true||item.calculatorSettings?._pricingMode==="uniform";
+    if(normal.length&&(uniform||campaign.length>0&&campaign.every(term=>normalDates.has(term.window)))) {
+      const leadIns=monthlyDDayLeadInPrices(schedules,item.calculatorSettings?._monthlyDDayLeadIns)
+        .map(line=>catalogDateRange(line.effectiveFrom,line.effectiveTo));
+      band.terms=[...new Set([...normalDates,...leadIns])].map(window=>({
+        label:"Normal & Campaign Day",window,periods:["early","late","campaign"],
+      }));
+    }
   }
   return [...bands.values()];
+}
+
+type MarketAmount = Pick<CatalogBand,"original"|"selling"> & {periods:CatalogPeriod[]};
+type DatedPrice = {label:string; date:string; amounts:Partial<Record<MarketCode,MarketAmount[]>>};
+type CatalogPriceRow = {key:string; terms:Map<string,string[]>; amounts:DatedPrice["amounts"]};
+
+export function catalogPriceLayout(item:PackageItem,markets:MarketCode[]) {
+  const starts=new Map<string,MarketCode[]>();
+  const originals:Partial<Record<MarketCode,number>>={};
+  const datedPrices=new Map<string,DatedPrice>();
+  for(const market of markets) {
+    const openNormal=item.priceSchedules?.find(line=>line.market===market&&line.priceType==="non_campaign"&&line.effectiveTo===null);
+    const openStart=openNormal?.effectiveFrom??(!item.priceSchedules?.length&&item.market===market&&item.effectiveTo===null?item.effectiveFrom:undefined);
+    if(openStart) {
+      const date=catalogDateRange(openStart,null);
+      starts.set(date,[...(starts.get(date)??[]),market]);
+    }
+    const bands=catalogPriceBands(item,market,openStart);
+    if(bands.length&&bands.every(band=>band.original===bands[0].original)&&bands.some(band=>band.selling!==band.original))
+      originals[market]=bands[0].original;
+    for(const band of bands)for(const {label,window,periods} of band.terms) {
+      const key=JSON.stringify([label,window]);
+      const price=datedPrices.get(key)??{label,date:window,amounts:{}};
+      const amounts=price.amounts[market]??[];
+      amounts.push({original:band.original,selling:band.selling,periods});
+      price.amounts[market]=amounts;
+      datedPrices.set(key,price);
+    }
+  }
+  const normalDates=(label:string)=>[...datedPrices.values()].filter(price=>price.label===label&&price.date);
+  const firstHalf=normalDates("Normal 1–15");
+  const secondHalf=normalDates("Normal 16–end");
+  const allMarkets=(price:DatedPrice)=>markets.every(market=>price.amounts[market]?.length);
+  const hasSharedNormalDates=firstHalf.length===secondHalf.length&&firstHalf.every(price=>
+    allMarkets(price)&&secondHalf.some(late=>late.date===price.date&&allMarkets(late)));
+  const sharedNormalDates=hasSharedNormalDates?firstHalf.map(price=>price.date):[];
+  const rows=new Map<string,CatalogPriceRow>();
+  for(const price of datedPrices.values()) {
+    const key=JSON.stringify(markets.map(market=>price.amounts[market]?.map(({original,selling})=>[original,selling])));
+    const row=rows.get(key)??{key,terms:new Map(),amounts:price.amounts};
+    for(const market of markets)for(const [index,amount] of (price.amounts[market]??[]).entries()) {
+      const existing=row.amounts[market]![index];
+      existing.periods=[...new Set([...existing.periods,...amount.periods])];
+    }
+    const dates=row.terms.get(price.label)??[];
+    const sharedNormalDate=(price.label==="Normal 1–15"||price.label==="Normal 16–end")&&sharedNormalDates.includes(price.date);
+    if(price.date&&!sharedNormalDate)dates.push(price.date);
+    row.terms.set(price.label,dates);
+    rows.set(key,row);
+  }
+  const order=["Normal & Campaign Day","Normal","Normal 1–15","Normal 16–end","Normal 16–31","Campaign"];
+  return {starts,originals,sharedNormalDates,rows:[...rows.values()].sort((a,b)=>order.indexOf(a.terms.keys().next().value!)-
+    order.indexOf(b.terms.keys().next().value!))};
 }

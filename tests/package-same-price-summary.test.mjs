@@ -30,6 +30,20 @@ test('equal saved prices render once in Grid and List without changing schedules
   base('Different Late Original',{calculatorSettings:settings({MY:{early:amount(),late:amount(128.7,399)}})}),
   base('MY Same SG Different',{market:'MY,SG',priceSchedules:[normal(),{...normal('SG'),...amount(30,100)}],calculatorSettings:settings({MY:{early:amount(),late:amount()},SG:{early:amount(30,100),late:amount(35,100)}}),recurringCampaign:recurring({MY:amount(),SG:amount(32,100)})}),
   base('Legacy Same',{calculatorSettings:null}),
+  base('Shared Normal range',{market:'MY,SG',recurringCampaign:null,
+   calculatorSettings:settings({MY:{early:amount(180,500),late:amount(173,500)},SG:{early:amount(140,250),late:amount(133,250)}}),
+   priceSchedules:[
+    {...normal('MY','2026-12-01','2027-01-20'),...amount(180,500)},
+    {...normal('SG','2026-12-01','2027-01-20'),...amount(140,250)},
+    {...normal('MY','2026-12-01','2027-01-15'),priceType:'campaign',...amount(204,500)},
+    {...normal('SG','2026-12-01','2027-01-15'),priceType:'campaign',...amount(130,250)},
+   ],
+  }),
+  base('Shared market dates',{market:'MY,SG',recurringCampaign:null,calculatorSettings:null,priceSchedules:[
+   normal('MY','2027-01-01','2027-01-31'),{...normal('SG','2027-01-01','2027-01-31'),...amount(30,100)},
+   ...['2027-01-08','2027-01-14'].map(date=>({...normal('MY',date,date),priceType:'campaign',...amount(100)})),
+   ...['2027-01-08','2027-01-25'].map(date=>({...normal('SG',date,date),priceType:'campaign',...amount(25,100)})),
+  ]}),
   base('No Campaign',{recurringCampaign:null}),
   base('Different Later Campaign',{recurringCampaign:{...recurring(),events:recurring().events.map((event,index)=>index===2?{...event,prices:{MY:amount(120)}}:event)}}),
  ];
@@ -39,11 +53,11 @@ test('equal saved prices render once in Grid and List without changing schedules
  const click=async(text)=>{const button=[...doc.querySelectorAll('button')].find(button=>button.textContent===text);assert.ok(button,text);await act(async()=>button.click());};
  const gridMarket=(name,country='Malaysia')=>{
   const card=[...doc.querySelectorAll('.package-catalog-card')].find(card=>card.querySelector('h3')?.textContent===name);
-  const section=card?.querySelector(`section[aria-label="${country} pricing"]`);
+  const section=card?.querySelector('.package-catalog-market-detail');
   assert.ok(section,`${name} · ${country}`);
   return section;
  };
- const sellingPrices=section=>[...section.querySelectorAll('.package-catalog-band-amount strong')].map(node=>node.textContent);
+ const sellingPrices=(section,market='MY')=>[...section.querySelectorAll(`.package-catalog-band-amount[data-market="${market}"] strong`)].map(node=>node.textContent);
  const expectShared=(column,period)=>{
   assert.deepEqual(sellingPrices(column),['RM 128.70']);
   assert.equal(column.querySelectorAll('.package-catalog-price-band').length,1);
@@ -69,10 +83,34 @@ test('equal saved prices render once in Grid and List without changing schedules
    assert.doesNotMatch(normalOnly.textContent,/Campaign|Double Day/);
   });
   await t.test('MY and SG are grouped independently',()=>{
-   expectShared(gridMarket('MY Same SG Different'),/From 6 Nov 2026/);
-   assert.deepEqual(sellingPrices(gridMarket('MY Same SG Different','Singapore')),['S$ 30.00','S$ 35.00','S$ 32.00']);
+   const shared=gridMarket('MY Same SG Different');
+   assert.deepEqual(sellingPrices(shared),['RM 128.70']);
+   assert.deepEqual(sellingPrices(shared,'SG'),['S$ 30.00','S$ 35.00','S$ 32.00']);
+   assert.equal(shared.textContent.match(/From 6 Nov 2026/g).length,1);
   });
-  await t.test('legacy same-price cards still show one selling amount',()=>expectShared(gridMarket('Legacy Same'),/From 6 Nov 2026/));
+  await t.test('legacy same-price cards show one Normal & Campaign Day price and one start date',()=>{
+   const section=gridMarket('Legacy Same');
+   expectShared(section,/From 6 Nov 2026/);
+   assert.match(section.textContent,/Normal & Campaign Day/);
+   assert.equal(section.textContent.match(/From 6 Nov 2026/g).length,1);
+  });
+  await t.test('two markets and both Normal prices share the single common Normal range',()=>{
+   const section=gridMarket('Shared Normal range');
+   assert.equal(section.textContent.split('1 Dec 2026–20 Jan 2027').length,2);
+   assert.equal(section.textContent.split('1 Dec 2026–15 Jan 2027').length,2);
+   assert.deepEqual(sellingPrices(section),['RM 180.00','RM 173.00','RM 204.00']);
+   assert.deepEqual(sellingPrices(section,'SG'),['S$ 140.00','S$ 133.00','S$ 130.00']);
+  });
+  await t.test('MY and SG share only the matching ranges and keep each market-only Campaign visible',()=>{
+   const section=gridMarket('Shared market dates');
+   for(const date of ['1–31 Jan 2027','8 Jan 2027','14 Jan 2027','25 Jan 2027'])
+    assert.equal(section.textContent.split(date).length,2,date);
+   const bands=[...section.querySelectorAll('.package-catalog-price-band')];
+   const shared=bands.find(band=>band.textContent.includes('8 Jan 2027'));
+   assert.deepEqual(sellingPrices(shared),['RM 100.00']);
+   assert.deepEqual(sellingPrices(shared,'SG'),['S$ 25.00']);
+   assert.deepEqual(sellingPrices(bands.find(band=>band.textContent.includes('14 Jan 2027')),'SG'),[]);
+  });
   await click('List View');
   await t.test('List shows all prices in their columns and only repeats a price in details when needed to identify a date',async()=>{
    const detailsButton=doc.querySelector('[aria-label="View details for Same Multiple Months"]');

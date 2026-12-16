@@ -1,6 +1,6 @@
 "use client";
 
-import { catalogDateRange, catalogPriceBands, catalogPrices, packagePriceColumns } from "./package-catalog-pricing";
+import { catalogDateRange, catalogPriceLayout, catalogPrices, packagePriceColumns } from "./package-catalog-pricing";
 import { PackageCatalogThumb } from "./package-catalog-thumb";
 import { ActiveListingsExport } from "./package-active-listings-export";
 import { PackageImageFields, type PackageImageSelection, type PackageImageValidation } from "./package-image-fields";
@@ -27,7 +27,7 @@ import {checkPackageImageFolders} from "./package-image-readiness";
 import type {DashboardUploadShortcut} from "./package-folder-shortcut";
 
 import { MARKET_CODES, MARKET_CONFIG, isMarket, marketMoney, marketFromPlatform, marketDate, type MarketCode } from "./markets";
-import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from "react";
 import "./package-list-view.css";
 import { PackageChangeBadge, usePackageChangeBadges } from "./package-update-badge";
 import { packageSamples } from "./package-samples";
@@ -1441,46 +1441,48 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
 
   function renderCatalogPrices(item:PackageItem, columnsVisible:boolean){
     const markets=visibleMarkets(item);
-    return <div className="package-catalog-market-detail">
-      {markets.map(market=>{
-        const bands=catalogPriceBands(item,market);
-        const totals=catalogPrices(item,market);
-        const openSplit=item.priceSchedules?.find(line=>line.market===market&&line.priceType==="non_campaign"&&line.effectiveTo===null);
-        const splitOngoing=openSplit&&bands.some(band=>band.terms.some(term=>term.periods.length===1&&term.periods[0]==="early"&&!term.window));
-        const originals=new Set(bands.map(band=>band.original));
-        const sharedOriginal=originals.size===1?[...originals][0]:null;
-        return <section key={market} aria-label={`${MARKET_CONFIG[market].name} pricing`}>
-          <header className="package-catalog-market-heading">
+    const {starts,originals,sharedNormalDates,rows}=catalogPriceLayout(item,markets);
+    const totals=Object.fromEntries(markets.map(market=>[market,catalogPrices(item,market)]));
+    const dateOnly=columnsVisible&&rows.every(row=>markets.every(market=>row.amounts[market]?.every(amount=>
+      totals[market].original.length<=1&&amount.periods.every(period=>totals[market][period].length===1&&totals[market][period][0]===amount.selling)
+    )??true));
+    const scopeLabel=(scope:MarketCode[])=>scope.length===markets.length?"":scope.join(" / ");
+    return <section className="package-catalog-market-detail" aria-label={`${markets.map(market=>MARKET_CONFIG[market].name).join(" / ")} pricing`}>
+      <div className={`package-pricing-summary${dateOnly?" date-only":""}${markets.length>2?" multiple-markets":markets.length===1?" single-market":""}`}
+        style={{"--package-market-count":markets.length} as CSSProperties}>
+        {markets.length>0&&<header className="package-pricing-summary-head">
+          {markets.map(market=><div key={market} data-market={market}>
             <h4>{MARKET_CONFIG[market].name}</h4>
-            {sharedOriginal!==null && !columnsVisible && bands.some(band=>band.selling!==sharedOriginal) &&
-              <span>Original {marketMoney(sharedOriginal,market)}</span>}
-          </header>
-          {!bands.length&&<p className="package-catalog-secondary">Price details unavailable</p>}
-          {splitOngoing&&<p className="package-catalog-secondary">{catalogDateRange(openSplit.effectiveFrom,null)}</p>}
-          {bands.map(band=>{
-            const needsPrice=!columnsVisible||band.terms.some(term=>term.periods.some(period=>totals[period].length!==1||totals[period][0]!==band.selling));
-            const needsOriginal=(!columnsVisible&&sharedOriginal===null||columnsVisible&&totals.original.length>1)&&band.original!==band.selling;
-            return <div className="package-catalog-price-band" key={`${band.original}:${band.selling}`}>
-              <div className="package-catalog-terms">
-                {[...new Set(band.terms.map(term=>term.label))].map(label=>{
-                  const dates=band.terms.filter(term=>term.label===label).map(term=>term.window).filter(Boolean);
-                  return <div key={label}><span>{label}</span>
-                    {dates.length>0?<small>{dates.join(" · ")}</small>:!splitOngoing&&<small>No dates</small>}
-                  </div>;
-                })}
-              </div>
-              {(needsPrice||needsOriginal)&&<div className="package-catalog-band-amount">
-                {needsPrice&&<strong>{marketMoney(band.selling,market)}</strong>}
-                {needsOriginal&&<small>Original {marketMoney(band.original,market)}</small>}
-              </div>}
-            </div>;
-          })}
-          {item.recurringCampaign?.events.some(event=>event.prices[market])&&
-            <p className="package-catalog-secondary">Recurring Campaign · {catalogDateRange(item.recurringCampaign.startDate,item.recurringCampaign.endDate)}</p>}
-        </section>;
-      })}
-      {!markets.length&&<p className="package-catalog-secondary">{catalogDateRange(item.effectiveFrom,item.effectiveTo)}</p>}
-    </div>;
+            {!columnsVisible&&originals[market]!==undefined&&<small>Original {marketMoney(originals[market],market)}</small>}
+          </div>)}
+        </header>}
+        {[...starts].map(([start,scope])=><p className="package-catalog-secondary" key={start}>
+          {scopeLabel(scope)&&<strong>{scopeLabel(scope)} · </strong>}{start}
+        </p>)}
+        {sharedNormalDates.length>0&&<p className="package-catalog-secondary"><strong>Normal dates</strong> · {sharedNormalDates.join(" · ")}</p>}
+        {rows.map(row=><div className="package-catalog-price-band" key={row.key}>
+          <div className="package-catalog-terms">
+            {[...row.terms].map(([label,dates])=><div key={label}><span>{label}</span>
+              {dates.length>0&&<small>{dates.join(" · ")}</small>}
+            </div>)}
+            {dateOnly&&scopeLabel(markets.filter(market=>row.amounts[market]))&&
+              <small>{scopeLabel(markets.filter(market=>row.amounts[market]))}</small>}
+          </div>
+          {!dateOnly&&markets.map(market=><div className="package-catalog-band-amount" data-market={market} key={market}>
+            <small className="package-pricing-inline-market">{market}</small>
+            {row.amounts[market]?.map(amount=>{
+              const needsPrice=!columnsVisible||amount.periods.some(period=>totals[market][period].length!==1||totals[market][period][0]!==amount.selling);
+              const needsOriginal=(columnsVisible?totals[market].original.length>1:originals[market]===undefined)&&amount.original!==amount.selling;
+              return <div key={`${amount.original}:${amount.selling}`}>
+                {needsPrice&&<strong>{marketMoney(amount.selling,market)}</strong>}
+                {needsOriginal&&<small>Original {marketMoney(amount.original,market)}</small>}
+              </div>;
+            })??<small>—</small>}
+          </div>)}
+        </div>)}
+        {!rows.length&&<p className="package-catalog-secondary">{markets.length?"Price details unavailable":catalogDateRange(item.effectiveFrom,item.effectiveTo)}</p>}
+      </div>
+    </section>;
   }
 
   function renderInventory(item:PackageItem){
@@ -1528,10 +1530,9 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     });
   }
 
-  function renderListRow(item:PackageItem, firstInGroup:boolean) {
+  function renderListRow(item:PackageItem, groupHasMultiple:boolean) {
     const itemOpened=(openHistory??openDetails)===item.id;
     const primaryPlatforms=[...new Set(item.platforms?.filter(line=>line.packageSku===item.packageSku).map(line=>line.platform))].join(" / ");
-    const rowTitle=firstInGroup?item.name:item.packageSku||item.storeName||item.name;
     return <Fragment key={item.id}>
       <tr data-package-id={item.id} className={highlightedIds.includes(item.id)?"package-reprice-highlight":""}>
         <th scope="row" className="package-sheet-name">
@@ -1539,12 +1540,12 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
             {renderSelection(item)}
             <div className="package-catalog-title">
               <div className="package-change-name">
-                <button type="button" className={`package-catalog-toggle${firstInGroup?"":" package-catalog-variant"}`}
+                <button type="button" className="package-catalog-toggle"
                   onClick={()=>toggleDetails(item.id)} aria-expanded={itemOpened}
-                  aria-label={`View details for ${rowTitle}`}>{rowTitle}</button>
+                  aria-label={`View details for ${item.name}${groupHasMultiple&&item.packageSku?` (${item.packageSku})`:""}`}>{item.name}</button>
               </div>
               <span className="package-catalog-secondary">
-                {[firstInGroup&&item.packageSku,primaryPlatforms,durationLabel(item),allStoresSelected&&(item.storeName??item.storeId)].filter(Boolean).join(" · ")}
+                {[item.packageSku,primaryPlatforms,durationLabel(item),allStoresSelected&&(item.storeName??item.storeId)].filter(Boolean).join(" · ")}
               </span>
               {compactList&&renderStatus(item)}
             </div>
@@ -1635,7 +1636,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       </div>
       <div className="package-filter-row">
         <div role="group" aria-label="Package status">
-          {["All","Active","Scheduled","Draft","Expired"].map(label=>{
+          {["All","Active","Scheduled","Draft","Review","Expired"].map(label=>{
             const value=label.toLowerCase();
             return <button type="button" key={value} className={filter===value?"active":""} aria-pressed={filter===value}
               onClick={()=>{resetListScope();setFilter(value);}}>{label}</button>;
@@ -1723,7 +1724,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
             {!compactList&&<th scope="col" className="package-catalog-state-column">Status</th>}
           </tr></thead>
           {[...packageGroups].map(([groupKey,group])=><tbody key={groupKey}>
-            {group.map((item,index)=>renderListRow(item,index===0))}
+            {group.map(item=>renderListRow(item,group.length>1))}
           </tbody>)}
         </table>
       </div>

@@ -69,11 +69,9 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  assert.match(doc.querySelector('tr[data-package-id=Monthly]').textContent,/S\$ 30.00/);
  assert.match(monthlyDetails.textContent,/Campaign Periods/);
  assert.doesNotMatch(monthlyDetails.textContent,/S\$ 30.00/);
- for(const cell of monthlyDetails.querySelectorAll('.package-catalog-market-detail section')){
-  assert.deepEqual([...cell.querySelectorAll('.package-catalog-terms span')].map(n=>n.textContent),['Normal','Campaign']);
-  assert.equal(cell.querySelectorAll('.package-catalog-band-amount strong').length,0);
- }
- assert.deepEqual([...monthlyDetails.querySelectorAll('.package-catalog-market-heading h4')].map(n=>n.textContent),['Malaysia','Singapore','Thailand','Philippines']);
+ assert.deepEqual([...monthlyDetails.querySelectorAll('.package-catalog-terms span')].map(n=>n.textContent),['Normal','Campaign']);
+ assert.equal(monthlyDetails.querySelectorAll('.package-catalog-band-amount strong').length,0);
+ assert.deepEqual([...monthlyDetails.querySelectorAll('.package-pricing-summary-head h4')].map(n=>n.textContent),['Malaysia','Singapore','Thailand','Philippines']);
  assert.equal(monthlyDetails.querySelector('[aria-label="Listing SKUs"]'),null,'primary Listing SKU stays in the row only');
  assert.equal(packages[1].priceSchedules[0].market,'SG');
  assert.equal(packages[1].priceSchedules[0].priceType,'campaign','rendering must not mutate saved schedules');
@@ -104,7 +102,9 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  const firstDetails=row('s1').querySelector('.package-catalog-toggle');
  const variantDetails=row('s2').querySelector('.package-catalog-toggle');
  assert.equal(firstDetails.textContent,'Shared Package');
- assert.equal(variantDetails.textContent,'SKU-s2');
+ assert.equal(variantDetails.textContent,'Shared Package');
+ assert.equal(firstDetails.className,variantDetails.className);
+ assert.match(row('s2').querySelector('.package-catalog-secondary').textContent,/SKU-s2/);
  assert.equal(firstDetails.getAttribute('aria-expanded'),'false');
  assert.equal(row('s1').parentElement,row('s2').parentElement,'same-name rows remain grouped without a separator row');
  assert.equal(doc.querySelectorAll('.package-sheet tbody tr').length,3);
