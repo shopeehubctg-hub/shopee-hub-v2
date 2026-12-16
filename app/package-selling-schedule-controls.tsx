@@ -36,8 +36,8 @@ export function SellingSchedulePriceButtons({samePrice,onChange,disabled=false}:
  </div>;
 }
 
-export function SellingScheduleMonthPicker({selectedMonths,today,minMonth='',lockedMonth,onToggle}:{
- selectedMonths:string[];today:string;minMonth?:string;lockedMonth?:string;onToggle:(month:string)=>void;
+export function SellingScheduleMonthPicker({selectedMonths,today,minMonth='',lockedMonths=[],onToggle}:{
+ selectedMonths:string[];today:string;minMonth?:string;lockedMonths?:readonly string[];onToggle:(month:string)=>void;
 }) {
  const currentYear=Number(today.slice(0,4));
  const months=[...new Set(selectedMonths.filter(validMonth))].sort();
@@ -71,7 +71,7 @@ export function SellingScheduleMonthPicker({selectedMonths,today,minMonth='',loc
        const month=`${String(year).padStart(4,'0')}-${String(index+1).padStart(2,'0')}`;
        const selected=months.includes(month);
        return <button key={month} type="button" aria-label={sellingMonthLabel(month)} aria-pressed={selected}
-        disabled={selected?month===lockedMonth:month<minMonth} onClick={()=>onToggle(month)}>{shortMonth.format(utcDate(month+'-01'))}</button>;
+        disabled={selected?lockedMonths.includes(month):month<minMonth} onClick={()=>onToggle(month)}>{shortMonth.format(utcDate(month+'-01'))}</button>;
       })}</div>
       <div className="selling-calendar-footer">
        <small aria-live="polite">{months.length?`${months.length} selected`:'Select one or more months'}</small>

@@ -521,7 +521,7 @@ export default function Home() {
       {section!=="permissions"&&section!==VOUCHER_PREVIEW_SECTION&&<header className="header">
         <div>{section==="overview" ? <><h1>Overview</h1><p className="overview-context">{allStoresSelected ? "All Stores" : store?.name ?? "Selected Store"}{isStaging && <span data-environment="staging"> · STAGING</span>}</p></> : <><p className="kicker">{section==="account"?"SHOPEE HUB":"SHOPEE HUB PERFORMANCE"}{isStaging&&<span data-environment="staging"> · STAGING</span>}</p><h1>{section==="account"?"Account":section==="packages"&&!storeSelectionMade?"No Store Selected":allStoresSelected ? "All Stores" : (store?.name ?? (isStaging?"Selected Store":"J Packaging"))}</h1></>}</div>
         {section!=="account"&&<div className="toolbar">
-          <StoreProjectSelector stores={data?.stores??[]} storeId={storeId} onSelect={selectStore} revision={dataRevision} projectEndpoint="/api/store-projects" placeholder={section==="packages"&&!storeSelectionMade}/>
+          <StoreProjectSelector stores={data?.stores??[]} storeId={storeId} onSelect={selectStore} revision={dataRevision} projectEndpoint="/api/store-projects" hideMarketTabs={section==="packages"} placeholder={section==="packages"&&!storeSelectionMade}/>
           <button onClick={()=>load(storeId,true)} disabled={loading}>{loading?"Updating…":"Update data"}</button>
           {salesOverview && canTrackPackageUpdates && allowedSections.includes("packages") &&
             <PackageUpdates key={data.user.email} refreshKey={dataRevision} onOpen={openPackageUpdate}/>}

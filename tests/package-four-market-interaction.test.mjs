@@ -52,7 +52,8 @@ test('four-market creation, draft editing and recurring prices preserve currenci
  assert.equal([...doc.querySelectorAll('.nonCampaign .market-price-card')].find(card=>card.querySelector('strong').textContent.startsWith('TH')).querySelectorAll('input')[1].value,'90');
  await click('Normal Day Price & Campaign Day Price',doc.querySelector('.selling-price-mode'));
  for(const card of doc.querySelectorAll('.nonCampaign .market-price-card')){const inputs=card.querySelectorAll('input');await set(inputs[3],inputs[1].value);}
- await click('Long-term Package',doc.querySelector('.campaign-duration'));
+ await click('Long-term',doc.querySelector('[aria-label="Selling schedule type"]'));
+ await click('Repeat Campaigns Monthly',doc.querySelector('.package-selling-schedule'));
  for(const card of doc.querySelectorAll('.campaign .market-price-card')){const [original,selling]=card.querySelectorAll('input');await set(original,'500');await set(selling,card.querySelector('strong').textContent.startsWith('PH')?'350':'400');}
  await click('Create Package',doc.querySelector('.form-actions'));assert.equal(submitted.length,2,doc.querySelector('.package-error-popout')?.textContent);
  assert.equal(submitted[1].mode,'publish');assert.equal(submitted[1].campaignLongTerm,true);

@@ -90,3 +90,13 @@
   cursor: pointer;
 }
 .bulk-images-skip:hover { text-decoration: underline; }
+.bulk-images-drop {
+  padding: 10px 12px;
+  border: 1px dashed #a5bec9;
+  border-radius: 8px;
+  background: #f5f9fa;
+}
+.bulk-images-drop.is-dragging {
+  background: #e5f3f7;
+  border-color: #0b5268;
+}

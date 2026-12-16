@@ -221,6 +221,7 @@ async function verifySavedNormalFragments(t, promotionType, hasAdditionalMarketM
       .find(button => button.textContent === 'Same Price Every Day');
     assert.equal(uniformMode?.getAttribute('aria-pressed'), 'false');
     assert.match(dom.window.document.querySelector('.campaign-month-editor').textContent, /October 2026/);
+    assert.equal(dom.window.document.querySelector('.scenario-editor input[type="date"], .scenario-editor input[type="month"]'),null);
     if(hasAdditionalMarketMonth){
       await act(async () => click('Save Changes'));
       assert.equal(savedRequest,undefined,'an unrelated save must not drop a hidden month from Singapore');
@@ -228,10 +229,12 @@ async function verifySavedNormalFragments(t, promotionType, hasAdditionalMarketM
       return;
     }
     if (promotionType === 'monthly') {
-      await act(async () => click('+ Add Campaign Month'));
+      await act(async () => dom.window.document.querySelector('.selling-month-picker button[aria-label="November 2026"]').click());
       const november = [...dom.window.document.querySelectorAll('.campaign-month-card')].find(card => card.textContent.includes('November 2026'));
-      const payday = [...november.querySelectorAll('label')].find(label => label.textContent.includes('Pay Day'));
-      await act(async () => payday.querySelector('input').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
+      assert.ok(november?.closest('.package-selling-schedule'),'Campaign dates live alongside the selling month selector');
+      const choices=[...november.querySelectorAll('input[type="checkbox"]')];
+      assert.ok(choices.every(input=>input.checked),'one month selection makes each eligible event available');
+      for(const input of choices.filter(input=>input.getAttribute('aria-label')!=='Pay Day'))await act(async()=>input.click());
     }
     await act(async () => click('Save Changes'));
     assert.deepEqual(savedRequest.priceSchedules.filter(line => line.market === 'MY' && line.priceType === 'non_campaign').map(line => [line.effectiveFrom, line.effectiveTo, line.sellingPrice]), [['2026-10-01','2026-10-18','450'],['2026-10-21','2026-10-28','430'],...(promotionType === 'monthly' ? [['2026-11-01','2026-11-30','450']] : [])]);

@@ -107,17 +107,14 @@ async function addInventory(dom,sku){
 async function completeCurrentForm(dom, index) {
   await act(async () => {
     input(dom, 'input[aria-label="Shopee Listing 1 SKU"]', `QA-SKU-${index}`);
-    const sections = dom.window.document.querySelectorAll(".scenario-editor");
-    assert.equal(sections.length, 2);
+    dom.window.document.querySelector('.selling-month-picker button[aria-label="October 2026"]').click();
+  });
+  await act(async () => {
+    assert.equal(dom.window.document.querySelectorAll(".scenario-editor").length, 2);
     input(dom, '.scenario-editor.nonCampaign input[type="number"]', "1000");
     input(dom, '.scenario-editor.campaign input[type="number"]', "1000");
-    dom.window.document.querySelector('.selling-month-picker button[aria-label="October 2026"]').click();
-    input(dom, '.scenario-editor.campaign input[type="month"]', "2026-10");
-
   });
   await addInventory(dom, `QA-ITEM-${index}`);
-  // A month alone does not select a Campaign event. Choose Double Day explicitly.
-  await act(async()=>dom.window.document.querySelector('.campaign-month-card input[type="checkbox"]').click());
 }
 
 test("same pricing hides the Campaign card and copies Non-Campaign dates even after a Campaign month was entered", async () => {
@@ -128,7 +125,9 @@ test("same pricing hides the Campaign card and copies Non-Campaign dates even af
       input(harness.dom, 'input[aria-label="Shopee Listing 1 SKU"]', "SAME-PRICE-SKU");
       input(harness.dom, '.scenario-editor.nonCampaign input[type="number"]', "1000");
       harness.dom.window.document.querySelector('.selling-month-picker button[aria-label="October 2026"]').click();
-      input(harness.dom, '.scenario-editor.campaign input[type="month"]', "2026-11");
+    });
+    await act(async () => {
+      harness.dom.window.document.querySelector('.selling-month-picker button[aria-label="November 2026"]').click();
 
     });
     await addInventory(harness.dom, "SAME-PRICE-ITEM");

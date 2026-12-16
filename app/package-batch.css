@@ -165,10 +165,10 @@
 .batch-workspace .selling-toolbar select,:is(.batch-workspace,.package-form) .selling-toolbar input[type=date]{width:auto;min-height:36px;margin:0;padding:5px 8px;font-size:12px;line-height:18px;border-radius:8px}
 .batch-workspace .selling-toolbar-pricing select{background:#f6f8f9;border-color:#e2ebee}
 :is(.batch-workspace,.package-form) .selling-toolbar-date{display:flex;align-items:center;gap:5px;color:#415a69}
-.batch-workspace .selling-campaign-options{max-width:950px;min-width:0;border:0;padding:0;margin:10px 0 0}
+:is(.batch-workspace,.package-form) .selling-campaign-options{max-width:950px;min-width:0;border:0;padding:0;margin:10px 0 0}
 .selling-campaign-options legend{padding:0;margin-bottom:4px;color:#415a69}
 .selling-campaign-options .selling-event-list{display:flex;flex-wrap:wrap;gap:4px 8px}
-.batch-workspace .selling-campaign-options .selling-event-list label:has(>input[type=checkbox]){
+:is(.batch-workspace,.package-form) .selling-campaign-options .selling-event-list label:has(>input[type=checkbox]){
  grid-template-columns:16px minmax(0,1fr);border:1px solid var(--batch-line);border-radius:7px;align-items:center;
 }
 .selling-campaign-options .selling-event-list small{grid-column:2}
@@ -196,7 +196,7 @@
 .selling-month-plan+.selling-month-plan{border-top:1px solid var(--batch-line)}
 .selling-period{padding:6px 9px;color:#183d50}
 .selling-period strong,.selling-period small{display:block}
-.batch-workspace .selling-event-list label:has(>input[type=checkbox]){display:grid;grid-template-columns:16px 73px minmax(0,1fr);column-gap:6px;align-items:start;margin:0;padding:5px 9px;border-top:1px solid #edf2f3}
+:is(.batch-workspace,.package-form) .selling-event-list label:has(>input[type=checkbox]){display:grid;grid-template-columns:16px 73px minmax(0,1fr);column-gap:6px;align-items:start;margin:0;padding:5px 9px;border-top:1px solid #edf2f3}
 .selling-event-list input{align-self:start}
 .selling-event-list small,.selling-period small{color:#466170;font-weight:500;font-variant-numeric:tabular-nums}
 .selling-event-list small{grid-column:3}
@@ -206,7 +206,7 @@
  .selling-event-head span{padding:5px 9px}
  .selling-month-plan:has(.selling-event-list){display:grid;grid-template-columns:var(--selling-columns)}
  .selling-month-plan .selling-event-list{display:contents}
- .batch-workspace .selling-month-plan .selling-event-list label:has(>input[type=checkbox]){grid-template-columns:16px minmax(0,1fr);border-top:0;border-left:1px solid #edf2f3;padding:7px 8px}
+ :is(.batch-workspace,.package-form) .selling-month-plan .selling-event-list label:has(>input[type=checkbox]){grid-template-columns:16px minmax(0,1fr);border-top:0;border-left:1px solid #edf2f3;padding:7px 8px}
  .selling-month-plan .selling-event-list label>span{display:none}
  .selling-month-plan .selling-event-list small{grid-column:2}
 }
@@ -218,9 +218,31 @@
 }
 @media(max-width:360px){.selling-calendar-months{grid-template-columns:repeat(4,minmax(0,1fr))}}
 
-.batch-workspace .selling-pricing-rule{margin:5px 0 0;color:#466170;font-size:12px;line-height:1.5}
-.batch-workspace .selling-pricing-rule strong{color:#173e51}
+:is(.batch-workspace,.package-form) .selling-pricing-rule{margin:5px 0 0;color:#466170;font-size:12px;line-height:1.5}
+:is(.batch-workspace,.package-form) .selling-pricing-rule strong{color:#173e51}
 
 .package-form .package-selling-schedule{margin-bottom:12px}
 .package-form .selling-mode button:disabled{opacity:.55;cursor:default}
 .campaign-month-card label small{display:block;font-weight:500}
+
+.batch-workspace .package-image-quick-fields { border: 0; min-width: 0; margin: 8px 0 0; padding: 0; }
+.package-image-quick { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 9px; }
+.package-image-quick img { object-fit: contain; border-radius: 5px; background: #f5f9fa; }
+.package-image-quick small { min-width: 0; }
+.batch-workspace .package-image-quick label.package-image-pick {
+  position: relative; display: inline-flex; align-items: center; min-height: 36px; margin: 0;
+  padding: 5px 10px; border: 1px solid #bdd2dc; border-radius: 7px; background: #fff; color: #075670; cursor: pointer;
+}
+.package-image-quick .package-image-pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+.package-image-quick .package-image-pick:focus-within { outline: 2px solid #368299; outline-offset: 2px; }
+.package-image-options { margin-top: 8px; }
+.package-image-options summary, .batch-schedule-exceptions summary { cursor: pointer; color: #075670; font-weight: 650; }
+.batch-schedule-exceptions { margin-top: 8px; }
+.batch-schedule-exceptions > .batch-row-date { margin-top: 6px; padding-top: 6px; }
+
+.package-form .campaign-month-editor .campaign-month-card { margin: 0; padding: 0; background: none; border: 0; border-radius: 0; }
+.package-form .campaign-month-editor .campaign-month-card + .campaign-month-card { border-top: 1px solid var(--batch-line); }
+.selling-saved-ranges { grid-column: 1 / -1; margin: 0; padding: 4px 9px; color: #435d6b; }
+.selling-saved-ranges summary { cursor: pointer; }
+.selling-saved-ranges p { margin: 4px 0; }
+.selling-recurring-control { margin-top: 8px; }

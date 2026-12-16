@@ -10,7 +10,7 @@ await mkdir(dir,{recursive:true});
 await build({entryPoints:[new URL('../app/page.tsx',import.meta.url).pathname],outfile:new URL('page.mjs',dir).pathname,bundle:true,format:'esm',platform:'browser',packages:'external',jsx:'automatic',logLevel:'silent'});
 const {default:Home}=await import(new URL('page.mjs',dir));
 const waitFor=async(check)=>{for(let i=0;i<150;i++){if(check())return;await act(async()=>new Promise(r=>setTimeout(r,10)));}assert.ok(check(),'expected handoff UI did not arrive');};
-async function setup({open=()=>null,storageBlocked=false,modules=['calculator','packages'],storeId='test-store',environment='staging',section='calculator'}={}){
+async function setup({open=()=>null,storageBlocked=false,modules=['calculator','packages'],storeId='test-store',environment='staging',section='calculator',storeName='Test Store'}={}){
  const dom=new JSDOM('<div id="root"></div>',{url:'https://local.test/?section='+section});
  const values={window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,Event:dom.window.Event,MouseEvent:dom.window.MouseEvent,crypto:dom.window.crypto,IS_REACT_ACT_ENVIRONMENT:true};
  const prior=Object.fromEntries([...Object.keys(values),'fetch'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
@@ -19,7 +19,7 @@ async function setup({open=()=>null,storageBlocked=false,modules=['calculator','
  dom.window.scrollTo=()=>{};
  if(storageBlocked)Object.defineProperty(dom.window.Storage.prototype,'setItem',{value(){throw new dom.window.DOMException('Storage full','QuotaExceededError');}});
  const calls=[];
- globalThis.fetch=async(url,options={})=>{calls.push({url,options});const body=String(url).startsWith('/api/dashboard')?{environment,user:{email:'client@example.test'},access:{role:'customer',enabledModules:modules,clientEnabledModules:modules,canManagePermissions:false},stores:[{id:'test-store',name:'Test Store',platform:'Shopee MY',contacts:[]}],selectedStoreId:storeId,snapshot:null,actions:[],adPerformance:[],adBalance:null,productProfile:null,platformVoucher:{early:0,campaign:0,late:5,updatedAt:"2026-11-05T00:00:00Z"},coFundVouchers:[],coFundVerified:true,coFundObservedAt:"2026-12-14T00:00:00Z"}:String(url).startsWith('/api/store-projects')?{projects:[],allowedStoreIds:['test-store']}:String(url).includes('inventory-skus')?{products:[],canEdit:false}:{packages:[],source:'database',canDelete:false};return{ok:true,status:200,json:async()=>body};};
+ globalThis.fetch=async(url,options={})=>{calls.push({url,options});const body=String(url).startsWith('/api/dashboard')?{environment,user:{email:'client@example.test'},access:{role:'customer',enabledModules:modules,clientEnabledModules:modules,canManagePermissions:false},stores:[{id:'test-store',name:storeName,platform:'Shopee MY',contacts:[]}],selectedStoreId:storeId,snapshot:null,actions:[],adPerformance:[],adBalance:null,productProfile:null,platformVoucher:{early:0,campaign:0,late:5,updatedAt:"2026-11-05T00:00:00Z"},coFundVouchers:[],coFundVerified:true,coFundObservedAt:"2026-12-14T00:00:00Z"}:String(url).startsWith('/api/store-projects')?{projects:[],allowedStoreIds:['test-store']}:String(url).includes('inventory-skus')?{products:[],canEdit:false}:{packages:[],source:'database',canDelete:false};return{ok:true,status:200,json:async()=>body};};
  const {createRoot}=await import('react-dom/client');const root=createRoot(dom.window.document.getElementById('root'));
  await act(async()=>root.render(React.createElement(Home)));
  if(section==='calculator'){
@@ -168,5 +168,39 @@ test('manual same-price entry asks for the selling price without asking for a Ca
   assert.ok(headers.includes('Discounted Price'));
   assert.ok(!headers.includes('Campaign Day'));
   assert.ok(document.querySelector('input[aria-label="Row 1 · MY · RM · Discounted Price"]'));
+ }finally{await env.close();}
+});
+
+test('a package image uploads in one step and bulk drop matches its Listing SKU without saving',async()=>{
+ const env=await setup({storeName:'AgePros By Swissmed'});
+ try{
+  const {document,Event}=env.dom.window;
+  await env.click('Create Package');
+  await waitFor(()=>document.querySelector('.batch-entry-table'));
+  const listing=[...document.querySelectorAll('.batch-entry-table input')].find(input=>input.getAttribute('aria-label')?.includes('Shopee SKU'));
+  assert.ok(listing,'the listing SKU input exists');
+  const setValue=Object.getOwnPropertyDescriptor(env.dom.window.HTMLInputElement.prototype,'value').set;
+  await act(async()=>{setValue.call(listing,'QC-SKU');listing.dispatchEvent(new Event('input',{bubbles:true}));});
+  const row=document.querySelector('.batch-preview-card');
+  const upload=row.querySelector('[aria-label="Upload package image"]');
+  assert.ok(upload&&!upload.closest('details'),'the row picker is visible immediately');
+  assert.equal(row.querySelector('.package-image-options').open,false);
+  const invalid=new File(['bad'],'bad.txt',{type:'text/plain'});
+  Object.defineProperty(upload,'files',{value:[invalid]});
+  await act(async()=>upload.dispatchEvent(new Event('change',{bubbles:true})));
+  assert.match(row.textContent,/Image rejected/);
+  const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAarVyFEAAAAASUVORK5CYII=','base64');
+  const matched=new File([bytes],'QC-SKU.png',{type:'image/png'});
+  const unmatched=new File([bytes],'Unmatched.png',{type:'image/png'});
+  const drop=new Event('drop',{bubbles:true,cancelable:true});
+  Object.defineProperty(drop,'dataTransfer',{value:{types:['Files'],files:[matched,unmatched]}});
+  await act(async()=>document.querySelector('.bulk-images-drop').dispatchEvent(drop));
+  assert.equal(row.querySelector('img[alt="package image preview"]')?.width,48);
+  assert.doesNotMatch(row.textContent,/Image rejected/);
+  assert.ok(document.querySelector('[aria-label="Package for Unmatched.png"]'));
+  assert.equal(document.querySelector('[aria-label="Package for QC-SKU.png"]'),null);
+  assert.equal(row.querySelector('input[type="date"],input[type="month"]'),null);
+  assert.ok(document.querySelector('.batch-schedule-section .batch-schedule-exceptions'));
+  assert.ok(env.calls.every(call=>!call.options.method),'attaching images in the browser must not save or upload packages');
  }finally{await env.close();}
 });

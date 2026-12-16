@@ -41,7 +41,7 @@ test('Edit keeps started origins read-only, offers End Date, and leaves future/d
   assert.ok(expiredCard.querySelector('button[aria-label="View history for Expired"]'));
   assert.ok(!expiredCard.querySelector('button[aria-label="Edit package Expired"]'));
   assert.ok(!expiredCard.querySelector('button[aria-label^="Retry Google Sheet sync"]'));
-  await open('Started');assert.equal(starts().length,2);assert.ok(starts().every(x=>x.disabled));
+  await open('Started');assert.equal(starts().length,1);assert.ok(starts().every(x=>x.disabled));
   const originalInputs=()=>[...doc.querySelectorAll('.scenario-editor input[type="number"]')].filter(input=>input.closest('label')?.textContent.startsWith('Original Price'));
   assert.equal(originalInputs().length,2);
   assert.ok(originalInputs().every(input=>input.readOnly&&input.value==='120'));
@@ -57,7 +57,7 @@ test('Edit keeps started origins read-only, offers End Date, and leaves future/d
   assert.ok(my.checked&&my.disabled);
   const normal=doc.querySelector('.normal-schedule-dates');await click('Set End Date',normal);
   assert.equal(normal.querySelector('input[type="date"]').disabled,true);assert.equal([...normal.querySelectorAll('input[type="date"]')][1].disabled,false);assert.equal([...normal.querySelectorAll('input[type="date"]')][0].value,'2026-10-01');
-  await click('Cancel');await open('Future');assert.equal(starts().length,2);assert.ok(starts().every(x=>!x.disabled));await click('Cancel');
+  await click('Cancel');await open('Future');assert.equal(starts().length,1);assert.ok(starts().every(x=>!x.disabled));await click('Cancel');
   await open('Draft');assert.ok(starts().every(x=>!x.disabled));assert.ok(originalInputs().every(input=>!input.readOnly));await click('Cancel');
   await open('Uniform');
   await act(async()=>doc.querySelectorAll('.market-selector input')[1].click());
