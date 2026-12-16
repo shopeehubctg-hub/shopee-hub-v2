@@ -53,7 +53,17 @@ test('country combines selling markets, status, duration and search while prices
  await search('Legacy CSV');assert.equal(rows().length,0);await search('');await select('Package duration','monthly');assert.equal(rows().length,1);assert.match(rows()[0].textContent,/Legacy CSV/);
  await country('PH');await select('Package duration','all');assert.equal(rows().length,2);assert.match(doc.querySelector('.package-sheet').textContent,/Recurring Philippines/);assert.deepEqual(columns(),['Original Price','Early Month','Campaign','Month End']);assert.match(doc.querySelector('.package-sheet').textContent,/₱ 500.00/);
  await click('Grid View');const four=[...doc.querySelectorAll('.package-card')].find(card=>card.querySelector('h3').textContent==='Four countries');assert.match(four.querySelector('.package-catalog-market-detail').textContent,/Philippines.*₱/);assert.doesNotMatch(four.querySelector('.package-catalog-market-detail').textContent,/RM|S\$|฿/);
- await country('TH');await act(async()=>named('Edit package Four countries').click());assert.deepEqual([...doc.querySelectorAll('.market-selector label')].filter(label=>label.querySelector('input').checked).map(label=>label.querySelector('b').textContent),markets);assert.equal(doc.querySelectorAll('.package-price-market').length,4);await click('Save Changes');assert.deepEqual(writes[0].markets,markets);assert.deepEqual([...new Set(writes[0].priceSchedules.map(line=>line.market))],markets);
+ await country('TH');await act(async()=>named('Edit package Four countries').click());
+ assert.deepEqual([...doc.querySelectorAll('.market-selector label')].filter(label=>label.querySelector('input').checked).map(label=>label.querySelector('b').textContent),markets);
+ const matrix=doc.querySelector('.package-price-matrix');
+ assert.deepEqual([...matrix.querySelectorAll('tbody tr:first-child td')].map(cell=>cell.dataset.market),markets);
+ assert.ok([...matrix.querySelectorAll('input[data-price-field="nonCampaignOriginal"]')].every(input=>input.readOnly));
+ await click('Save Changes');
+ assert.deepEqual(writes[0].markets,markets);
+ assert.deepEqual([...new Set(writes[0].priceSchedules.map(line=>line.market))],markets);
+ assert.deepEqual(writes[0].priceSchedules.filter(line=>line.priceType==='non_campaign').map(line=>({
+  ...line, originalPrice:Number(line.originalPrice),sellingPrice:Number(line.sellingPrice),
+ })),items[0].priceSchedules);
  await country('all');await select('Package status','all');await click('List View');await click('Show more packages (7 remaining)');assert.equal(rows().length,37);await country('MY');await country('all');assert.equal(rows().length,30,'country changes reset pagination');
  dom.window.history.replaceState(null,'','?section=packages&packageSamples=1');
  await act(async()=>root.render(React.createElement(PackageControl,{key:'sample',storeId:'store',storeName:'Malaysia Store',storePlatform:'Shopee MY',allowSamplePreview:true})));

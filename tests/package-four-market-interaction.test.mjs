@@ -39,7 +39,11 @@ test('four-market creation, draft editing and recurring prices preserve currenci
  await set(doc.querySelector('input[placeholder="e.g. Golden Package 肾心健康"]')??doc.querySelector('.package-detail-grid input'),'Four Markets');
  await set(doc.querySelector('.listing-skus input'),'FOUR-SKU');
  await click('Same Price Every Day',doc.querySelector('.selling-price-mode'));
- for(const [index,card] of [...doc.querySelectorAll('.package-price-market')].entries()){const inputs=card.querySelectorAll('input');await set(inputs[0],String(100+index*100));await set(inputs[1],String(90+index*100));}
+ const priceField=(market,key)=>doc.querySelector(`.package-price-matrix td[data-market="${market}"] [data-price-field="${key}"]`);
+ assert.deepEqual([...doc.querySelectorAll('.package-price-matrix thead th')].slice(1).map(th=>th.textContent.trim()),
+  ['Malaysia RM','Singapore S$','Thailand ฿','Philippines ₱']);
+ assert.deepEqual([...doc.querySelectorAll('.package-price-matrix tbody th')].map(th=>th.textContent),['Original Price','Discounted Price']);
+ for(const [index,market] of ['TH','MY','SG','PH'].entries()){await set(priceField(market,'nonCampaignOriginal'),String(100+index*100));await set(priceField(market,'nonCampaignSelling'),String(90+index*100));}
  const november=doc.querySelector('.selling-month-picker button[aria-label="November 2026"]');
  assert.ok(november);
  if(november.getAttribute('aria-pressed')==='false')await act(async()=>november.click());
@@ -49,14 +53,14 @@ test('four-market creation, draft editing and recurring prices preserve currenci
  assert.equal(submitted[0].mode,'draft');assert.equal(submitted[0].priceSchedules.length,8);
  for(const market of markets){const normal=submitted[0].priceSchedules.find(line=>line.market===market&&line.priceType==='non_campaign');const campaign=submitted[0].priceSchedules.find(line=>line.market===market&&line.priceType==='campaign');assert.equal(campaign.sellingPrice,normal.sellingPrice);}
  await click('Edit Draft');assert.deepEqual(marketChecks().filter(([,input])=>input.checked).map(([code])=>code),markets);
- assert.equal([...doc.querySelectorAll('.package-price-market')].find(card=>card.querySelector('strong').textContent.startsWith('TH')).querySelectorAll('input')[1].value,'90');
+ assert.equal(priceField('TH','nonCampaignSelling').value,'90');
  await click('Normal Day Price & Campaign Day Price',doc.querySelector('.selling-price-mode'));
- for(const card of doc.querySelectorAll('.package-price-market')){const inputs=card.querySelectorAll('input');await set(card.querySelector('[data-price-field="normalLateSelling"]'),inputs[1].value);}
+ for(const market of markets)await set(priceField(market,'normalLateSelling'),priceField(market,'nonCampaignSelling').value);
  await click('Long-term',doc.querySelector('[aria-label="Selling schedule type"]'));
  await click('Repeat Campaigns Monthly',doc.querySelector('.package-selling-schedule'));
- for(const card of doc.querySelectorAll('.package-price-market')){
-  await set(card.querySelector('[data-price-field="nonCampaignOriginal"]'),'500');
-  await set(card.querySelector('[data-price-field="campaignSelling"]'),card.querySelector('strong').textContent.startsWith('PH')?'350':'400');
+ for(const market of markets){
+  await set(priceField(market,'nonCampaignOriginal'),'500');
+  await set(priceField(market,'campaignSelling'),market==='PH'?'350':'400');
  }
  await click('Create Package',doc.querySelector('.form-actions'));assert.equal(submitted.length,2,doc.querySelector('.package-error-popout')?.textContent);
  assert.equal(submitted[1].mode,'publish');assert.equal(submitted[1].campaignLongTerm,true);

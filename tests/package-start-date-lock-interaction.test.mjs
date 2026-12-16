@@ -52,6 +52,9 @@ test('Edit keeps started origins read-only, offers End Date, and leaves future/d
   await act(async()=>sg.click());
   assert.ok(sg.checked);
   assert.deepEqual(originalInputs().map(input=>[input.value,input.readOnly]),[['120',true],['',false],['',false]]);
+  const originalCampaignRow=doc.querySelector('.package-price-matrix [data-price-field="campaignOriginal"]').closest('tr');
+  assert.equal(originalCampaignRow.querySelector('[data-market="MY"]').textContent,'—');
+  assert.ok(!originalCampaignRow.querySelector('[data-market="SG"] input').readOnly);
   await act(async()=>sg.click());
   assert.equal(originalInputs().length,1);
   assert.ok(my.checked&&my.disabled);
@@ -61,7 +64,7 @@ test('Edit keeps started origins read-only, offers End Date, and leaves future/d
   await open('Draft');assert.ok(starts().every(x=>!x.disabled));assert.ok(originalInputs().every(input=>!input.readOnly));await click('Cancel');
   await open('Uniform');
   await act(async()=>doc.querySelectorAll('.market-selector input')[1].click());
-  const sgInputs=doc.querySelectorAll('.package-price-market')[1].querySelectorAll('input');
+  const sgInputs=doc.querySelectorAll('.package-price-matrix td[data-market="SG"] input');
   for(const [input,value] of [[sgInputs[0],'110.00'],[sgInputs[1],'84.25']]){
    await act(async()=>{
     Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value').set.call(input,value);

@@ -748,6 +748,88 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     setForm(current=>({...current,prices:{...current.prices,[market]:{...current.prices[market],[key]:value,...(current.samePricing&&key==="nonCampaignSelling"?{campaignSelling:value,normalLateSelling:value}:{}),...(current.pricingMode==="split_normal"&&key==="nonCampaignOriginal"?{campaignOriginal:value}:{})}}}));
   }
 
+  function renderPriceEditor() {
+    const split=form.pricingMode==="split_normal"&&!form.samePricing;
+    const showCampaignPrice=!form.samePricing&&campaignPriceActive;
+    const shownMarkets=editingPackageId?MARKET_CODES.filter(market=>form.markets.includes(market)):form.markets;
+    const marketFields=shownMarkets.map(market=>{
+      const locked=lockedMarkets.has(market);
+      const prices=form.prices[market];
+      const separateCampaignOriginal=showCampaignPrice&&(
+        (!split&&!locked)||Boolean(prices.campaignOriginal&&Number(prices.campaignOriginal)!==Number(prices.nonCampaignOriginal)));
+      const samePrice=Boolean(prices.nonCampaignOriginal)&&Number(prices.nonCampaignOriginal)===Number(prices.nonCampaignSelling)
+        ||showCampaignPrice&&Boolean(prices.campaignOriginal)&&Number(prices.campaignOriginal)===Number(prices.campaignSelling);
+      return {market,locked,prices,separateCampaignOriginal,samePrice};
+    });
+    const lateDates=split&&monthlySchedule?nonCampaignMonths.flatMap(month=>{
+      const lateStart=month+"-16";
+      return normalMonthRanges(month).filter(range=>range.to>=lateStart)
+        .map(range=>sellingDateRangeLabel(range.from>lateStart?range.from:lateStart,range.to));
+    }).join(" · "):"";
+    type PriceField = { key:keyof MarketPrices; label:string; detail?:string };
+    const fields:PriceField[]=[
+      {key:"nonCampaignOriginal",label:"Original Price"},
+      {key:"nonCampaignSelling",label:form.samePricing?"Discounted Price":split?"Normal Day · 1–15":"Normal Day Price"},
+    ];
+    if(split)fields.push({key:"normalLateSelling",label:"Normal Day · 16–Month End",detail:lateDates});
+    if(marketFields.some(market=>market.separateCampaignOriginal))fields.push({key:"campaignOriginal",label:"Campaign Original Price"});
+    if(showCampaignPrice)fields.push({key:"campaignSelling",label:"Campaign Day Price"});
+
+    function hasField(field:PriceField,market:typeof marketFields[number]) {
+      return field.key!=="campaignOriginal"||market.separateCampaignOriginal;
+    }
+
+    function priceInput({key,label}:PriceField,{market,prices,locked,separateCampaignOriginal}:typeof marketFields[number],description?:string) {
+      const readOnly=locked&&(key==="nonCampaignOriginal"||key==="campaignOriginal");
+      return <input aria-label={market+" "+label} data-price-field={key}
+        required readOnly={readOnly} aria-describedby={readOnly?"package-original-price-lock":description}
+        type="number" min=".01" step=".01" value={prices[key]} onChange={event=>{
+          const value=event.currentTarget.value;
+          updatePrice(market,key,value);
+          if(key==="nonCampaignOriginal"&&showCampaignPrice&&!separateCampaignOriginal&&!split)
+            updatePrice(market,"campaignOriginal",value);
+        }}/>;
+    }
+
+    const matchingMarkets=marketFields.filter(market=>market.samePrice);
+    return <div className={`package-price-editor${editingPackageId?" package-price-editor-matrix":""}`}
+      style={editingPackageId?{"--price-market-count":marketFields.length} as CSSProperties:undefined}
+      role="group" aria-label="Package prices">
+      <div className="package-price-heading"><h4>Prices</h4>
+        {lockedOriginal&&<small id="package-original-price-lock">Original Price is locked for saved markets.</small>}
+      </div>
+      {editingPackageId&&marketFields.length>0?<div className="package-price-matrix-scroll" role="region" aria-label="Prices by market" tabIndex={0}>
+        <table className="package-price-matrix">
+          <thead><tr>
+            <th scope="col" aria-label="Price type"/>
+            {marketFields.map(({market})=><th scope="col" key={market}>
+              {MARKET_CONFIG[market].name} <small>{MARKET_CONFIG[market].symbol}</small>
+            </th>)}
+          </tr></thead>
+          <tbody>{fields.map(field=><tr key={field.key}>
+            <th scope="row">{field.label}
+              {field.detail&&<small id="package-price-late-dates" className="package-price-dates">{field.detail}</small>}
+            </th>
+            {marketFields.map(entry=><td key={entry.market} data-market={entry.market}>
+              {hasField(field,entry)?priceInput(field,entry,field.detail?"package-price-late-dates":undefined)
+                :<span aria-label="Uses Original Price">—</span>}
+            </td>)}
+          </tr>)}</tbody>
+        </table>
+        {matchingMarkets.length>0&&<p className="package-price-matrix-warning">
+          {matchingMarkets.map(({market})=>market).join(", ")} · Original and discounted price match.
+        </p>}
+      </div>:marketFields.map(entry=><div className="package-price-market" key={entry.market} role="group" aria-label={MARKET_CONFIG[entry.market].name+" prices"}>
+        <strong>{entry.market} <small>{MARKET_CONFIG[entry.market].symbol}</small></strong>
+        <div className="package-price-fields">{fields.filter(field=>hasField(field,entry)).map(field=><label key={field.key}>
+          <span>{field.label}</span>{priceInput(field,entry)}
+          {field.detail&&<small className="package-price-dates">{field.detail}</small>}
+        </label>)}</div>
+        {entry.samePrice&&<small className="package-price-warning">Original and discounted price match.</small>}
+      </div>)}
+    </div>;
+  }
+
   function recurringRule():RecurringCampaignRule|null {
     if (!form.campaignLongTerm||form.samePricing) return null;
     return {
@@ -1898,49 +1980,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
             {form.campaignLongTerm?recurringCampaignEditor():finiteCampaignEditor()}
           </>}
         </div>
-        <div className="package-price-editor" role="group" aria-label="Package prices">
-          <div className="package-price-heading"><h4>Prices</h4>
-            {lockedOriginal&&<small id="package-original-price-lock">Original Price is locked for saved markets.</small>}
-          </div>
-          {form.markets.map(market=>{
-            const locked=lockedMarkets.has(market);
-            const prices=form.prices[market];
-            const split=form.pricingMode==="split_normal"&&!form.samePricing;
-            const showCampaignPrice=!form.samePricing&&campaignPriceActive;
-            const separateCampaignOriginal=showCampaignPrice&&(
-              (!split&&!locked)||Boolean(prices.campaignOriginal&&Number(prices.campaignOriginal)!==Number(prices.nonCampaignOriginal)));
-            const lateDates=monthlySchedule?nonCampaignMonths.flatMap(month=>{
-              const lateStart=month+"-16";
-              return normalMonthRanges(month).filter(range=>range.to>=lateStart)
-                .map(range=>sellingDateRangeLabel(range.from>lateStart?range.from:lateStart,range.to));
-            }):[];
-            const fields:{key:keyof MarketPrices; label:string; detail?:string; readOnly?:boolean}[]=[
-              {key:"nonCampaignOriginal",label:"Original Price",readOnly:locked},
-              {key:"nonCampaignSelling",label:form.samePricing?"Discounted Price":split?"Normal Day · 1–15":"Normal Day Price"},
-            ];
-            if(split)fields.push({key:"normalLateSelling",label:"Normal Day · 16–Month End",detail:lateDates.join(" · ")});
-            if(separateCampaignOriginal)fields.push({key:"campaignOriginal",label:"Campaign Original Price",readOnly:locked});
-            if(showCampaignPrice)fields.push({key:"campaignSelling",label:"Campaign Day Price"});
-            const samePrice=Boolean(prices.nonCampaignOriginal)&&Number(prices.nonCampaignOriginal)===Number(prices.nonCampaignSelling)
-              ||showCampaignPrice&&Boolean(prices.campaignOriginal)&&Number(prices.campaignOriginal)===Number(prices.campaignSelling);
-            return <div className="package-price-market" key={market} role="group" aria-label={MARKET_CONFIG[market].name+" prices"}>
-              <strong>{market} <small>{MARKET_CONFIG[market].symbol}</small></strong>
-              <div className="package-price-fields">{fields.map(({key,label,detail,readOnly})=><label key={key}>
-                <span>{label}</span>
-                <input aria-label={market+" "+label} data-price-field={key}
-                  required readOnly={readOnly} aria-describedby={readOnly?"package-original-price-lock":undefined}
-                  type="number" min=".01" step=".01" value={prices[key]} onChange={event=>{
-                    const value=event.currentTarget.value;
-                    updatePrice(market,key,value);
-                    if(key==="nonCampaignOriginal"&&showCampaignPrice&&!separateCampaignOriginal&&!split)
-                      updatePrice(market,"campaignOriginal",value);
-                  }}/>
-                {detail&&<small className="package-price-dates">{detail}</small>}
-              </label>)}</div>
-              {samePrice&&<small className="package-price-warning">Original and discounted price match.</small>}
-            </div>;
-          })}
-        </div>
+        {renderPriceEditor()}
       </section>
 
       <section className="form-section"><div className="form-section-title"><span>3</span><div><h4>OXM Inventory SKU Items</h4><p>Added, removed and updated items are saved in History</p></div><button className="add-item-button" disabled={components.length>=MAX_INVENTORY_ITEMS} onClick={()=>setComponents([...components,blankLine()])}>+ Add Item</button></div>

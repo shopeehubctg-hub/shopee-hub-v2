@@ -85,7 +85,7 @@ test('Save Changes refreshes and auto-opens metadata-only history without crashi
     assert.equal(pricingMode?.getAttribute('aria-pressed'), 'true');
     assert.equal(pricingMode.disabled, false, 'the pricing mode can be changed separately from the locked Original Price');
     assert.equal(dom.window.document.querySelector('[data-price-field="campaignSelling"]'), null, 'same pricing hides the Campaign card');
-    assert.equal(dom.window.document.querySelectorAll('.package-price-market input[type="number"]').length,2,
+    assert.equal(dom.window.document.querySelectorAll('.package-price-matrix input[type="number"]').length,2,
       'one-price mode displays one Original Price and one Discounted Price');
     await act(async () => click('Save Changes'));
     assert.equal(posts, 1);
@@ -327,18 +327,18 @@ test('January automatically uses four D-Day dates and a saved split package can 
     const january=document.querySelector('[aria-label="January 2027"].selling-month-plan');
     assert.match(january.textContent,/29 Dec 2026 – 1 Jan 2027 · 4 days/);
     assert.doesNotMatch(january.textContent,/Use 4 days|Saved: 1 Jan 2027/);
-    const row=document.querySelector('.package-price-market');
-    assert.equal(row.querySelectorAll('input').length,4,'one market has four compact price fields');
-    assert.equal(row.querySelector('[data-price-field="nonCampaignOriginal"]').readOnly,true);
-    assert.equal(row.querySelector('[data-price-field="normalLateSelling"]').value,'777');
-    assert.match(row.textContent,/16 Jan – 31 Jan 2027 · 16 Feb – 28 Feb 2027/);
+    const matrix=document.querySelector('.package-price-matrix');
+    assert.equal(matrix.querySelectorAll('input').length,4,'one market has four compact price fields');
+    assert.equal(matrix.querySelector('[data-price-field="nonCampaignOriginal"]').readOnly,true);
+    assert.equal(matrix.querySelector('[data-price-field="normalLateSelling"]').value,'777');
+    assert.match(matrix.querySelector('#package-price-late-dates').textContent,/16 Jan – 31 Jan 2027 · 16 Feb – 28 Feb 2027/);
     await click('Save Changes');
     assert.deepEqual(submissions[0].monthlyDDayLeadIns,['2027-01']);
     assert.equal(submissions[0].priceSchedules.find(line=>line.priceType==='campaign').effectiveFrom,'2026-12-29');
     await click('Edit / Modify');
     await click('Early Bird');
     await click('Same Price Every Day');
-    assert.deepEqual([...document.querySelectorAll('.package-price-market input')].map(input=>[input.getAttribute('aria-label'),input.value,input.readOnly]),
+    assert.deepEqual([...document.querySelectorAll('.package-price-matrix input')].map(input=>[input.getAttribute('aria-label'),input.value,input.readOnly]),
       [['MY Original Price','999',true],['MY Discounted Price','888',false]]);
     const monthly=[...document.querySelectorAll('[aria-label="Selling schedule type"] button')].find(button=>button.textContent==='Monthly');
     await act(async()=>monthly.click());
