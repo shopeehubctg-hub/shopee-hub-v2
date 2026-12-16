@@ -1635,7 +1635,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       </div>
       <div className="package-filter-row">
         <div role="group" aria-label="Package status">
-          {["All","Active","Scheduled","Draft","Review","Expired"].map(label=>{
+          {["All","Active","Scheduled","Draft","Expired"].map(label=>{
             const value=label.toLowerCase();
             return <button type="button" key={value} className={filter===value?"active":""} aria-pressed={filter===value}
               onClick={()=>{resetListScope();setFilter(value);}}>{label}</button>;
