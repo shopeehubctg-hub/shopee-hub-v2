@@ -550,7 +550,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   const packageGroups = new Map<string, PackageItem[]>();
   if (view==="list") {
     for (const item of displayed) {
-      const key=item.name.trim().toLowerCase();
+      const key=allStoresSelected?item.storeId:item.name.trim().toLowerCase();
       const group=packageGroups.get(key);
       if(group)group.push(item);
       else packageGroups.set(key,[item]);
@@ -1586,7 +1586,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     });
   }
 
-  function renderListRow(item:PackageItem, groupHasMultiple:boolean) {
+  function renderListRow(item:PackageItem, disambiguateName:boolean) {
     const itemOpened=(openHistory??openDetails)===item.id;
     return <Fragment key={item.id}>
       <tr data-package-id={item.id} className={highlightedIds.includes(item.id)?"package-reprice-highlight":""}>
@@ -1597,12 +1597,10 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
               <div className="package-change-name">
                 <button type="button" className="package-catalog-toggle"
                   onClick={()=>toggleDetails(item.id)} aria-expanded={itemOpened}
-                  aria-label={`View details for ${item.name}${groupHasMultiple&&item.packageSku?` (${item.packageSku})`:""}`}>{item.name}</button>
+                  aria-label={`View details for ${item.name}${disambiguateName&&item.packageSku?` (${item.packageSku})`:""}`}>{item.name}</button>
               </div>
               {renderListings(item)}
-              <span className="package-catalog-secondary">
-                {[durationLabel(item),allStoresSelected&&(item.storeName??item.storeId)].filter(Boolean).join(" · ")}
-              </span>
+              <span className="package-catalog-secondary">{durationLabel(item)}</span>
               {compactList&&renderStatus(item)}
             </div>
           </div>
@@ -1775,6 +1773,13 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       :<div className="package-catalog-table-frame">
         <table className="package-sheet package-catalog-table">
           <caption>{visible.length} package{visible.length===1?"":"s"}{visible.length>displayed.length&&` · Showing ${displayed.length}`}</caption>
+          <colgroup>
+            <col className="package-catalog-name-width"/>
+            {compactList?<col/>:<>
+              {packagePriceColumns.map(({key})=><col key={key} className={`package-catalog-price-width ${key}`}/>)}
+              <col className="package-catalog-state-width"/>
+            </>}
+          </colgroup>
           <thead><tr>
             <th scope="col" className="package-sheet-name">Package</th>
             {!compactList&&packagePriceColumns.map(({key,label})=><th scope="col" className="package-catalog-price-column" key={key}>{label}</th>)}
@@ -1782,7 +1787,10 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
             {!compactList&&<th scope="col" className="package-catalog-state-column">Status</th>}
           </tr></thead>
           {[...packageGroups].map(([groupKey,group])=><tbody key={groupKey}>
-            {group.map(item=>renderListRow(item,group.length>1))}
+            {allStoresSelected&&<tr className="package-catalog-store-heading">
+              <th scope="rowgroup" colSpan={catalogColumnCount}>{group[0].storeName??groupKey}</th>
+            </tr>}
+            {group.map(item=>renderListRow(item,group.some(other=>other.id!==item.id&&other.name.trim().toLowerCase()===item.name.trim().toLowerCase())))}
           </tbody>)}
         </table>
       </div>

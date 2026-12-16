@@ -109,11 +109,13 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  assert.equal(firstDetails.className,variantDetails.className);
  assert.match(row('s2').querySelector('[aria-label="Listing SKUs"]').textContent,/SKU-s2/);
  assert.equal(firstDetails.getAttribute('aria-expanded'),'false');
- assert.equal(row('s1').parentElement,row('s2').parentElement,'same-name rows remain grouped without a separator row');
- assert.equal(doc.querySelectorAll('.package-sheet tbody tr').length,3);
+ assert.equal(row('s1').parentElement,row('s3').parentElement,'packages from the same store share one group');
+ assert.notEqual(row('s1').parentElement,row('s2').parentElement,'same-name packages in different stores stay in their own groups');
+ assert.deepEqual([...doc.querySelectorAll('.package-sheet th[scope="rowgroup"]')].map(heading=>heading.textContent),['First Store','Second Store']);
+ assert.equal(doc.querySelectorAll('.package-sheet tbody tr[data-package-id]').length,3);
  assert.equal(doc.querySelector('.package-sheet caption').textContent,'3 packages');
  assert.match(row('s1').querySelector('.campaign dd').textContent,/RM 70.00.*RM 90.00/);
- assert.match(row('s2').textContent,/Second Store/);
+ assert.doesNotMatch(row('s2').textContent,/Second Store/);
  assert.equal(doc.querySelector('.package-sheet-detail'),null);
  await act(async()=>firstDetails.click());
  assert.equal(firstDetails.getAttribute('aria-expanded'),'true');
