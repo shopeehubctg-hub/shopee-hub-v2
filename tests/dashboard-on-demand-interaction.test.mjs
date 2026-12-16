@@ -68,7 +68,9 @@ test('Staging never falls back to production snapshots, sample facts or history/
   await act(async()=>root.render(React.createElement(Home)));await deliver(0,fixture());assert.ok(doc.querySelector('[data-environment="staging"]'));await deliver(1,fixture());assert.match(doc.body.textContent,/No Staging snapshot/);noProductionFacts();
   await nav('Orders & Inventory');await deliver(2,fixture());assert.match(doc.body.textContent,/No Staging snapshot/);noProductionFacts();
   await nav('Store Health');await deliver(3,fixture({payload:{},importedAt:'2026-10-28'}));assert.match(doc.body.textContent,/No store health metrics/);noProductionFacts();
-  await nav('Fake Seller Reports');await deliver(4,fixture({payload:{},importedAt:'2026-10-28'}));assert.match(doc.body.textContent,/No Staging snapshot/);noProductionFacts();
+  await nav('Fake Seller Reports');await waitFor(()=>requests[4]);
+  assert.equal(requests[4].url,'/api/fake-seller-history?storeId=stage-store');
+  await deliver(4,{cases:[]});assert.match(doc.body.textContent,/No reports available for this store/);noProductionFacts();
   await nav('Client Action Center');await deliver(5,fixture());assert.equal(doc.querySelector('.action-list'),null);assert.equal(doc.querySelector('a[href*="drive.google.com"]'),null);noProductionFacts();
   await nav('Overview');await deliver(6,fixture({payload:{overview:[['Stage source','MYR 42.00','']]},importedAt:'2026-10-28'}));assert.match(doc.body.textContent,/MYR 42.00/);assert.match(doc.body.textContent,/暂无数据/);noProductionFacts();
   await nav('Orders & Inventory');await deliver(7,fixture({payload:{orders:[{id:'Stage order',buyer:'Stage buyer',product:'Stage product',time:'10:00',value:'MYR 9.00',expire:'18:00',left:'8h',status:'Urgent'}]},importedAt:'2026-10-28'}));assert.match(doc.body.textContent,/Stage order/);noProductionFacts();

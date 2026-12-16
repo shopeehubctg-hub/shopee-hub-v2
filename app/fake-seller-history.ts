@@ -1,0 +1,48 @@
+export type FakeSellerHistoryCase = {
+  caseId: string;
+  brand: string;
+  storeName: string | null;
+  createdOn: string | null;
+  status: string | null;
+  observedOn: string | null;
+  links: { url: string; reportedOn: string | null; pendingDetails: boolean }[];
+};
+
+// The historical import predates tenant and store columns. Scope only these
+// audited brands to the owning tenant and use exact canonical store IDs.
+export const fakeSellerHistoryTenant = "j-packaging";
+const historyOwners = [
+  { brand: "Dr Smile", storeId: "shopee-dr-smile-whitening-by-ctg4u" },
+  { brand: "MFormula", storeId: "shopee-mformula-official" },
+  { brand: "Mizino", storeId: null },
+  { brand: "Mizino Mix Enzyme", storeId: null },
+  { brand: "Mizino Premium Chocolate SlimPro", storeId: null },
+  { brand: "Moesie", storeId: "shopee-moesie-malaysia" },
+  { brand: "Ninoko", storeId: "shopee-ninoko-official-store" },
+  { brand: "Recovit", storeId: "shopee-naturelish-recovit-by-ctg4u" },
+] as const;
+
+export function fakeSellerHistoryScope(
+  tenantId: string, role: string, requestedStore: string,
+  allowedStores: ReadonlyMap<string, string>,
+) {
+  const scope = new Map<string, string | null>();
+  if (tenantId !== fakeSellerHistoryTenant) return scope;
+  const all = requestedStore === "all";
+  for (const { brand, storeId } of historyOwners) {
+    const storeName = storeId ? allowedStores.get(storeId) : undefined;
+    if (storeName && (all || requestedStore === storeId)) scope.set(brand, storeName);
+    if (!storeId && all && role === "superadmin") scope.set(brand, null);
+  }
+  return scope;
+}
+
+export function safeFakeSellerLink(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.origin !== "https://shopee.com.my" || url.username || url.password) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
