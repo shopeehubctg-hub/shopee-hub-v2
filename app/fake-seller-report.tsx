@@ -59,7 +59,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
   const rangeStart = range === "7" && latestDate ? new Date(latestDate + "T00:00:00Z").getTime() - 6 * 86400000 : null;
   const text = query.trim().toLowerCase();
   const filtered = cases.filter(item => (!status || item.status === status) &&
-    (rangeStart === null || (item.createdOn !== null && Date.parse(item.createdOn) >= rangeStart)) &&
+    (range === "all" || (rangeStart !== null && item.createdOn !== null && Date.parse(item.createdOn) >= rangeStart)) &&
     `${item.caseId} ${item.brand} ${item.storeName ?? ""}`.toLowerCase().includes(text));
   const links = filtered.flatMap(item => item.links);
   const outcomeCounts = caseStatuses.map(label => ({ label, count: filtered.filter(item => item.status === label).length }));
