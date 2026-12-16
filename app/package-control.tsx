@@ -209,7 +209,16 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   const [durationFilter,setDurationFilter] = useState("all");
   const [countryFilter,setCountryFilter] = useState<"all"|MarketCode>("all");
   const [view,setView] = useState<"grid"|"list">("grid");
-  const compactList=useSyncExternalStore(subscribeCompactList,compactListViewport,desktopListViewport);
+  const narrowViewport=useSyncExternalStore(subscribeCompactList,compactListViewport,desktopListViewport);
+  const [catalogFrame,setCatalogFrame]=useState<HTMLDivElement|null>(null);
+  const [narrowCatalog,setNarrowCatalog]=useState(false);
+  const compactList=narrowViewport||narrowCatalog;
+  useEffect(()=>{
+    if(!catalogFrame||typeof ResizeObserver==="undefined")return;
+    const observer=new ResizeObserver(([entry])=>setNarrowCatalog(entry.contentRect.width<1030));
+    observer.observe(catalogFrame);
+    return ()=>observer.disconnect();
+  },[catalogFrame]);
   const catalogColumnCount=compactList?2:6;
   const [openDetails,setOpenDetails] = useState<string|null>(null);
   const [displayCount,setDisplayCount] = useState(30);
@@ -1770,8 +1779,8 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
           {renderHistory(item)}
         </article>)}
       </div>
-      :<div className="package-catalog-table-frame">
-        <table className="package-sheet package-catalog-table">
+      :<div className="package-catalog-table-frame" ref={setCatalogFrame}>
+        <table className={`package-sheet package-catalog-table${compactList?" compact-prices":""}`}>
           <caption>{visible.length} package{visible.length===1?"":"s"}{visible.length>displayed.length&&` · Showing ${displayed.length}`}</caption>
           <colgroup>
             <col className="package-catalog-name-width"/>

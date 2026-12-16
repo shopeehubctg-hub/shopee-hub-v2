@@ -322,7 +322,7 @@
   box-shadow: none;
 }
 .package-catalog-table .package-catalog-state-width { width: 116px; }
-.package-catalog-table .package-catalog-price-width { width: 82px; }
+.package-catalog-table .package-catalog-price-width { width: 80px; }
 .package-catalog-table .package-catalog-price-width.original { width: 106px; }
 .package-workspace .package-catalog-table :is(.package-catalog-price-column, .package-catalog-list-price) {
   text-align: right;
@@ -508,15 +508,14 @@
 @media (max-width: 960px) {
   .package-workspace .package-catalog-grid { grid-template-columns: minmax(0,1fr); }
 }
-@media (max-width: 900px) {
-  .package-catalog-table .package-catalog-name-width { width: 52%; }
-  .package-catalog-list-prices { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 2px; text-align: left; }
-  .package-catalog-price-market,
-  .package-catalog-list-amount.original { grid-column: auto; grid-row: auto; }
-  .package-catalog-price-market { grid-column: 1 / -1; margin: 0; }
-  .package-catalog-list-amount,
-  .package-catalog-list-amount.original { padding: 0; }
-  .package-catalog-list-amount dt {
+.package-catalog-table.compact-prices .package-catalog-name-width { width: max(52%, calc(100% - 245px)); }
+.compact-prices .package-catalog-list-prices { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 2px; text-align: left; }
+.compact-prices .package-catalog-price-market,
+.compact-prices .package-catalog-list-amount.original { grid-column: auto; grid-row: auto; }
+.compact-prices .package-catalog-price-market { grid-column: 1 / -1; margin: 0; }
+.compact-prices .package-catalog-list-amount,
+.compact-prices .package-catalog-list-amount.original { padding: 0; }
+.compact-prices .package-catalog-list-amount dt {
     position: static;
     width: auto;
     height: auto;
@@ -526,7 +525,6 @@
     font-size: 10px;
     font-weight: 550;
     line-height: 1.25;
-  }
 }
 @media (max-width: 560px) {
   .package-workspace .package-catalog-card { padding: 12px; }
