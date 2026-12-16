@@ -210,6 +210,41 @@ test('published packages keep Original Price while accepting a discount, invento
  assert(updated.every(line=>line.effectiveTo==='2031-01-31'));
 });
 
+test('a published split package can save one discounted price while keeping dates, originals and prior versions',async()=>{
+ const s=fixture('MY');
+ const body={...payload(['MY']),mode:'publish',pricingMode:'split_normal',
+  priceSchedules:[
+   {market:'MY',priceType:'non_campaign',promotionType:'monthly',effectiveFrom:'2030-01-01',effectiveTo:'2030-01-31',originalPrice:125,sellingPrice:100},
+   {market:'MY',priceType:'campaign',promotionType:'custom',effectiveFrom:'2030-01-01',effectiveTo:'2030-01-01',originalPrice:120,sellingPrice:90},
+  ],
+  normalMonthlyRule:{schema:1,prices:{MY:{early:{originalPrice:125,sellingPrice:100},late:{originalPrice:125,sellingPrice:95}}}},
+ };
+ const created=await POST(request(body));
+ assert.equal(created.status,201,await created.clone().text());
+ const {packageId}=await created.json();
+ const prior=structuredClone([s.versions[0],...s.prices]);
+ const edit={...body,packageId,expectedVersion:1,pricingMode:'uniform',samePricing:true,normalMonthlyRule:null,
+  priceSchedules:body.priceSchedules.map(line=>({...line,sellingPrice:98,
+   ...(line.priceType==='campaign'?{effectiveFrom:'2029-12-29'}:{}),
+  })),monthlyDDayLeadIns:['2030-01'],
+ };
+ const invalid=await POST(request({...edit,priceSchedules:edit.priceSchedules.map(line=>({...line,originalPrice:125}))}));
+ assert.equal(invalid.status,409,await invalid.clone().text());
+ assert.equal((await invalid.json()).code,'PACKAGE_ORIGINAL_PRICE_LOCKED');
+ const updated=await POST(request(edit));
+ assert.equal(updated.status,201,await updated.clone().text());
+ assert.deepEqual([s.versions[0],...s.prices.filter(line=>line.versionId===s.versions[0].id)],prior);
+ assert.deepEqual(s.versions[1].calculatorSettings._monthlyDDayLeadIns,['2030-01']);
+ assert.deepEqual(s.prices.filter(line=>line.versionId===s.versions[1].id).map(line=>[line.originalPrice,line.sellingPrice,line.effectiveFrom]),
+  [[12500,9800,'2030-01-01'],[12000,9800,'2029-12-29']]);
+ const read=await GET(new Request('https://test.local/api/packages?storeId=store&packageId='+packageId));
+ const current=(await read.json()).packages[0];
+ assert.equal(current.samePricing,true);
+ assert.equal(current.calculatorSettings._pricingMode,'uniform');
+ assert.equal(current.history[1].calculatorSettings._pricingMode,'split_normal');
+ assert.equal((await POST(request(edit))).status,409,'a stale save cannot append another version');
+});
+
 test('a published package can add markets with local prices while keeping previously published markets locked',async()=>{
  const s=fixture('MY');
  const original={...payload(['MY']),mode:'publish'};

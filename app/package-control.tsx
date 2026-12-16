@@ -149,6 +149,24 @@ function campaignPeriodMonth(from:string,to:string,event?:CampaignEvent) {
   return from.slice(0,7);
 }
 
+function completePendingMonthlyDDays(periods:CampaignPeriod[],schedules:PriceSchedule[],markets:MarketName[],today:string) {
+  return periods.map(period=>{
+    const month=period.effectiveTo.slice(0,7);
+    const full=crossMonthDDay(month);
+    if(!full||full.from<today||period.effectiveTo!==full.to||period.effectiveFrom<full.from||!period.originalFrom)
+      return period;
+    const compatible=markets.every(market=>
+      schedules.some(line=>line.market===market&&line.priceType==="non_campaign"&&line.promotionType==="monthly"&&
+        line.effectiveFrom===month+"-01"&&line.effectiveTo!==null&&line.effectiveTo>=full.to)&&
+      schedules.some(line=>line.market===market&&line.priceType==="campaign"&&line.promotionType==="custom"&&
+        line.effectiveFrom===period.originalFrom&&line.effectiveTo===period.originalTo)&&
+      !schedules.some(line=>line.market===market&&line.priceType==="campaign"&&
+        !(line.effectiveFrom===period.originalFrom&&line.effectiveTo===period.originalTo)&&
+        line.effectiveFrom<=full.to&&(line.effectiveTo===null||line.effectiveTo>=full.from)));
+    return compatible?{...period,event:"dday" as const,effectiveFrom:full.from,fullDDay:true}:period;
+  });
+}
+
 function packageMonthLabel(month:string) {
   const parsed=/^\d{4}-\d{2}$/.test(month)?new Date(month+"-01T00:00:00Z"):null;
   return parsed&&!Number.isNaN(parsed.getTime())?parsed.toLocaleString("en-US",{month:"long",year:"numeric",timeZone:"UTC"}):"Campaign";
@@ -586,11 +604,14 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     if(type==="months"){
       const month=form.nonCampaign.promotionMonth||form.nonCampaign.effectiveFrom.slice(0,7);
       if(month)setNonCampaignMonths(current=>current.length?current:[month]);
+      if(savedDateOrigin)setCampaignPeriods(current=>completePendingMonthlyDDays(current,savedDateOrigin.prices,form.markets,storeToday));
       setForm(current=>{
         const dates=monthDates(month);
         return {...current,longTerm:false,nonCampaign:{...current.nonCampaign,promotionType:"monthly",promotionMonth:month,effectiveFrom:dates.from,effectiveTo:dates.to}};
       });
     } else {
+      setCampaignPeriods(current=>current.map(period=>period.fullDDay&&period.originalFrom&&period.originalFrom>period.effectiveFrom?
+        {...period,effectiveFrom:period.originalFrom,fullDDay:false}:period));
       setForm(current=>({...current,longTerm:type==="long",nonCampaign:{...current.nonCampaign,promotionType:"custom",
         ...(type==="long"?{effectiveFrom:current.nonCampaign.effectiveFrom||monthDates(current.nonCampaign.promotionMonth).from,effectiveTo:""}:{})
       }}));
@@ -680,8 +701,14 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       setPriceApplication(undefined);
     }
     setForm(current=>({...current,pricingMode:samePrice?"uniform":!current.longTerm&&current.nonCampaign.promotionType==="custom"?"normal_campaign":"split_normal",samePricing:samePrice,
-      campaignLongTerm:samePrice?false:current.campaignLongTerm,
-      prices:!samePrice&&threePeriodPrices?threePeriodPrices:current.prices,
+      prices:samePrice?current.prices:Object.fromEntries(MARKET_CODES.map(market=>{
+        const saved=threePeriodPrices?.[market];
+        const prices=current.prices[market];
+        return [market,saved?.nonCampaignSelling?saved:{...prices,
+          campaignOriginal:prices.campaignOriginal||prices.nonCampaignOriginal,
+          campaignSelling:prices.campaignSelling||prices.nonCampaignSelling,
+          normalLateSelling:prices.normalLateSelling||prices.nonCampaignSelling}];
+      })) as Record<MarketName,MarketPrices>,
     }));
   }
 
@@ -772,8 +799,6 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
               !matched&&(overlaps||monthlySchedule&&!nonCampaignMonths.includes(month));
             const full=event==="dday"&&monthlySchedule?crossMonthDDay(month):null;
             const shortened=full&&period&&period.effectiveFrom!==full.from;
-            const canExpand=candidate&&"fullDDay" in candidate&&candidate.fullDDay&&matched&&shortened&&!disabled&&!overlaps&&
-              !(campaignStart&&candidate.effectiveFrom<campaignStart);
             return <div className="selling-event-choice" key={event}><label><input type="checkbox" aria-label={sellingCampaignLabels[event]} checked={Boolean(matched)}
               disabled={disabled} onChange={()=>setCampaignPeriods(current=>matched?current.filter(line=>line!==matched):candidate?[...current,candidate]:current)}/>
               <span>{sellingCampaignLabels[event]}</span>
@@ -782,10 +807,6 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
                 {shortened&&<span className="selling-event-full">{matched?"Saved: ":"Available: "}{sellingDateRangeLabel(period.effectiveFrom,period.effectiveTo)}</span>}
               </small>
               </label>
-              {canExpand&&<button className="selling-full-dday" type="button" onClick={event=>{
-                event.preventDefault();
-                setCampaignPeriods(current=>current.map(line=>line===matched?{...line,...candidate}:line));
-              }}>Use 4 days</button>}
             </div>;
           })}</div>
           {custom.length>0&&<details className="selling-saved-ranges">
@@ -814,7 +835,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       const priceChanged=baseline&&Number(nonCampaign.sellingPrice)!==baseline.sellingPrice;
       const preserveNormal=(line:PriceSchedule):PriceScheduleInput=>({...line,
         originalPrice:originalChanged?nonCampaign.originalPrice:String(line.originalPrice),
-        sellingPrice:priceChanged?nonCampaign.sellingPrice:String(line.sellingPrice),
+        sellingPrice:form.samePricing||priceChanged?nonCampaign.sellingPrice:String(line.sellingPrice),
       });
       const keepCustomDates=!form.longTerm&&savedDateOrigin?.normalType==="custom"&&savedNormal.length>0&&
         savedNormal.every(line=>line.effectiveTo!==null)&&nonCampaign.effectiveFrom===savedDateOrigin.normalFrom&&
@@ -843,10 +864,11 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
           const stillSelected=retained.flatMap(line=>{
             const month=campaignPeriodMonth(line.effectiveFrom,line.effectiveTo??"");
             if(removedMonths.includes(month))return [];
-            return removedMonths.includes(line.effectiveFrom.slice(0,7))&&nonCampaignMonths.includes(month)&&
-              !campaignPeriods.some(period=>period.fullDDay&&period.effectiveTo===line.effectiveTo)
-              ? [{...line,effectiveFrom:monthDates(month).from}]
-              : [line];
+            const updated=campaignPeriods.find(period=>period.fullDDay&&period.originalFrom===line.effectiveFrom&&period.originalTo===line.effectiveTo);
+            if(monthlySchedule&&updated)return [{...line,effectiveFrom:updated.effectiveFrom,effectiveTo:updated.effectiveTo}];
+            if(removedMonths.includes(line.effectiveFrom.slice(0,7))&&nonCampaignMonths.includes(month))
+              return [{...line,effectiveFrom:monthDates(month).from}];
+            return [line];
           });
           if (stillSelected.length) stillSelected.forEach(line=>schedules.push({...line,originalPrice:campaignOriginal,sellingPrice:campaignSelling}));
           else normalLines.forEach(line=>schedules.push({...line,priceType:"campaign"}));
@@ -1117,7 +1139,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
         headers:{"Content-Type":"application/json"},
         body:JSON.stringify({priceApplication,priceAdjustmentReason,name:form.name,mode,clientRequestId,
           ...(monthlySchedule&&monthlyDDayLeadIns.length?{monthlyDDayLeadIns}:{}),...(!campaignLines.length?{campaignDisabled:true}:{}),...(inventoryCatalogEnabled?{captureInventory:true}:{}),markets:form.markets,changeNote:form.changeNote,
-          pricingMode:form.samePricing?"uniform":form.pricingMode,normalMonthlyRule:form.pricingMode==="split_normal"?{schema:1,prices:Object.fromEntries(form.markets.map(m=>[m,{early:{originalPrice:Number(form.prices[m].nonCampaignOriginal),sellingPrice:Number(form.prices[m].nonCampaignSelling)},late:{originalPrice:Number(form.prices[m].nonCampaignOriginal),sellingPrice:Number(form.prices[m].normalLateSelling)}}]))}:null,priceSchedules:schedules,samePricing:form.samePricing,longTerm:form.longTerm,campaignLongTerm:form.campaignLongTerm||campaignLines.length>0&&campaignLines.every(line=>line.effectiveTo===null),recurringCampaign:recurringRule(),storeId:editingStore?.id??storeId,storeName:editingStore?.name??storeName,components,platforms,packageId:editingPackageId,expectedVersion:editingVersion??undefined,
+          pricingMode:form.samePricing?"uniform":form.pricingMode,normalMonthlyRule:form.pricingMode==="split_normal"?{schema:1,prices:Object.fromEntries(form.markets.map(m=>[m,{early:{originalPrice:Number(form.prices[m].nonCampaignOriginal),sellingPrice:Number(form.prices[m].nonCampaignSelling)},late:{originalPrice:Number(form.prices[m].nonCampaignOriginal),sellingPrice:Number(form.prices[m].normalLateSelling)}}]))}:null,priceSchedules:schedules,samePricing:form.samePricing,longTerm:form.longTerm,campaignLongTerm:!form.samePricing&&form.campaignLongTerm||campaignLines.length>0&&campaignLines.every(line=>line.effectiveTo===null),recurringCampaign:recurringRule(),storeId:editingStore?.id??storeId,storeName:editingStore?.name??storeName,components,platforms,packageId:editingPackageId,expectedVersion:editingVersion??undefined,
           calculatorSettings:calculatorSettings?{scenarios:prefillBatch.filter(item=>batchIdentity(item)===batchIdentity(prefillBatch[0])).map(item=>item.calculatorSettings)}:null}),
       });
       const data = await response.json().catch(()=>null);
@@ -1300,7 +1322,9 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     const normalMonths=[...new Set(savedNormal.filter(line=>line.market===markets[0]&&line.promotionType==="monthly").map(line=>line.effectiveFrom.slice(0,7)))].sort();
     setNonCampaignMonths(normalMonths);
     setSavedDateOrigin(stored?{prices:sourceSchedules,status:item.status,normalFrom,normalTo,normalType:nc.promotionType,normalMonths,evidence}:null);
-    setCampaignPeriods(finiteCampaignPeriods);
+    const editToday=marketDate(marketFromPlatform(item.storePlatform??storePlatform));
+    setCampaignPeriods(nc.promotionType==="monthly"?
+      completePendingMonthlyDDays(finiteCampaignPeriods,sourceSchedules,markets,editToday):finiteCampaignPeriods);
     setEditingPackageId(stored ? item.id : null);
     setEditingVersion(stored ? item.version : null);
     setEditingStore({id:item.storeId,name:item.storeName??storeName,platform:item.storePlatform??storePlatform});
@@ -1753,8 +1777,10 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
                  :<label className="selling-toolbar-date"><span>Ends</span><input aria-label="End Date" type="date" value={form.nonCampaign.effectiveTo}
                    min={form.nonCampaign.effectiveFrom} onChange={event=>setForm({...form,nonCampaign:{...form.nonCampaign,effectiveTo:event.target.value}})}/></label>}
               </div>}
-            <SellingSchedulePriceButtons samePrice={form.samePricing} disabled={lockedOriginal} onChange={setSellingPriceMode}/>
+            <SellingSchedulePriceButtons samePrice={form.samePricing} disabled={lockedOriginal&&originalRecurringCampaign.current} onChange={setSellingPriceMode}/>
           </div>
+          {lockedOriginal&&originalRecurringCampaign.current&&
+            <small className="selling-pricing-rule">This package has a saved recurring Campaign schedule.</small>}
           {!form.samePricing&&<>
             {(form.longTerm||form.campaignLongTerm)&&<div className="selling-recurring-control">
               {form.campaignLongTerm?

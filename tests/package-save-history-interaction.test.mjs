@@ -83,7 +83,7 @@ test('Save Changes refreshes and auto-opens metadata-only history without crashi
     const pricingMode = [...dom.window.document.querySelectorAll('[aria-label="Package pricing"] button')]
       .find(button => button.textContent === 'Same Price Every Day');
     assert.equal(pricingMode?.getAttribute('aria-pressed'), 'true');
-    assert.equal(pricingMode.disabled, true, 'saved pricing mode is locked');
+    assert.equal(pricingMode.disabled, false, 'the pricing mode can be changed separately from the locked Original Price');
     assert.equal(dom.window.document.querySelector('[data-price-field="campaignSelling"]'), null, 'same pricing hides the Campaign card');
     assert.equal(dom.window.document.querySelectorAll('.package-price-market input[type="number"]').length,2,
       'one-price mode displays one Original Price and one Discounted Price');
@@ -261,7 +261,7 @@ test('adding a Campaign month preserves saved Normal fragments and per-market pr
 test('saving finite custom dates retains separate Normal ranges and their prices', t => verifySavedNormalFragments(t,'custom'));
 test('saving cannot silently drop a month stored only in another market', t => verifySavedNormalFragments(t,'monthly',true));
 
-test('a saved same-price package clips January D-Day when December is removed',async t=>{
+test('a saved same-price package keeps all four January D-Day dates when December Normal dates are removed',async t=>{
   t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-16T04:00:00Z')});
   const dom=new JSDOM('<div id="root"></div>',{url:'https://local.test/'});
   const values={window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,
@@ -291,7 +291,7 @@ test('a saved same-price package clips January D-Day when December is removed',a
     await act(async()=>save.click());
     assert.ok(result,document.querySelector('.package-error-popout')?.textContent);
     assert.deepEqual(result.priceSchedules.map(line=>[line.priceType,line.effectiveFrom,line.effectiveTo]),[
-      ['non_campaign','2027-01-01','2027-01-31'],['campaign','2027-01-01','2027-01-01'],
+      ['non_campaign','2027-01-01','2027-01-31'],['campaign','2026-12-29','2027-01-01'],
     ]);
   }finally{
     await act(async()=>root.unmount());
@@ -300,7 +300,7 @@ test('a saved same-price package clips January D-Day when December is removed',a
   }
 });
 
-test('January shows the whole four-day D-Day and extends an old one-day version only when selected',async t=>{
+test('January automatically uses four D-Day dates and a saved split package can switch to one price',async t=>{
   t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-16T04:00:00Z')});
   const dom=new JSDOM('<div id="root"></div>',{url:'https://local.test/'});
   const values={window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,
@@ -326,24 +326,42 @@ test('January shows the whole four-day D-Day and extends an old one-day version 
     await click('Edit / Modify');
     const january=document.querySelector('[aria-label="January 2027"].selling-month-plan');
     assert.match(january.textContent,/29 Dec 2026 – 1 Jan 2027 · 4 days/);
-    assert.match(january.textContent,/Saved: 1 Jan 2027/);
+    assert.doesNotMatch(january.textContent,/Use 4 days|Saved: 1 Jan 2027/);
     const row=document.querySelector('.package-price-market');
     assert.equal(row.querySelectorAll('input').length,4,'one market has four compact price fields');
     assert.equal(row.querySelector('[data-price-field="nonCampaignOriginal"]').readOnly,true);
     assert.equal(row.querySelector('[data-price-field="normalLateSelling"]').value,'777');
     assert.match(row.textContent,/16 Jan – 31 Jan 2027 · 16 Feb – 28 Feb 2027/);
     await click('Save Changes');
-    assert.equal(submissions[0].monthlyDDayLeadIns,undefined);
-    assert.equal(submissions[0].priceSchedules.find(line=>line.priceType==='campaign').effectiveFrom,'2027-01-01');
+    assert.deepEqual(submissions[0].monthlyDDayLeadIns,['2027-01']);
+    assert.equal(submissions[0].priceSchedules.find(line=>line.priceType==='campaign').effectiveFrom,'2026-12-29');
     await click('Edit / Modify');
-    await click('Use 4 days');
+    await click('Early Bird');
+    await click('Same Price Every Day');
+    assert.deepEqual([...document.querySelectorAll('.package-price-market input')].map(input=>[input.getAttribute('aria-label'),input.value,input.readOnly]),
+      [['MY Original Price','999',true],['MY Discounted Price','888',false]]);
+    const monthly=[...document.querySelectorAll('[aria-label="Selling schedule type"] button')].find(button=>button.textContent==='Monthly');
+    await act(async()=>monthly.click());
+    assert.equal(monthly.getAttribute('aria-pressed'),'true');
     await click('Save Changes');
     assert.deepEqual(submissions[1].monthlyDDayLeadIns,['2027-01']);
+    assert.equal(submissions[1].pricingMode,'uniform');
+    assert.equal(submissions[1].normalMonthlyRule,null);
     assert.deepEqual(submissions[1].priceSchedules.filter(line=>line.priceType==='campaign').map(line=>[line.effectiveFrom,line.effectiveTo,line.sellingPrice]),[
-      ['2026-12-29','2027-01-01','666'],
+      ['2026-12-29','2027-01-01','888'],
     ]);
     assert.deepEqual(submissions[1].priceSchedules.filter(line=>line.priceType==='non_campaign').map(line=>[line.effectiveFrom,line.effectiveTo]),
       normal.map(line=>[line.effectiveFrom,line.effectiveTo]));
+    t.mock.timers.setTime(new Date('2026-12-30T04:00:00Z').getTime());
+    await click('Edit / Modify');
+    assert.match(document.querySelector('[aria-label="January 2027"].selling-month-plan').textContent,/Saved: 1 Jan 2027/);
+    await click('Early Bird');
+    await click('Same Price Every Day');
+    await click('Save Changes');
+    assert.equal(submissions[2].pricingMode,'uniform');
+    assert.equal(submissions[2].monthlyDDayLeadIns,undefined);
+    assert.ok(submissions[2].priceSchedules.every(line=>line.promotionType==='custom'&&line.sellingPrice==='888'));
+    assert.equal(submissions[2].priceSchedules.find(line=>line.priceType==='campaign').effectiveFrom,'2027-01-01');
   }finally{
     await act(async()=>root.unmount());
     for(const [key,descriptor] of Object.entries(previous)){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];}

@@ -29,9 +29,8 @@ function EarlyBirdCampaignChoices({dates,onToggle}:{dates:BatchDates;onToggle:(e
  </fieldset>;
 }
 
-function CampaignChoices({month,start,selected,onToggle,ongoing=false,dates,expandDDay}:{
+function CampaignChoices({month,start,selected,onToggle,ongoing=false,dates}:{
  month:string;start:string;selected:RecurringEventId[];onToggle:(event:RecurringEventId)=>void;ongoing?:boolean;dates?:BatchDates;
- expandDDay?:()=>void;
 }) {
  const dateId=useId();
  return <div className="selling-event-list">{recurringEventIds.map(id=>{
@@ -41,7 +40,6 @@ function CampaignChoices({month,start,selected,onToggle,ongoing=false,dates,expa
    window=batchCampaignWindow(monthKey(year,index),id);
   }
   const available=window?.available!==false;
-  const canExpand=id==='dday'&&available&&selected.includes(id)&&window&&window.from!==window.fullStart&&expandDDay;
   return <div className="selling-event-choice" key={id}><label>
    <input type="checkbox" aria-label={campaigns[id]} aria-describedby={window?dateId+id:undefined} disabled={!available}
     checked={available&&selected.includes(id)} onChange={()=>onToggle(id)}/>
@@ -51,7 +49,6 @@ function CampaignChoices({month,start,selected,onToggle,ongoing=false,dates,expa
     {window.from!==window.fullStart&&<span className="selling-event-full">Full event: {dateRange(window.fullStart,window.to)} · {dayLabel(window.fullStart,window.to)}</span>}
    </small>}
    </label>
-   {canExpand&&<button type="button" className="selling-full-dday" onClick={event=>{event.preventDefault();expandDDay();}}>Use 4 days</button>}
   </div>;
  })}</div>;
 }
@@ -121,7 +118,6 @@ export function PackageSellingSchedule({value,onChange,today,showCampaign=true,h
     return <div key={month} role="group" aria-label={title} className="selling-month-plan">
      <div className="selling-period"><strong>{title}</strong><small>{dateRange(range.from,range.to)}</small></div>
      {showCampaign&&<CampaignChoices month={month} start={range.from} dates={value} selected={monthEvents(month)}
-      expandDDay={canAddFullDDay(month,range.from)?()=>onChange({...value,fullDDayMonths:[...new Set([...(value.fullDDayMonths??[]),month])]}):undefined}
       onToggle={id=>{
        const events=toggleEvent(monthEvents(month),id);
        const fullDDayMonths=id==='dday'&&events.includes(id)&&canAddFullDDay(month,range.from)

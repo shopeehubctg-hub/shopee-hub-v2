@@ -625,7 +625,7 @@ async function savePackage(request: Request) {
       }
       const message=changedPackageStart(persisted,schedules,locked.status,today);
       if(message)throw Object.assign(new Error(message),{code:'PACKAGE_START_LOCKED'});
-      if(originalPriceLocked(locked.status)&&changedOriginalPrices(persisted,schedules,latest.calculatorSettings,normalMonthlyRule,recurringCampaign)){
+      if(originalPriceLocked(locked.status)&&changedOriginalPrices(persisted,schedules,latest.calculatorSettings,normalMonthlyRule,recurringCampaign,selectedPricingMode)){
         throw Object.assign(new Error(originalPriceLockedMessage),{code:'PACKAGE_ORIGINAL_PRICE_LOCKED'});
       }
     }
