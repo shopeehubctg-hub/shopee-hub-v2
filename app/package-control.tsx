@@ -1783,8 +1783,8 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
         <table className={`package-sheet package-catalog-table${compactList?" compact-prices":""}`}>
           <caption>{visible.length} package{visible.length===1?"":"s"}{visible.length>displayed.length&&` · Showing ${displayed.length}`}</caption>
           <colgroup>
-            <col className="package-catalog-name-width"/>
-            {compactList?<col/>:<>
+            <col/>
+            {compactList?<col className="package-catalog-compact-price-width"/>:<>
               {packagePriceColumns.map(({key})=><col key={key} className={`package-catalog-price-width ${key}`}/>)}
               <col className="package-catalog-state-width"/>
             </>}
