@@ -1415,10 +1415,9 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     </div>;
   }
 
-  function toggleDetails(groupKey:string, group:PackageItem[]) {
-    const opened=openDetails===groupKey||group.some(item=>item.id===openHistory);
-    setOpenDetails(opened?null:groupKey);
-    if(opened&&group.some(item=>item.id===openHistory))setHistoryOpen(null);
+  function toggleDetails(id:string) {
+    setOpenDetails((openHistory??openDetails)===id?null:id);
+    if(openHistory)setHistoryOpen(null);
   }
 
   function visibleMarkets(item:PackageItem) {
@@ -1499,12 +1498,16 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
 
   function renderDetails(item:PackageItem){
     return <div className="package-catalog-detail">
-      {renderInventory(item)}
-      <section className="package-catalog-periods">
-        <h4>Campaign Periods</h4>
-        {renderCatalogPrices(item,true)}
-      </section>
-      {renderListings(item,true)}
+      <div className="package-catalog-detail-columns">
+        <div className="package-catalog-detail-inventory">
+          {renderInventory(item)}
+          {renderListings(item,true)}
+        </div>
+        <section className="package-catalog-periods">
+          <h4>Campaign Periods</h4>
+          {renderCatalogPrices(item,true)}
+        </section>
+      </div>
       {renderActions(item)}
       {renderHistory(item)}
     </div>;
@@ -1525,9 +1528,10 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     });
   }
 
-  function renderListRow(item:PackageItem, groupKey:string, group:PackageItem[], opened:boolean){
-    const itemOpened=opened||openHistory===item.id;
+  function renderListRow(item:PackageItem, firstInGroup:boolean) {
+    const itemOpened=(openHistory??openDetails)===item.id;
     const primaryPlatforms=[...new Set(item.platforms?.filter(line=>line.packageSku===item.packageSku).map(line=>line.platform))].join(" / ");
+    const rowTitle=firstInGroup?item.name:item.packageSku||item.storeName||item.name;
     return <Fragment key={item.id}>
       <tr data-package-id={item.id} className={highlightedIds.includes(item.id)?"package-reprice-highlight":""}>
         <th scope="row" className="package-sheet-name">
@@ -1535,13 +1539,12 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
             {renderSelection(item)}
             <div className="package-catalog-title">
               <div className="package-change-name">
-                {group.length===1
-                  ? <button type="button" className="package-catalog-toggle" onClick={()=>toggleDetails(groupKey,group)}
-                      aria-expanded={itemOpened} aria-label={`View details for ${item.name}`}>{item.name}</button>
-                  : <strong>{item.packageSku||item.storeName||"No listing SKU"}</strong>}
+                <button type="button" className={`package-catalog-toggle${firstInGroup?"":" package-catalog-variant"}`}
+                  onClick={()=>toggleDetails(item.id)} aria-expanded={itemOpened}
+                  aria-label={`View details for ${rowTitle}`}>{rowTitle}</button>
               </div>
               <span className="package-catalog-secondary">
-                {[group.length===1&&item.packageSku,primaryPlatforms,durationLabel(item),allStoresSelected&&(item.storeName??item.storeId)].filter(Boolean).join(" · ")}
+                {[firstInGroup&&item.packageSku,primaryPlatforms,durationLabel(item),allStoresSelected&&(item.storeName??item.storeId)].filter(Boolean).join(" · ")}
               </span>
               {compactList&&renderStatus(item)}
             </div>
@@ -1712,23 +1715,16 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       </div>
       :<div className="package-catalog-table-frame">
         <table className="package-sheet package-catalog-table">
-          <caption>Packages & Pricing · {visible.length} package{visible.length===1?"":"s"} · Showing {displayed.length}</caption>
+          <caption>{visible.length} package{visible.length===1?"":"s"}{visible.length>displayed.length&&` · Showing ${displayed.length}`}</caption>
           <thead><tr>
             <th scope="col" className="package-sheet-name">Package</th>
             {!compactList&&packagePriceColumns.map(({key,label})=><th scope="col" className="package-catalog-price-column" key={key}>{label}</th>)}
             {compactList&&<th scope="col">Prices</th>}
             {!compactList&&<th scope="col" className="package-catalog-state-column">Status</th>}
           </tr></thead>
-          {[...packageGroups].map(([groupKey,group])=>{
-            const opened=openDetails===groupKey;
-            return <tbody key={groupKey}>
-              {group.length>1&&<tr className="package-catalog-group"><th scope="rowgroup" colSpan={catalogColumnCount}>
-                <button type="button" className="package-catalog-toggle" aria-expanded={opened||group.some(item=>item.id===openHistory)}
-                  onClick={()=>toggleDetails(groupKey,group)}>{group[0].name}</button>
-              </th></tr>}
-              {group.map(item=>renderListRow(item,groupKey,group,opened))}
-            </tbody>;
-          })}
+          {[...packageGroups].map(([groupKey,group])=><tbody key={groupKey}>
+            {group.map((item,index)=>renderListRow(item,index===0))}
+          </tbody>)}
         </table>
       </div>
     )}
