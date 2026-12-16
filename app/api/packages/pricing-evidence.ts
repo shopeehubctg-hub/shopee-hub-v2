@@ -55,7 +55,9 @@ export async function resolvePricingEvidence(db:DB,context:{tenantId:string;stor
   const anchor=crossMonthDDayAnchor(p);
   const clipped=anchor&&input.monthlyDDayLeadIns?.includes(anchor)?prior.filter(row=>
     row.effectiveTo===p.effectiveTo&&row.effectiveFrom>p.effectiveFrom&&row.effectiveFrom<=p.effectiveTo!):[];
-  const candidates=exact.length?exact:clipped.length?clipped:prior;
+  const enclosed=p.priceType==='campaign'&&p.effectiveTo!==null?prior.filter(row=>row.effectiveTo!==null&&
+    row.effectiveFrom<=p.effectiveFrom&&row.effectiveTo>=p.effectiveTo!):[];
+  const candidates=exact.length?exact:clipped.length?clipped:enclosed.length?enclosed:prior;
   return candidates.length>0&&candidates.every(row=>Math.round(row.sellingPrice*100)===p.sellingPrice);
  };
  if(!dashboardCreate&&lateChanged&&!reason&&!inheritedLate)throw Error('Enter a reason for changing the late-month Calculator price.');

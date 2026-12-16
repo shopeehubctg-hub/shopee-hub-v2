@@ -12,26 +12,28 @@
 }
 .package-control .package-filter-row {column-gap:12px}
 .package-control .package-filter-row > div + div {border-inline-start:1px solid var(--line);padding-inline-start:12px}
-.package-control .package-view-controls {
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:8px;
-  min-width:0;
+.package-control .package-filter-row > .package-country-view-row {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 8px 12px;
 }
-.package-control .package-view-controls > div {display:flex;flex:none;gap:4px}
+.package-control .package-country-filter,
+.package-control .package-view-controls { display: flex; gap: 6px; min-width: 0; }
+.package-control .package-country-filter { flex-wrap: wrap; }
+.package-control .package-view-controls { flex: none; gap: 4px; margin-inline-start: auto; }
 .package-control .package-controls button {min-height:35px;font-size:11px;white-space:nowrap}
 .package-control .package-controls .package-catalog-search {
   width:min(340px,100%);
   min-width:0;
-  flex:0 1 340px;
   min-height:36px;
   font-size:12px;
 }
 @media (max-width:680px) {
   .package-control .package-filter-row {display:grid;gap:8px}
   .package-control .package-filter-row > div + div {border-inline-start:0;padding-inline-start:0}
-  .package-control .package-view-controls > div > button {padding-inline:8px}
+  .package-control .package-view-controls > button {padding-inline:8px}
 }
 .package-control .package-controls button:focus-visible,.package-control .package-sheet button:focus-visible,.package-control .package-sheet-scroll:focus-visible{outline:2px solid var(--red);outline-offset:3px}
 .package-control .package-sheet-scroll{max-height:70vh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:#fff}
@@ -407,6 +409,13 @@
 }
 .package-catalog-listings > div { display: flex; flex-wrap: wrap; gap: 3px 6px; min-width: 0; overflow-wrap: anywhere; }
 .package-catalog-listings b { color: var(--navy); }
+.package-catalog-table .package-catalog-listings {
+  margin-block: 1px;
+  font-weight: 500;
+  text-transform: none;
+}
+.package-catalog-table .package-catalog-listings b { font-weight: 650; }
+
 .package-catalog-market-detail { min-width: 0; container-type: inline-size; }
 .package-pricing-summary {
   --package-price-columns: minmax(0, 1.65fr) repeat(var(--package-market-count), minmax(0, 1fr));

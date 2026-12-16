@@ -16,7 +16,7 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  for(const [key,value] of Object.entries(values))Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});
  const schedule=(market,type,end)=>({market,priceType:type,originalPrice:100,sellingPrice:market==='MY'?90:30,promotionType:'custom',effectiveFrom:'2026-10-01',effectiveTo:end});
  const base=(id,extra={})=>({id,name:id,storeId:'store',storeName:'Test Store',packageSku:`SKU-${id}`,market:'MY',status:'active',version:1,promotionType:'custom',originalPrice:10000,sellingPrice:9000,effectiveFrom:'2026-10-01',effectiveTo:'2026-10-31',components:[{inventorySku:'INV',name:'Product',quantity:2,kind:'product'}],platforms:[{platform:'Shopee',packageSku:`SKU-${id}`}],sheetSyncStatus:'synced',...extra});
- const packages=[base('Long',{priceSchedules:[schedule('MY','non_campaign',null),schedule('SG','non_campaign',null)]}),base('Monthly',{priceSchedules:[schedule('SG','campaign',null),schedule('MY','campaign',null),schedule('PH','campaign',null),schedule('TH','campaign',null),schedule('PH','non_campaign','2026-10-31'),schedule('MY','non_campaign','2026-10-31'),schedule('TH','non_campaign','2026-10-31'),schedule('SG','non_campaign','2026-10-31')]}),base('Campaign only',{priceSchedules:[schedule('MY','campaign',null)]}),base('Legacy',{effectiveTo:null}),base('Unknown',{effectiveTo:undefined}),base('Pending',{pendingVersion:2}),base('Draft',{status:'draft'}),base('Scheduled',{status:'scheduled',priceSchedules:[
+ const packages=[base('Long',{priceSchedules:[schedule('MY','non_campaign',null),schedule('SG','non_campaign',null)],platforms:[{platform:'Shopee',packageSku:'SKU-Long'},{platform:'Lazada',packageSku:'LZ-LONG'},{platform:'TikTok Shop',packageSku:'TT-LONG'},{platform:'TikTok Shop',packageSku:'TT-LONG-2'}]}),base('Monthly',{priceSchedules:[schedule('SG','campaign',null),schedule('MY','campaign',null),schedule('PH','campaign',null),schedule('TH','campaign',null),schedule('PH','non_campaign','2026-10-31'),schedule('MY','non_campaign','2026-10-31'),schedule('TH','non_campaign','2026-10-31'),schedule('SG','non_campaign','2026-10-31')]}),base('Campaign only',{priceSchedules:[schedule('MY','campaign',null)]}),base('Legacy',{effectiveTo:null}),base('Unknown',{effectiveTo:undefined}),base('Pending',{pendingVersion:2}),base('Draft',{status:'draft'}),base('Scheduled',{status:'scheduled',priceSchedules:[
   {...schedule('MY','non_campaign','2027-01-31'),effectiveFrom:'2027-01-01'},
   {...schedule('MY','campaign','2027-01-01'),effectiveFrom:'2026-12-29',sellingPrice:65},
   {...schedule('MY','campaign','2027-01-25'),effectiveFrom:'2027-01-24',sellingPrice:65},
@@ -38,7 +38,7 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  assert.equal(doc.querySelectorAll('.package-card').length,30);
  assert.equal(card('Long').querySelector('.package-catalog-inventory li b').textContent,'INV');
  assert.match(card('Long').querySelector('.package-catalog-inventory li').textContent,/×2/);
- assert.equal(card('Long').querySelectorAll('[aria-label="Listing SKUs"] b').length,1);
+ assert.equal(card('Long').querySelectorAll('[aria-label="Listing SKUs"] b').length,4);
  assert.equal(card('Long').querySelector('[aria-label="View details for Long"]'),null);
  assert.equal(card('Long').querySelector('.version-history'),null);
  const scheduledDates=card('Scheduled').querySelector('.package-catalog-market-detail');
@@ -60,6 +60,9 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  await act(async()=>named('Select Long for fulfillment sheet').click());
  assert.equal(selectAll().indeterminate,true);
  assert.equal(doc.querySelectorAll('.package-sheet tbody>tr').length,30);
+ const listSkuLabels=[...doc.querySelectorAll('tr[data-package-id="Long"] [aria-label="Listing SKUs"] > div')].map(row=>[row.querySelector('span').textContent,row.querySelector('b').textContent]);
+ assert.deepEqual(listSkuLabels,[['Shopee','SKU-Long'],['Lazada','LZ-LONG'],['TikTok Shop','TT-LONG'],['TikTok Shop','TT-LONG-2']]);
+
  assert.equal(named('Select Long for fulfillment sheet').checked,true);
  assert.match(doc.querySelector('.package-sheet').textContent,/RM 90.00/);
  assert.deepEqual([...doc.querySelectorAll('.package-sheet thead th')].map(n=>n.textContent),['Package','Original Price','Early Month','Campaign','Month End','Status']);
@@ -104,7 +107,7 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  assert.equal(firstDetails.textContent,'Shared Package');
  assert.equal(variantDetails.textContent,'Shared Package');
  assert.equal(firstDetails.className,variantDetails.className);
- assert.match(row('s2').querySelector('.package-catalog-secondary').textContent,/SKU-s2/);
+ assert.match(row('s2').querySelector('[aria-label="Listing SKUs"]').textContent,/SKU-s2/);
  assert.equal(firstDetails.getAttribute('aria-expanded'),'false');
  assert.equal(row('s1').parentElement,row('s2').parentElement,'same-name rows remain grouped without a separator row');
  assert.equal(doc.querySelectorAll('.package-sheet tbody tr').length,3);

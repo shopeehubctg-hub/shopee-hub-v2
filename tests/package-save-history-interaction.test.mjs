@@ -368,3 +368,55 @@ test('January automatically uses four D-Day dates and a saved split package can 
     dom.window.close();
   }
 });
+
+test('Early Bird future Campaign checkboxes reflect the saved range and allow selective edits',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-16T04:00:00Z')});
+  const dom=new JSDOM('<div id="root"></div>',{url:'https://local.test/'});
+  const values={window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,
+    Event:dom.window.Event,MouseEvent:dom.window.MouseEvent,IS_REACT_ACT_ENVIRONMENT:true};
+  const previous=Object.fromEntries([...Object.keys(values),'fetch'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
+  for(const [key,value] of Object.entries(values))Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});
+  const price=(market,priceType,effectiveFrom,effectiveTo,originalPrice,sellingPrice)=>({market,priceType,promotionType:'custom',effectiveFrom,effectiveTo,originalPrice,sellingPrice});
+  const normal=['MY','SG'].map((market,i)=>price(market,'non_campaign','2026-12-01','2027-01-20',500-i*250,180-i*40));
+  const campaigns=['MY','SG'].map((market,i)=>price(market,'campaign','2026-12-01','2027-01-15',500-i*250,205-i*75));
+  const item={id:'early',storeId:'store',market:'MY,SG',packageSku:'EARLY',name:'Early Bird',status:'active',version:1,
+    promotionType:'custom',samePricing:false,calculatorSettings:{_pricingMode:'normal_campaign'},originalPrice:50000,sellingPrice:18000,
+    effectiveFrom:'2026-12-01',effectiveTo:'2027-01-20',priceSchedules:[...normal,...campaigns],history:[],
+    platforms:[{platform:'Shopee',packageSku:'EARLY'}],components:[{inventorySku:'ITEM',name:'Item',quantity:1,kind:'product'}]};
+  let submission;
+  globalThis.fetch=async (_url,options={})=>options.method==='POST'?(submission=JSON.parse(options.body),
+    {ok:true,json:async()=>({packageId:'early',version:2})}):
+    {ok:true,json:async()=>({packages:[item],source:'database',canDelete:false})};
+  const {createRoot}=await import('react-dom/client');
+  const root=createRoot(document.getElementById('root'));
+  const click=async label=>act(async()=>[...document.querySelectorAll('button')].find(button=>button.textContent===label).click());
+  const checkbox=(month,event)=>document.querySelector(`[aria-label="${month}"].selling-month-plan [aria-label="${event}"]`);
+  try{
+    await act(async()=>root.render(React.createElement(PackageControl,{storeId:'store',storeName:'Store'})));
+    await click('Edit / Modify');
+    const december='December 2026',january='January 2027';
+    assert.equal(checkbox(december,'D-Day').checked,true);
+    assert.equal(checkbox(december,'D-Day').disabled,true);
+    assert.equal(checkbox(december,'Pay Day').disabled,false);
+    assert.equal(checkbox(december,'Pay Day').checked,true);
+    assert.equal(checkbox(january,'D-Day').checked,true);
+    assert.equal(checkbox(january,'Mid Month').disabled,false);
+    assert.equal(checkbox(january,'Pay Day').disabled,true);
+    await act(async()=>checkbox(december,'Pay Day').click());
+    assert.equal(checkbox(december,'Pay Day').checked,false);
+    await act(async()=>checkbox(december,'Pay Day').click());
+    assert.equal(checkbox(december,'Pay Day').checked,true);
+    await act(async()=>checkbox(december,'Pay Day').click());
+    await click('Save Changes');
+    assert.ok(submission,document.querySelector('.package-error-popout')?.textContent);
+    assert.equal(submission.expectedVersion,1);
+    assert.deepEqual(submission.priceSchedules.filter(line=>line.priceType==='campaign').map(line=>[line.market,line.effectiveFrom,line.effectiveTo,Number(line.originalPrice),Number(line.sellingPrice)]),[
+      ['MY','2026-12-01','2026-12-23',500,205],['MY','2026-12-26','2027-01-15',500,205],
+      ['SG','2026-12-01','2026-12-23',250,130],['SG','2026-12-26','2027-01-15',250,130],
+    ]);
+  }finally{
+    await act(async()=>root.unmount());
+    for(const [key,descriptor] of Object.entries(previous)){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];}
+    dom.window.close();
+  }
+});

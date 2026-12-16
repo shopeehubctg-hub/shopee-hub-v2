@@ -176,3 +176,21 @@ test('confirmed January D-Day activates only its four dates and leaves January N
  assert.equal(periods.effectivePackagePrice(replacement,enabled,'2026-12-29','MY'),null);
  assert.equal(periods.effectivePackagePrice(replacement,enabled,'2026-12-30','MY').sellingPrice,199);
 });
+
+test('unchanged Campaign fragments retain their accepted Calculator amounts while new amounts still require a reason',async()=>{
+ const id='11111111-1111-4111-8111-111111111111';
+ const exportState={id,actor:'qa',created_at:'now',payload:{normal:210,campaign:220,pricingMode:'normal_campaign',scenarios:[]}};
+ const prior={_pricingMode:'normal_campaign',_pricingEvidence:{source:'Calculator',exportId:id,scenarios:[],adjustmentReason:'',
+  finalPrices:[
+   {market:'MY',priceType:'campaign',effectiveFrom:'2026-12-01',effectiveTo:'2027-01-15',sellingPrice:240},
+   {market:'MY',priceType:'campaign',effectiveFrom:'2027-01-16',effectiveTo:'2027-01-20',sellingPrice:250},
+  ]}};
+ const db={execute:async()=>[exportState]};
+ const context={tenantId:'tenant',storeId:'test',actor:'qa'};
+ const input={pricingMode:'normal_campaign'};
+ const fragment=price({priceType:'campaign',promotionType:'custom',effectiveFrom:'2026-12-26',effectiveTo:'2027-01-15',originalPrice:30000,sellingPrice:24000});
+ const saved=await resolve.resolvePricingEvidence(db,context,input,[fragment],prior);
+ assert.equal(saved.finalPrices[0].sellingPrice,240);
+ await assert.rejects(resolve.resolvePricingEvidence(db,context,input,[{...fragment,sellingPrice:25000}],prior),/price.*reason|reason.*Calculator price/i);
+ await assert.rejects(resolve.resolvePricingEvidence(db,context,input,[{...fragment,effectiveTo:'2027-01-16'}],prior),/price.*reason|reason.*Calculator price/i);
+});

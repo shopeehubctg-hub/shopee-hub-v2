@@ -9,6 +9,7 @@ import { PACKAGE_IMAGE_SLOTS, packageImageMarkets, packageImageSlotTarget, type 
 import "./pricing-periods.css";
 import {type PriceApplication,pricingMode,readNormalMonthlyRule,pricingPeriodLabels,snapshotPeriod,type PricingMode} from "./pricing-periods";
 import "./package-repricing.css";
+import {excludingCampaignDates,offsetCampaignDate,uncoveredCampaignDates} from "./package-period-bounds";
 import {changedPackageStart,startedPackageDates} from "./package-start-date-policy";
 import {expiredPackageMessage} from "./package-lifecycle";
 import {originalPriceLocked, originalPriceLockedMessage, savedOriginalPrice} from "./package-original-price-policy";
@@ -777,10 +778,50 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     </div>;
   }
 
+  function toggleEarlyBirdCampaign(event:CampaignPeriod) {
+    setCampaignPeriods(current=>{
+      const gaps=uncoveredCampaignDates(event,current);
+      if(!gaps.length)return current.flatMap(period=>excludingCampaignDates(period,event));
+
+      const originals=originalCampaignSchedules.current.filter(line=>line.market===form.markets[0]&&line.effectiveTo!==null);
+      const restored:CampaignPeriod[]=[];
+      let missing=gaps;
+      for(const source of originals){
+        const saved={effectiveFrom:source.effectiveFrom,effectiveTo:source.effectiveTo!};
+        for(const gap of missing){
+          const from=saved.effectiveFrom>gap.effectiveFrom?saved.effectiveFrom:gap.effectiveFrom;
+          const to=saved.effectiveTo<gap.effectiveTo?saved.effectiveTo:gap.effectiveTo;
+          if(from<=to)restored.push({...event,effectiveFrom:from,effectiveTo:to,originalFrom:saved.effectiveFrom,originalTo:saved.effectiveTo});
+        }
+        missing=missing.flatMap(gap=>excludingCampaignDates(gap,saved));
+      }
+      const merged:CampaignPeriod[]=[];
+      for (const period of [...current,...restored,...missing.map(gap=>({...event,...gap}))]
+        .sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom))) {
+        const last=merged.at(-1);
+        if(last?.originalFrom&&last.originalFrom===period.originalFrom&&last.originalTo===period.originalTo&&
+          offsetCampaignDate(last.effectiveTo,1)===period.effectiveFrom)last.effectiveTo=period.effectiveTo;
+        else merged.push({...period});
+      }
+      return merged;
+    });
+  }
+
   function finiteCampaignEditor() {
     const dates=blankDates(true);
     dates.normal={...dates.normal,mode:"custom",start:form.nonCampaign.effectiveFrom,end:form.nonCampaign.effectiveTo};
-    const earlyBirdWindows=monthlySchedule||form.longTerm?[]:earlyBirdCampaignWindows(dates);
+    const earlyBird=!monthlySchedule&&!form.longTerm;
+    const earlyBirdWindows=earlyBird?earlyBirdCampaignWindows(dates):[];
+    const campaignKeys=(market:MarketName)=>originalCampaignSchedules.current.filter(line=>line.market===market)
+      .map(line=>line.effectiveFrom+"|"+line.effectiveTo).sort().join(",");
+    const sharedCampaignDates=!earlyBird||[...lockedMarkets].every(market=>campaignKeys(market)===campaignKeys(form.markets[0]));
+    const savedEarlyBird=savedDateOrigin?.normalType==="custom"&&
+      dates.normal.start===savedDateOrigin.normalFrom&&dates.normal.end===savedDateOrigin.normalTo?savedDateOrigin:null;
+    const crossingNormalGap=(event:CampaignPeriod)=>savedEarlyBird&&[...lockedMarkets].some(market=>{
+      const covered=savedEarlyBird.prices.flatMap(line=>line.market===market&&line.priceType==="non_campaign"&&line.effectiveTo!==null?
+        [{effectiveFrom:line.effectiveFrom,effectiveTo:line.effectiveTo}]:[]);
+      return uncoveredCampaignDates(event,covered).length>0;
+    });
     const savedMonths=campaignPeriods.map(period=>campaignPeriodMonth(period.effectiveFrom,period.effectiveTo,period.event)).filter(Boolean);
     const months=[...new Set([...savedMonths,...(monthlySchedule?nonCampaignMonths:
       form.longTerm?[form.nonCampaign.effectiveFrom.slice(0,7)].filter(Boolean):earlyBirdWindows.map(window=>campaignPeriodMonth(window.from,window.to)))])].sort();
@@ -810,15 +851,30 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
           <div className="selling-event-list">{options.map(({event,candidate,matched})=>{
             const period=matched??candidate;
             const overlaps=Boolean(candidate&&campaignPeriods.some(line=>line!==matched&&candidate.effectiveFrom<=line.effectiveTo&&line.effectiveFrom<=candidate.effectiveTo));
-            const disabled=!period||Boolean(campaignStart&&period.effectiveFrom<=storeToday)||
-              !matched&&(overlaps||monthlySchedule&&!nonCampaignMonths.includes(month));
+            const gaps=earlyBird&&candidate?uncoveredCampaignDates(candidate,campaignPeriods):[];
+            const covered=earlyBird&&candidate?gaps.length===0:Boolean(matched);
+            const partial=earlyBird&&Boolean(candidate)&&!covered&&overlaps;
+            const wouldRemoveSavedCampaign=earlyBird&&candidate&&covered&&lockedOriginal&&originalCampaignSchedules.current.length>0&&
+              campaignPeriods.every(line=>line.effectiveFrom>=candidate.effectiveFrom&&line.effectiveTo<=candidate.effectiveTo);
+            const disabledReason=earlyBird
+              ? !candidate||crossingNormalGap(candidate)?"Outside selling dates":!sharedCampaignDates?"Saved dates differ by market":
+                lockedOriginal&&candidate.effectiveFrom<=storeToday?"Already started":wouldRemoveSavedCampaign?"Keep at least one Campaign date":""
+              : !period?"Outside selling dates":campaignStart&&period.effectiveFrom<=storeToday?"Already started":
+                !matched&&overlaps?"Overlaps saved dates":!matched&&monthlySchedule&&!nonCampaignMonths.includes(month)?"Outside selling dates":"";
             const full=event==="dday"&&monthlySchedule?crossMonthDDay(month):null;
             const shortened=full&&period&&period.effectiveFrom!==full.from;
-            return <div className="selling-event-choice" key={event}><label><input type="checkbox" aria-label={sellingCampaignLabels[event]} checked={Boolean(matched)}
-              disabled={disabled} onChange={()=>setCampaignPeriods(current=>matched?current.filter(line=>line!==matched):candidate?[...current,candidate]:current)}/>
+            const displayed=earlyBird?candidate:period;
+            return <div className="selling-event-choice" key={event}><label><input type="checkbox" aria-label={sellingCampaignLabels[event]}
+              checked={covered} ref={input=>{if(input)input.indeterminate=partial;}}
+              disabled={Boolean(disabledReason)} onChange={()=>{
+                if(earlyBird&&candidate)toggleEarlyBirdCampaign(candidate);
+                else setCampaignPeriods(current=>matched?current.filter(line=>line!==matched):candidate?[...current,candidate]:current);
+              }}/>
               <span>{sellingCampaignLabels[event]}</span>
               <small>{full?`${sellingDateRangeLabel(full.from,full.to)} · 4 days`:
-                period?sellingDateRangeLabel(period.effectiveFrom,period.effectiveTo):"Outside selling dates"}
+                displayed?sellingDateRangeLabel(displayed.effectiveFrom,displayed.effectiveTo):"Outside selling dates"}
+                {displayed&&disabledReason&&<span className="selling-event-full">{disabledReason}</span>}
+                {partial&&!disabledReason&&<span className="selling-event-full">Partially included</span>}
                 {shortened&&<span className="selling-event-full">{matched?"Saved: ":"Available: "}{sellingDateRangeLabel(period.effectiveFrom,period.effectiveTo)}</span>}
               </small>
               </label>
@@ -826,7 +882,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
           })}</div>
           {custom.length>0&&<details className="selling-saved-ranges">
             <summary>Saved custom Campaign dates</summary>
-            {custom.map(line=><p key={line.originalFrom??line.effectiveFrom}>{sellingDateRangeLabel(line.effectiveFrom,line.effectiveTo)}</p>)}
+            {custom.map(line=><p key={line.effectiveFrom+"|"+line.effectiveTo}>{sellingDateRangeLabel(line.effectiveFrom,line.effectiveTo)}</p>)}
             {campaignPeriods.length===1&&<div className="selling-toolbar-fields">
               <label className="selling-toolbar-date">Campaign starts<input type="date" value={custom[0].effectiveFrom} disabled={Boolean(campaignStart)}
                 onChange={event=>{const from=event.currentTarget.value;if(!from)return;setCampaignPeriods(current=>current.map(line=>({...line,effectiveFrom:from})));}}/></label>
@@ -1424,11 +1480,11 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     return countryFilter==="all"?sellingMarkets(item):[countryFilter];
   }
 
-  function renderListings(item:PackageItem, extraOnly:boolean){
+  function renderListings(item:PackageItem){
     const platforms=item.platforms?.length?item.platforms:[{platform:"Shopee",packageSku:item.packageSku}];
     const lines=new Map<string,Set<string>>();
     for(const {platform,packageSku} of platforms){
-      if(!packageSku||extraOnly&&packageSku===item.packageSku)continue;
+      if(!packageSku)continue;
       const channels=lines.get(packageSku)??new Set<string>();
       channels.add(platform);
       lines.set(packageSku,channels);
@@ -1504,7 +1560,6 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       <div className="package-catalog-detail-columns">
         <div className="package-catalog-detail-inventory">
           {renderInventory(item)}
-          {renderListings(item,true)}
         </div>
         <section className="package-catalog-periods">
           <h4>Campaign Periods</h4>
@@ -1533,7 +1588,6 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
 
   function renderListRow(item:PackageItem, groupHasMultiple:boolean) {
     const itemOpened=(openHistory??openDetails)===item.id;
-    const primaryPlatforms=[...new Set(item.platforms?.filter(line=>line.packageSku===item.packageSku).map(line=>line.platform))].join(" / ");
     return <Fragment key={item.id}>
       <tr data-package-id={item.id} className={highlightedIds.includes(item.id)?"package-reprice-highlight":""}>
         <th scope="row" className="package-sheet-name">
@@ -1545,8 +1599,9 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
                   onClick={()=>toggleDetails(item.id)} aria-expanded={itemOpened}
                   aria-label={`View details for ${item.name}${groupHasMultiple&&item.packageSku?` (${item.packageSku})`:""}`}>{item.name}</button>
               </div>
+              {renderListings(item)}
               <span className="package-catalog-secondary">
-                {[item.packageSku,primaryPlatforms,durationLabel(item),allStoresSelected&&(item.storeName??item.storeId)].filter(Boolean).join(" · ")}
+                {[durationLabel(item),allStoresSelected&&(item.storeName??item.storeId)].filter(Boolean).join(" · ")}
               </span>
               {compactList&&renderStatus(item)}
             </div>
@@ -1627,13 +1682,9 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     </section>
 
     <div className="package-controls">
-      <div className="package-view-controls">
+      <div className="package-search-row">
         <input className="package-catalog-search" type="search" aria-label="Search package or platform SKU" value={search}
           onChange={event=>{resetListScope();setSearch(event.target.value);}} placeholder="Search package or SKU"/>
-        <div role="group" aria-label="Package view">
-          {(["grid","list"] as const).map(value=><button type="button" key={value} aria-pressed={view===value}
-            className={view===value?"active":""} onClick={()=>setView(value)}>{value==="grid"?"Grid View":"List View"}</button>)}
-        </div>
       </div>
       <div className="package-filter-row">
         <div role="group" aria-label="Package status">
@@ -1648,11 +1699,17 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
             <button type="button" key={value} className={durationFilter===value?"active":""} aria-pressed={durationFilter===value}
               onClick={()=>{resetListScope();setDurationFilter(value);}}>{label}</button>)}
         </div>
-        <div className="package-country-filter" role="group" aria-label="Package country">
-          <button type="button" className={countryFilter==="all"?"active":""} aria-pressed={countryFilter==="all"}
-            onClick={()=>{resetListScope();setCountryFilter("all");}}>All Countries</button>
-          {MARKET_CODES.map(country=><button type="button" key={country} className={countryFilter===country?"active":""}
-            aria-pressed={countryFilter===country} onClick={()=>{resetListScope();setCountryFilter(country);}}>{MARKET_CONFIG[country].name}</button>)}
+        <div className="package-country-view-row">
+          <div className="package-country-filter" role="group" aria-label="Package country">
+            <button type="button" className={countryFilter==="all"?"active":""} aria-pressed={countryFilter==="all"}
+              onClick={()=>{resetListScope();setCountryFilter("all");}}>All Countries</button>
+            {MARKET_CODES.map(country=><button type="button" key={country} className={countryFilter===country?"active":""}
+              aria-pressed={countryFilter===country} onClick={()=>{resetListScope();setCountryFilter(country);}}>{MARKET_CONFIG[country].name}</button>)}
+          </div>
+          <div className="package-view-controls" role="group" aria-label="Package view">
+            {(["grid","list"] as const).map(value=><button type="button" key={value} aria-pressed={view===value}
+              className={view===value?"active":""} onClick={()=>setView(value)}>{value==="grid"?"Grid View":"List View"}</button>)}
+          </div>
         </div>
       </div>
     </div>
@@ -1708,7 +1765,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
               {renderSelection(item)}
             </div>
           </div>
-          {renderListings(item,false)}
+          {renderListings(item)}
           {renderCatalogPrices(item,false)}
           {renderInventory(item)}
           {renderActions(item)}

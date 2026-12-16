@@ -210,6 +210,37 @@ test('published packages keep Original Price while accepting a discount, invento
  assert(updated.every(line=>line.effectiveTo==='2031-01-31'));
 });
 
+test('splitting a future Early Bird Campaign retains the started origin, each market price and historical version',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-16T04:00:00Z')});
+ const s=fixture('MY');
+ const original={...payload(['MY','SG']),mode:'publish',pricingMode:'normal_campaign',
+  priceSchedules:payload(['MY','SG']).priceSchedules.map(line=>({...line,effectiveFrom:'2026-12-01',
+   effectiveTo:line.priceType==='campaign'?'2027-01-15':'2027-01-20',
+   originalPrice:line.market==='MY'?500:250,
+   sellingPrice:line.priceType==='campaign'?(line.market==='MY'?205:130):(line.market==='MY'?180:140),
+  })),
+ };
+ const created=await POST(request(original));
+ assert.equal(created.status,201,await created.clone().text());
+ const {packageId}=await created.json();
+ const before=structuredClone([s.versions[0],...s.prices]);
+ const edit={...original,packageId,expectedVersion:1,priceSchedules:original.priceSchedules.flatMap(line=>
+  line.priceType==='campaign'?[{...line,effectiveTo:'2026-12-23'},{...line,effectiveFrom:'2026-12-26'}]:[line])};
+ const changedStart={...edit,priceSchedules:edit.priceSchedules.map(line=>line.priceType==='campaign'&&line.effectiveFrom==='2026-12-01'?
+  {...line,effectiveFrom:'2026-12-02'}:line)};
+ const rejected=await POST(request(changedStart));
+ assert.equal(rejected.status,409);
+ assert.equal((await rejected.json()).code,'PACKAGE_START_LOCKED');
+ const updated=await POST(request(edit));
+ assert.equal(updated.status,201,await updated.clone().text());
+ assert.deepEqual([s.versions[0],...s.prices.filter(line=>line.versionId===s.versions[0].id)],before);
+ const newRows=s.prices.filter(line=>line.versionId===s.versions[1].id&&line.priceType==='campaign');
+ assert.deepEqual(newRows.map(line=>[line.market,line.originalPrice,line.sellingPrice,line.effectiveFrom,line.effectiveTo]),[
+  ['MY',50000,20500,'2026-12-01','2026-12-23'],['MY',50000,20500,'2026-12-26','2027-01-15'],
+  ['SG',25000,13000,'2026-12-01','2026-12-23'],['SG',25000,13000,'2026-12-26','2027-01-15'],
+ ]);
+});
+
 test('a published split package can save one discounted price while keeping dates, originals and prior versions',async()=>{
  const s=fixture('MY');
  const body={...payload(['MY']),mode:'publish',pricingMode:'split_normal',

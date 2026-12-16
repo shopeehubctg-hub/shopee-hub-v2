@@ -26,8 +26,11 @@ export function savedOriginalPrice<T extends OriginalPricePeriod>(saved:T[], per
   const dday=crossMonthDDayAnchor(period);
   const shortenedDDay=dday?belonging.find(line=>line.promotionType==='custom'&&line.effectiveTo===period.effectiveTo&&
     line.effectiveFrom>period.effectiveFrom&&line.effectiveFrom<=line.effectiveTo!):undefined;
+  const enclosing=period.priceType==='campaign'&&period.effectiveTo!==null?
+    belonging.filter(line=>line.effectiveTo!==null&&line.effectiveFrom<=period.effectiveFrom&&line.effectiveTo>=period.effectiveTo!):[];
   const source = sameStart.find(line=>line.effectiveTo===period.effectiveTo)
     ?? shortenedDDay
+    ?? (enclosing.length===1?enclosing[0]:undefined)
     ?? sameStart[0]
     ?? belonging.findLast(line=>line.effectiveFrom<period.effectiveFrom)
     ?? belonging[0];

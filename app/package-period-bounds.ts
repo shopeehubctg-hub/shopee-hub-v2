@@ -20,3 +20,21 @@ export function boundCampaignPeriods<T extends Period>(schedules:T[]):T[] {
   }
   return result;
 }
+
+export type FinitePeriod = {effectiveFrom:string;effectiveTo:string};
+
+export function offsetCampaignDate(date:string,days:number) {
+  return new Date(Date.parse(date+"T00:00:00Z")+days*86400000).toISOString().slice(0,10);
+}
+
+export function excludingCampaignDates<T extends FinitePeriod>(period:T,excluded:FinitePeriod):T[] {
+  if(period.effectiveTo<excluded.effectiveFrom||period.effectiveFrom>excluded.effectiveTo)return [period];
+  const fragments:T[]=[];
+  if(period.effectiveFrom<excluded.effectiveFrom)fragments.push({...period,effectiveTo:offsetCampaignDate(excluded.effectiveFrom,-1)});
+  if(period.effectiveTo>excluded.effectiveTo)fragments.push({...period,effectiveFrom:offsetCampaignDate(excluded.effectiveTo,1)});
+  return fragments;
+}
+
+export function uncoveredCampaignDates(period:FinitePeriod,schedules:FinitePeriod[]) {
+  return schedules.reduce((gaps,existing)=>gaps.flatMap(gap=>excludingCampaignDates(gap,existing)),[period]);
+}

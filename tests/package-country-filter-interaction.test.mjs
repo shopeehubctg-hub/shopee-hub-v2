@@ -32,10 +32,11 @@ test('country combines selling markets, status, duration and search while prices
  await act(async()=>root.render(React.createElement(PackageControl,{storeId:'store',storeName:'Malaysia Store',storePlatform:'Shopee MY',allowSamplePreview:true})));
  const controls=doc.querySelector('.package-controls');
  assert.equal(controls.querySelector('details'),null,'filters are available without opening a menu');
- assert.deepEqual([...controls.querySelectorAll('.package-filter-row [role=group]')].map(group=>group.getAttribute('aria-label')),['Package status','Package duration','Package country']);
+ assert.deepEqual([...controls.querySelectorAll('.package-filter-row [role=group]')].map(group=>group.getAttribute('aria-label')),['Package status','Package duration','Package country','Package view']);
  assert.deepEqual([...named('Package view').querySelectorAll('button')].map(button=>button.textContent),['Grid View','List View']);
  assert.deepEqual([...named('Package status').querySelectorAll('button')].map(button=>button.textContent),['All','Active','Scheduled','Draft','Review','Expired']);
  assert.equal(named('Search package or platform SKU').parentElement,controls.firstElementChild);
+ assert.equal(named('Package country').parentElement,named('Package view').parentElement);
  assert.equal(named('Package country').querySelector('select'),null);assert.deepEqual([...named('Package country').querySelectorAll('button')].map(button=>button.textContent),Object.values(countryLabels));assert.equal(named('Package country').querySelector('button[aria-pressed="true"]').textContent,'All Countries');
  assert.equal(doc.querySelectorAll('.package-card').length,30);await click('Show more packages (7 remaining)');assert.equal(doc.querySelectorAll('.package-card').length,37);
  await act(async()=>named('Select Four countries for fulfillment sheet').click());await click('List View');assert.equal(named('Select Four countries for fulfillment sheet').checked,true);assert.match(doc.querySelector('.package-workspace-fulfillment').textContent,/1 selected/);
