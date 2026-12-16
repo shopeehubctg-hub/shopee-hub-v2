@@ -290,6 +290,7 @@
   line-height: 1.45;
   white-space: nowrap;
 }
+.package-catalog-status-badges .package-change-badge { text-transform: uppercase; }
 .package-catalog-sync { color: #963333; font-size: 10px; font-weight: 700; }
 .package-workspace .package-catalog-grid .kit-package-selector,
 .package-workspace .package-catalog-table .kit-package-selector {
@@ -322,8 +323,8 @@
   box-shadow: none;
 }
 .package-catalog-table .package-catalog-state-width { width: 116px; }
-.package-catalog-table .package-catalog-price-width { width: 80px; }
-.package-catalog-table .package-catalog-price-width.original { width: 106px; }
+.package-catalog-table .package-catalog-price-width { width: 84px; }
+.package-catalog-table .package-catalog-price-width.original { width: 110px; }
 .package-workspace .package-catalog-table :is(.package-catalog-price-column, .package-catalog-list-price) {
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -332,7 +333,7 @@
 .package-workspace .package-catalog-table td.package-catalog-list-price { padding-inline: 0; }
 .package-catalog-list-prices {
   display: grid;
-  grid-template-columns: 106px repeat(3,minmax(0,1fr));
+  grid-template-columns: 110px repeat(3,minmax(0,1fr));
   margin: 0;
 }
 .package-catalog-list-prices + .package-catalog-list-prices {
@@ -352,14 +353,14 @@
 .package-catalog-list-amount {
   min-width: 0;
   margin: 0;
-  padding-inline: 8px 10px;
+  padding-inline: 4px 7px;
   color: var(--navy);
   font-weight: 650;
   overflow-wrap: anywhere;
 }
 .package-catalog-list-amount.original { padding-inline-start: 27px; }
 .package-catalog-list-amount dt { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
-.package-catalog-list-amount dd { display: grid; margin: 0; }
+.package-catalog-list-amount dd { display: grid; margin: 0; font-size: 13px; line-height: 1.35; }
 .package-catalog-identity { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .package-workspace .package-catalog-table .package-catalog-store-heading > th {
   padding: 5px 10px;
@@ -469,6 +470,10 @@
 .package-catalog-terms small,.package-catalog-band-amount small { color: var(--pkg-supporting-text); font-size: 10px; }
 .package-catalog-band-amount { display: grid; gap: 2px; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .package-catalog-band-amount > div > small { display: block; }
+.package-catalog-grid :is(.package-pricing-summary-head small, .package-catalog-band-amount > div > small) {
+  font-size: 12px;
+  font-weight: 650;
+}
 .package-catalog-band-amount strong { color: var(--navy); font-size: 13px; }
 .package-catalog-market-detail p { margin: 3px 0 0; }
 .package-catalog-inventory { display: grid; gap: 5px; }
@@ -534,7 +539,7 @@
   .package-workspace .package-catalog-grid { gap: 8px; }
   .package-catalog-thumbnail { flex-basis: 38px; height: 38px; }
   .package-catalog-card-top { gap: 4px; }
-  .package-catalog-list-amount dd { font-size: 11px; }
+  .package-catalog-list-amount dd { font-size: 12px; }
   .package-catalog-status-badges :is(.package-status,.package-change-badge) { font-size: 9px; }
   .package-workspace .package-catalog-table :is(th,td) { padding: 7px 5px; }
   .package-catalog-identity { gap: 5px; }
