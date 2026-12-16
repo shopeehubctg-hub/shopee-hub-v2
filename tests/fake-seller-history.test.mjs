@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fakeSellerHistoryScope, safeFakeSellerLink } from "../app/fake-seller-history.ts";
+import { fakeSellerHistoryScope, reportedSellerCount, safeFakeSellerLink } from "../app/fake-seller-history.ts";
 
 const smile = "shopee-dr-smile-whitening-by-ctg4u";
 const moesie = "shopee-moesie-malaysia";
@@ -32,4 +32,15 @@ test("only HTTPS Shopee Malaysia listing links are returned", () => {
     "https://other.example@shopee.com.my/product/1/2", "broken"]) {
     assert.equal(safeFakeSellerLink(link), null);
   }
+});
+
+test("reported sellers deduplicate shop IDs across cases and retain unknown coverage", () => {
+  const links = [
+    { url: "https://shopee.com.my/first-product-i.123.446" },
+    { url: "https://shopee.com.my/product/123/447" },
+    { url: "https://shopee.com.my/other-product-i.987.448?campaign=1" },
+  ];
+  assert.equal(reportedSellerCount(links), 2);
+  assert.equal(reportedSellerCount([]), 0);
+  assert.equal(reportedSellerCount([...links, { url: "https://shopee.com.my/?url=-i.456.999" }]), null);
 });

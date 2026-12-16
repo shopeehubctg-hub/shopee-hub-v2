@@ -1,15 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { FakeSellerHistoryCase } from "./fake-seller-history";
+import { reportedSellerCount, type FakeSellerHistoryCase } from "./fake-seller-history";
 import "./fake-seller-report.css";
 
 const statusTone: Record<string, string> = {
   Approved: "approved", "Partially Approved": "partial", Rejected: "rejected", "Under Review": "review",
 };
+const caseStatuses = ["Approved", "Partially Approved", "Rejected", "Under Review"];
 
 const dateLabel = (value: string) => new Intl.DateTimeFormat("en-MY", {
-  day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
+  day: "2-digit", month: "short", year: "numeric", timeZone: "UTC",
 }).format(new Date(value + "T00:00:00Z"));
 
 type Report = { kind: "loading" } | { kind: "ready"; cases: FakeSellerHistoryCase[] } | { kind: "error"; message: string };
@@ -20,6 +21,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
   const [report, setReport] = useState<Report>({ kind: "loading" });
   const [retry, setRetry] = useState(0);
   const [status, setStatus] = useState("");
+  const [range, setRange] = useState("all");
   const [query, setQuery] = useState("");
   const [openCase, setOpenCase] = useState("");
 
@@ -53,57 +55,85 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
   if (!storeId) return <p className="card" role="status">Select a store to view Fake Seller Reports.</p>;
 
   const cases = report.kind === "ready" ? report.cases : [];
+  const latestDate = cases.reduce((latest, item) => item.createdOn && item.createdOn > latest ? item.createdOn : latest, "");
+  const rangeStart = range === "7" && latestDate ? new Date(latestDate + "T00:00:00Z").getTime() - 6 * 86400000 : null;
   const text = query.trim().toLowerCase();
   const filtered = cases.filter(item => (!status || item.status === status) &&
+    (rangeStart === null || (item.createdOn !== null && Date.parse(item.createdOn) >= rangeStart)) &&
     `${item.caseId} ${item.brand} ${item.storeName ?? ""}`.toLowerCase().includes(text));
-  const totalLinks = filtered.reduce((total, item) => total + item.links.length, 0);
-  const pendingLinks = filtered.reduce((total, item) => total + item.links.filter(link => link.pendingDetails).length, 0);
-  const statuses = [...new Set(cases.map(item => item.status).filter(value => value !== null))].sort();
+  const links = filtered.flatMap(item => item.links);
+  const outcomeCounts = caseStatuses.map(label => ({ label, count: filtered.filter(item => item.status === label).length }));
+  const successfulCases = outcomeCounts[0].count + outcomeCounts[1].count;
+  const successRate = filtered.length && outcomeCounts.reduce((sum, item) => sum + item.count, 0) === filtered.length
+    ? `${Math.round(successfulCases / filtered.length * 100)}%` : "—";
 
   return <div className="fake-seller-module">
     <section className="fake-seller-hero">
-      <div><h2>Fake Seller Reports</h2><p>{storeName} · Shopee Malaysia</p></div>
+      <div><p className="kicker">BRAND PROTECTION</p><h2>Fake Seller Reporting</h2><p>{storeName} · Shopee Malaysia</p></div>
     </section>
     {report.kind === "loading" && <p className="card protection-empty" role="status">Loading reports…</p>}
     {report.kind === "error" && <div className="card protection-empty" role="alert">
       <p>{report.message}</p><button type="button" onClick={() => setRetry(value => value + 1)}>Retry</button>
     </div>}
     {report.kind === "ready" && <>
+      <div className="report-context">
+        <span className="live-dot"/>Source: Shopee Brand IP Portal · Case and listing records
+        {latestDate && <b>· Latest case {dateLabel(latestDate)}</b>}
+      </div>
       <section className="metric-grid protection-metrics" aria-label="Report summary">
-        <article className="metric"><span>Cases</span><strong>{filtered.length}</strong></article>
-        <article className="metric"><span>Listing records</span><strong>{totalLinks}</strong></article>
-        <article className="metric"><span>Listings pending case details</span><strong>{pendingLinks}</strong></article>
+        <article className="metric"><span>Cases submitted</span><strong>{filtered.length}</strong><em>Selected period</em></article>
+        <article className="metric"><span>Fake sellers reported</span><strong>{reportedSellerCount(links) ?? "—"}</strong>
+          <em>{links.length} reported listing records</em></article>
+        <article className="metric protection-success"><span>Successful cases</span><strong>{successfulCases}</strong>
+          <em>Approved or partially approved</em></article>
+        <article className="metric"><span>Success rate</span><strong>{successRate}</strong><em>Case outcomes</em></article>
+      </section>
+      <section className="protection-breakdown card">
+        <div><p className="kicker">CASE OUTCOME</p><h3>Enforcement result</h3></div>
+        {outcomeCounts.map(({ label, count }) => <div className="outcome" key={label}>
+          <span className={`case-status ${statusTone[label]}`}>{label}</span>
+          <b>{count}</b><small>{count === 1 ? "case" : "cases"}</small>
+          <i aria-hidden="true"><span style={{ width: filtered.length ? `${count / filtered.length * 100}%` : "0%" }}/></i>
+        </div>)}
       </section>
       <section className="protection-list">
         <div className="protection-list-head">
-          <h3>Case history</h3>
+          <div><p className="kicker">REPORT LOG</p><h3>Cases reported for this project</h3></div>
           <div className="protection-filters">
+            <select aria-label="Reporting period" value={range} onChange={event => setRange(event.target.value)}>
+              <option value="all">All available dates</option><option value="7">Latest 7 days</option>
+            </select>
             <select aria-label="Case status" value={status} onChange={event => setStatus(event.target.value)}>
-              <option value="">All statuses</option>
-              {statuses.map(value => <option key={value}>{value}</option>)}
+              <option value="">All</option>
+              {caseStatuses.map(value => <option key={value}>{value}</option>)}
             </select>
             <input type="search" aria-label="Search case, brand or store" value={query} onChange={event => setQuery(event.target.value)}
-              placeholder="Search case, brand or store"/>
+              placeholder="Search case or brand"/>
           </div>
         </div>
         <div className="card table-card" role="region" aria-label="Fake Seller case history" tabIndex={0}><table className="protection-table">
-          <thead><tr><th scope="col">Case</th><th scope="col">Brand / Store</th><th scope="col">Case opened</th>
-            <th scope="col">Case status</th><th scope="col">Listing records</th></tr></thead>
+          <thead><tr><th scope="col">Case ID</th><th scope="col">Brand / Project</th><th scope="col">Submitted</th>
+            <th scope="col">Fake sellers</th><th scope="col">Listings</th><th scope="col">Result</th>
+            <th scope="col">Approved listings</th><th scope="col">IP registration</th></tr></thead>
           {filtered.map((item, index) => {
             const key = JSON.stringify([item.caseId, item.brand]);
             const open = key === openCase;
             return <tbody key={key}>
               <tr>
-                <th scope="row">#{item.caseId}</th>
+                <td><b>#{item.caseId}</b></td>
                 <td><b>{item.brand}</b><small>{item.storeName ?? "Store unassigned"}</small></td>
                 <td>{item.createdOn ? dateLabel(item.createdOn) : "Date unavailable"}</td>
-                <td><span className={`case-status ${statusTone[item.status ?? ""] ?? "review"}`}>{item.status ?? "Unavailable"}</span>
-                  {item.observedOn && <small>Checked {dateLabel(item.observedOn)}</small>}</td>
+                <td>{reportedSellerCount(item.links) ?? "—"}</td>
                 <td><button type="button" className="protection-link-toggle" aria-expanded={open}
                   aria-controls={`fake-seller-listings-${index}`}
-                  onClick={() => setOpenCase(open ? "" : key)}>{item.links.length} {item.links.length === 1 ? "listing" : "listings"}</button></td>
+                  aria-label={`${open ? "Hide" : "View"} ${item.links.length} listing records for case ${item.caseId}`}
+                  onClick={() => setOpenCase(open ? "" : key)}>{item.links.length}</button></td>
+                <td><span className={`case-status ${statusTone[item.status ?? ""] ?? "review"}`}>{item.status ?? "Unavailable"}</span>
+                  {item.observedOn && <small>Checked {dateLabel(item.observedOn)}</small>}</td>
+                <td><span title="Listing-level approval unavailable">—</span></td>
+                <td><span title="No IP registration linked to this case">—</span></td>
               </tr>
-              <tr id={`fake-seller-listings-${index}`} hidden={!open}><td colSpan={5}>
+              <tr id={`fake-seller-listings-${index}`} hidden={!open}><td colSpan={8}>
                 {open && <ul className="protection-link-list" aria-label={`Case ${item.caseId} listing records`}>
                   {item.links.map(link => <li key={link.url}>
                     <a href={link.url} target="_blank" rel="noopener noreferrer">{link.url}</a>
@@ -114,10 +144,11 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
               </td></tr>
             </tbody>;
           })}
-          {!filtered.length && <tbody><tr><td colSpan={5} className="protection-empty">
+          {!filtered.length && <tbody><tr><td colSpan={8} className="protection-empty">
             {cases.length ? "No cases match these filters." : "No reports available for this store."}
           </td></tr></tbody>}
         </table></div>
+        <p className="report-note">Seller counts use distinct Shopee shop IDs from the reported links. A dash means the source has no value for that field.</p>
       </section>
     </>}
   </div>;

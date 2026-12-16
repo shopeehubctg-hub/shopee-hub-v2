@@ -1,16 +1,16 @@
 .fake-seller-module,
 .fake-seller-module .protection-list { min-width: 0; }
 .fake-seller-module .table-card { max-width: 100%; overflow: auto; }
-.fake-seller-module .protection-table { min-width: 570px; }
-.fake-seller-module .protection-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .fake-seller-module .protection-metrics .metric { min-width: 0; }
 .fake-seller-module .protection-table td small { color: var(--muted); }
 .protection-link-toggle {
-  padding: 5px 7px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--card);
+  padding: 3px 5px;
+  border: 0;
+  background: transparent;
   color: var(--navy);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
   cursor: pointer;
   white-space: nowrap;
 }

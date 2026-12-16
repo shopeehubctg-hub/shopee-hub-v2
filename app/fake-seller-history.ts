@@ -37,12 +37,28 @@ export function fakeSellerHistoryScope(
   return scope;
 }
 
-export function safeFakeSellerLink(value: string) {
+function shopeeListingUrl(value: string) {
   try {
     const url = new URL(value);
     if (url.origin !== "https://shopee.com.my" || url.username || url.password) return null;
-    return url.href;
+    return url;
   } catch {
     return null;
   }
+}
+
+export function safeFakeSellerLink(value: string) {
+  return shopeeListingUrl(value)?.href ?? null;
+}
+
+export function reportedSellerCount(links: readonly { url: string }[]) {
+  const shops = new Set<string>();
+  for (const { url } of links) {
+    const path = shopeeListingUrl(url)?.pathname;
+    const id = path?.match(/-i\.(\d+)\.\d+\/?$/)?.[1]
+      ?? path?.match(/^\/product\/(\d+)\/\d+\/?$/)?.[1];
+    if (!id) return null;
+    shops.add(id);
+  }
+  return shops.size;
 }
