@@ -76,7 +76,11 @@
 .package-form .package-price-fields input[readonly] { background: #f2f6f8; color: #466170; }
 .package-price-dates { font-size: 10px; line-height: 1.3; }
 .package-price-warning { grid-column: 2; color: #805712; }
-.package-price-editor-matrix { width: min(100%, calc(220px + var(--price-market-count) * 145px)); }
+.package-form .pricing-section:has(> .package-price-editor-matrix) { grid-template-columns: minmax(0, 1fr); }
+.package-price-editor-matrix {
+  width: min(100%, calc(220px + var(--price-market-count) * 145px));
+  min-width: 0;
+}
 .package-price-matrix-scroll {
   max-width: 100%;
   overflow-x: auto;
@@ -126,6 +130,8 @@
 .package-form .package-price-matrix input[readonly] { background: #f2f6f8; color: #466170; }
 .package-form .package-price-matrix-warning { margin: 3px 8px 7px; color: #805712; font-size: 11px; }
 @media (max-width: 560px) {
+  .package-price-matrix-scroll { scroll-padding-inline: 115px 6px; }
+  .package-price-matrix th:first-child { width: 115px; }
   .package-form .package-price-market { grid-template-columns: minmax(0, 1fr); }
   .package-form .package-price-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .package-form .package-price-fields label { grid-template-rows: auto auto; }
