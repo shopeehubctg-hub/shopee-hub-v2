@@ -34,7 +34,7 @@ test('country combines selling markets, status, duration and search while prices
  assert.equal(controls.querySelector('details'),null,'filters are available without opening a menu');
  assert.deepEqual([...controls.querySelectorAll('.package-filter-row [role=group]')].map(group=>group.getAttribute('aria-label')),['Package status','Package duration','Package country']);
  assert.deepEqual([...named('Package view').querySelectorAll('button')].map(button=>button.textContent),['Grid View','List View']);
- assert.equal(named('Search package or platform SKU').parentElement.className,'package-view-controls');
+ assert.equal(named('Search package or platform SKU').parentElement,controls.firstElementChild);
  assert.equal(named('Package country').querySelector('select'),null);assert.deepEqual([...named('Package country').querySelectorAll('button')].map(button=>button.textContent),Object.values(countryLabels));assert.equal(named('Package country').querySelector('button[aria-pressed="true"]').textContent,'All Countries');
  assert.equal(doc.querySelectorAll('.package-card').length,30);await click('Show more packages (7 remaining)');assert.equal(doc.querySelectorAll('.package-card').length,37);
  await act(async()=>named('Select Four countries for fulfillment sheet').click());await click('List View');assert.equal(named('Select Four countries for fulfillment sheet').checked,true);assert.match(doc.querySelector('.package-workspace-fulfillment').textContent,/1 selected/);
@@ -42,7 +42,9 @@ test('country combines selling markets, status, duration and search while prices
  await country('TH');assert.equal(rows().length,3);assert.equal(named('Select Four countries for fulfillment sheet').checked,false);assert.equal(doc.querySelector('.package-workspace-fulfillment button'),null);assert.equal(doc.querySelector('.package-sheet-detail'),null);assert.deepEqual(columns(),['Original Price','Early Month','Campaign','Month End']);assert.match(doc.querySelector('.package-summary-scope').textContent,/Malaysia Store · All selling countries/);assert.match(doc.querySelector('.package-result-count').textContent,/3 matching packages · Thailand/);
  await act(async()=>named('View details for Four countries').click());assert.equal(doc.querySelector('.package-sheet-detail td').colSpan,6);assert.equal(doc.querySelector('.package-sheet-detail .package-catalog-market-detail h4').textContent,'Thailand');
  await act(async()=>{compact=true;onCompactChange();});
- assert.equal(doc.querySelector('.package-sheet-detail td').colSpan,3);
+ assert.equal(doc.querySelector('.package-sheet-detail td').colSpan,2);
+ assert.deepEqual([...doc.querySelectorAll('.package-sheet thead th')].map(cell=>cell.textContent),['Package','Prices']);
+ assert.ok(rows()[0].querySelector('.package-catalog-title .package-catalog-status'));
  await act(async()=>{compact=false;onCompactChange();});
  assert.equal(doc.querySelector('.package-sheet-detail td').colSpan,6);
  await select('Package status','active');assert.equal(named('Package country').querySelector('[aria-pressed="true"]').textContent,'Thailand');assert.equal(rows().length,2);await select('Package duration','long-term');assert.equal(rows().length,1);assert.match(rows()[0].textContent,/Four countries/);

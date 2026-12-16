@@ -16,7 +16,11 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  for(const [key,value] of Object.entries(values))Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});
  const schedule=(market,type,end)=>({market,priceType:type,originalPrice:100,sellingPrice:market==='MY'?90:30,promotionType:'custom',effectiveFrom:'2026-10-01',effectiveTo:end});
  const base=(id,extra={})=>({id,name:id,storeId:'store',storeName:'Test Store',packageSku:`SKU-${id}`,market:'MY',status:'active',version:1,promotionType:'custom',originalPrice:10000,sellingPrice:9000,effectiveFrom:'2026-10-01',effectiveTo:'2026-10-31',components:[{inventorySku:'INV',name:'Product',quantity:2,kind:'product'}],platforms:[{platform:'Shopee',packageSku:`SKU-${id}`}],sheetSyncStatus:'synced',...extra});
- const packages=[base('Long',{priceSchedules:[schedule('MY','non_campaign',null),schedule('SG','non_campaign',null)]}),base('Monthly',{priceSchedules:[schedule('SG','campaign',null),schedule('MY','campaign',null),schedule('PH','campaign',null),schedule('TH','campaign',null),schedule('PH','non_campaign','2026-10-31'),schedule('MY','non_campaign','2026-10-31'),schedule('TH','non_campaign','2026-10-31'),schedule('SG','non_campaign','2026-10-31')]}),base('Campaign only',{priceSchedules:[schedule('MY','campaign',null)]}),base('Legacy',{effectiveTo:null}),base('Unknown',{effectiveTo:undefined}),base('Pending',{pendingVersion:2}),base('Draft',{status:'draft'}),base('Scheduled',{status:'scheduled'}),...Array.from({length:30},(_,i)=>base(`Extra ${i}`))];
+ const packages=[base('Long',{priceSchedules:[schedule('MY','non_campaign',null),schedule('SG','non_campaign',null)]}),base('Monthly',{priceSchedules:[schedule('SG','campaign',null),schedule('MY','campaign',null),schedule('PH','campaign',null),schedule('TH','campaign',null),schedule('PH','non_campaign','2026-10-31'),schedule('MY','non_campaign','2026-10-31'),schedule('TH','non_campaign','2026-10-31'),schedule('SG','non_campaign','2026-10-31')]}),base('Campaign only',{priceSchedules:[schedule('MY','campaign',null)]}),base('Legacy',{effectiveTo:null}),base('Unknown',{effectiveTo:undefined}),base('Pending',{pendingVersion:2}),base('Draft',{status:'draft'}),base('Scheduled',{status:'scheduled',priceSchedules:[
+  {...schedule('MY','non_campaign','2027-01-31'),effectiveFrom:'2027-01-01'},
+  {...schedule('MY','campaign','2027-01-01'),effectiveFrom:'2026-12-29',sellingPrice:65},
+  {...schedule('MY','campaign','2027-01-25'),effectiveFrom:'2027-01-24',sellingPrice:65},
+ ],calculatorSettings:{_pricingMode:'split_normal',_normalMonthlyRule:{schema:1,prices:{MY:{early:{originalPrice:100,sellingPrice:90},late:{originalPrice:100,sellingPrice:80}}}}}}),...Array.from({length:30},(_,i)=>base(`Extra ${i}`))];
  const writes=[];
  globalThis.fetch=async(url,options={})=>{if(options.method){writes.push({url,body:JSON.parse(options.body)});return {ok:true,json:async()=>({packageCount:1,rowCount:1,signature:'s'})};}const all=new URL(url,'https://local.test').searchParams.get('storeId')==='all';return {ok:true,json:async()=>({source:'database',canExportKits:true,canDelete:true,packages:all?[
   base('s1',{name:'Shared Package',storeId:'first',storeName:'First Store',priceSchedules:[schedule('MY','non_campaign',null),schedule('MY','campaign',null),{...schedule('MY','campaign',null),sellingPrice:70}]}),
@@ -37,8 +41,24 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  assert.equal(card('Long').querySelectorAll('[aria-label="Listing SKUs"] b').length,1);
  assert.equal(card('Long').querySelector('[aria-label="View details for Long"]'),null);
  assert.equal(card('Long').querySelector('.version-history'),null);
- await act(async()=>named('Select Long for fulfillment sheet').click());
+ const scheduledDates=card('Scheduled').querySelector('.package-catalog-market-detail');
+ assert.match(scheduledDates.textContent,/Normal 1–151–15 Jan 2027.*Normal 16–end16–31 Jan 2027/);
+ assert.match(scheduledDates.textContent,/Campaign29 Dec 2026–1 Jan 2027 · 24–25 Jan 2027/);
+ assert.equal([...scheduledDates.querySelectorAll('.package-catalog-terms span')].filter(label=>label.textContent==='Campaign').length,1);
+ const selectAll=()=>doc.querySelector('.package-catalog-select-all input');
+ assert.equal(selectAll().disabled,false);
+ await act(async()=>selectAll().click());
+ assert.equal(selectAll().checked,true);
+ assert.equal(doc.querySelectorAll('.package-card .kit-package-selector input:checked').length,28,'only the displayed, exportable cards are selected');
+ assert.equal(named('Select Pending for fulfillment sheet').checked,false);
+ assert.equal(named('Select Draft for fulfillment sheet').checked,false);
+ assert.match(doc.querySelector('.package-workspace-fulfillment').textContent,/28 selected/);
  await click('List View');
+ assert.equal(selectAll().checked,true);
+ await act(async()=>selectAll().click());
+ assert.equal(doc.querySelectorAll('.package-sheet .kit-package-selector input:checked').length,0);
+ await act(async()=>named('Select Long for fulfillment sheet').click());
+ assert.equal(selectAll().indeterminate,true);
  assert.equal(doc.querySelectorAll('.package-sheet tbody>tr').length,30);
  assert.equal(named('Select Long for fulfillment sheet').checked,true);
  assert.match(doc.querySelector('.package-sheet').textContent,/RM 90.00/);
@@ -93,10 +113,16 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  assert.equal(doc.querySelectorAll('.package-sheet-detail').length,2);
  assert.match(doc.querySelector('.package-sheet-detail').textContent,/Inventory SKUs.*Campaign Periods/);
  assert.doesNotMatch(doc.body.textContent,/This package has expired or ended/);
+ assert.equal(selectAll().disabled,true,'mixed stores require an explicit store choice');
+ assert.match(doc.getElementById('package-select-all-scope').textContent,/Select one package/);
  await act(async()=>box('s1').click());
  assert.equal(box('s2').disabled,true);
+ assert.equal(selectAll().disabled,false);
+ await act(async()=>selectAll().click());
+ assert.equal(box('s3').checked,true);
+ assert.equal(box('s2').checked,false);
  await click('Grid View');assert.equal(doc.querySelector('[data-package-id="s1"] input').checked,true);
- await click('List View');await act(async()=>box('s3').click());
+ await click('List View');assert.equal(box('s3').checked,true);
  await click('Generate Fulfillment Sheet');
  assert.deepEqual(writes,[{url:'/api/packages/fulfillment-sheet',body:{storeId:'first',packageIds:['s1','s3']}}]);
  assert.match(doc.querySelector('.kit-export-dialog').textContent,/First Store/);
@@ -116,7 +142,7 @@ test('Staging samples stay separate from real packages and expose no mutation or
   await act(async()=>root.render(React.createElement(PackageControl,{storeId:'store',storeName:'Store',allowSamplePreview:true})));
   assert.equal(doc.querySelectorAll('.package-card').length,10);assert.match(doc.body.textContent,/Sample data · Read only/);assert.doesNotMatch(doc.body.textContent,/Real saved package/);
   for(const label of ['+ New Package','Create Package','Edit Draft','Edit / Modify','Migrate & Edit','End Package','Remove Package','Retry Sheet Sync'])assert.equal([...doc.querySelectorAll('button')].find(b=>b.textContent===label),undefined,label);
-  assert.equal(doc.querySelector('.kit-export-button'),null);assert.equal(doc.querySelector('.kit-package-selector'),null);
+  assert.equal(doc.querySelector('.kit-export-button'),null);assert.equal(doc.querySelector('.kit-package-selector'),null);assert.equal(doc.querySelector('.package-catalog-select-all'),null);
   await click('List View');await act(async()=>doc.querySelector('[aria-label="View details for October Beauty Bundle"]').click());assert.match(doc.querySelector('[aria-label="View details for October Beauty Bundle"]').closest('tr').textContent,/S\$ 49.90/);
   await act(async()=>doc.querySelector('[aria-label="View details for Daily Wellness · 日常保健套装"]').click());assert.match(doc.querySelector('.package-sheet-detail').textContent,/DEMO-GIFT/);
   assert.equal(doc.querySelector('.package-sheet-detail .package-delete'),null);

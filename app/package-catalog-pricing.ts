@@ -40,12 +40,31 @@ type CatalogPeriod = typeof packagePriceColumns[number]["key"];
 type CatalogTerm = { label: string; window: string; periods: CatalogPeriod[] };
 type CatalogBand = { original: number; selling: number; terms: CatalogTerm[] };
 
+const shortDate = new Intl.DateTimeFormat("en-GB", {day:"numeric", month:"short", year:"numeric", timeZone:"UTC"});
+const dayAndMonth = new Intl.DateTimeFormat("en-GB", {day:"numeric", month:"short", timeZone:"UTC"});
+
 export function catalogDateRange(from: string, to: string | null | undefined) {
-  const date = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? `${value.slice(8,10)}/${value.slice(5,7)}/${value.slice(0,4)}` : value;
   if (!from) return "Dates not recorded";
-  if (from === to) return date(from);
-  return `${date(from)} – ${to ? date(to) : to === null ? "Ongoing" : "End date not recorded"}`;
+  const first = new Date(from + "T00:00:00Z");
+  const last = to ? new Date(to + "T00:00:00Z") : null;
+  if (!Number.isFinite(first.getTime()) || last && !Number.isFinite(last.getTime())) {
+    return to && from !== to ? `${from} – ${to}` : from;
+  }
+  if (from === to) return shortDate.format(first);
+  if (to === null) return `From ${shortDate.format(first)}`;
+  if (!to || !last) return `${shortDate.format(first)} · End date not recorded`;
+  const start = from.slice(0,7) === to.slice(0,7) ? String(first.getUTCDate())
+    : from.slice(0,4) === to.slice(0,4) ? dayAndMonth.format(first) : shortDate.format(first);
+  return `${start}–${shortDate.format(last)}`;
+}
+
+function splitNormalWindow(from: string, to: string | null, late: boolean) {
+  if (to === null) return "";
+  const month = from.slice(0,7);
+  if (!to || month !== to.slice(0,7)) return catalogDateRange(from,to);
+  const cutoff = month + "-16";
+  if (late) return to < cutoff ? "" : catalogDateRange(from < cutoff ? cutoff : from,to);
+  return from >= cutoff ? "" : catalogDateRange(from,to < cutoff ? to : month+"-15");
 }
 
 export function catalogPriceBands(item: PackageItem, market: MarketCode) {
@@ -66,8 +85,8 @@ export function catalogPriceBands(item: PackageItem, market: MarketCode) {
     const window = catalogDateRange(line.effectiveFrom,line.effectiveTo);
     if (line.priceType === "non_campaign") {
       if (early && late && (early.sellingPrice!==late.sellingPrice || early.originalPrice!==late.originalPrice)) {
-        add(early.originalPrice,early.sellingPrice,"Early Month",window,["early"]);
-        add(late.originalPrice,late.sellingPrice,"Month End",window,["late"]);
+        add(early.originalPrice,early.sellingPrice,"Normal 1–15",splitNormalWindow(line.effectiveFrom,line.effectiveTo,false),["early"]);
+        add(late.originalPrice,late.sellingPrice,"Normal 16–end",splitNormalWindow(line.effectiveFrom,line.effectiveTo,true),["late"]);
       } else {
         add(early?.originalPrice??line.originalPrice,early?.sellingPrice??line.sellingPrice,"Normal",window,["early","late"]);
       }
@@ -79,8 +98,11 @@ export function catalogPriceBands(item: PackageItem, market: MarketCode) {
     const price = event.prices[market];
     if (!price) continue;
     const label = recurringEventLabels[event.id];
+    const startOffset=event.startOffset??-2;
+    const endOffset=event.endOffset??0;
     const window = event.id==="dday"
-      ? `${event.startOffset??0} to +${event.endOffset??0} days from Double Day`
+      ? startOffset===-3&&endOffset===0&&event.crossMonth ? "4 days through D-Day"
+        : `${startOffset} to +${endOffset} days from D-Day`
       : `Day ${event.startDay??1}–${event.endDay??31} monthly`;
     add(price.originalPrice,price.sellingPrice,label,window,["campaign"]);
   }

@@ -37,43 +37,51 @@ test('equal saved prices render once in Grid and List without changing schedules
  globalThis.fetch=async(url,options={})=>{if(options.method){writes.push(url);throw Error('Display must not write');}return {ok:true,json:async()=>({source:'database',packages:items})};};
  const {createRoot}=await import('react-dom/client');const root=createRoot(dom.window.document.getElementById('root')),doc=dom.window.document;
  const click=async(text)=>{const button=[...doc.querySelectorAll('button')].find(button=>button.textContent===text);assert.ok(button,text);await act(async()=>button.click());};
- const summary=(name,market='MY',list=false)=>{
-  const container=list?[...doc.querySelectorAll('.package-sheet tbody>tr')].find(row=>row.querySelector('.package-sheet-name strong')?.textContent===name):[...doc.querySelectorAll('.package-card')].find(card=>card.querySelector('h3')?.textContent===name);
-  assert.ok(container,name);
-  return [...container.querySelectorAll('.package-market-column')].find(column=>column.querySelector('h4')?.textContent.startsWith(market));
+ const gridMarket=(name,country='Malaysia')=>{
+  const card=[...doc.querySelectorAll('.package-catalog-card')].find(card=>card.querySelector('h3')?.textContent===name);
+  const section=card?.querySelector(`section[aria-label="${country} pricing"]`);
+  assert.ok(section,`${name} · ${country}`);
+  return section;
  };
+ const sellingPrices=section=>[...section.querySelectorAll('.package-catalog-band-amount strong')].map(node=>node.textContent);
  const expectShared=(column,period)=>{
-  assert.ok(column);assert.equal(column.querySelectorAll('.package-market-price-row').length,1);
-  assert.equal(column.querySelectorAll('.package-market-price-values strong').length,1);
-  assert.equal(column.querySelectorAll('del').length,1);
-  assert.match(column.textContent,/Campaign Day & Normal Day Same Price/);
-  assert.equal(column.querySelectorAll('.package-normal-period').length,1);
-  assert.equal(column.querySelector('.package-normal-period').textContent,period);
-  assert.equal(column.querySelector('.package-campaign-months'),null);
-  assert.doesNotMatch(column.textContent,/Every month|1st–15th|16th–End/);
+  assert.deepEqual(sellingPrices(column),['RM 128.70']);
+  assert.equal(column.querySelectorAll('.package-catalog-price-band').length,1);
+  assert.match(column.textContent,/Original RM 369.00/);
+  assert.match(column.textContent,period);
  };
  try{
   await act(async()=>root.render(React.createElement(PackageControl,{storeId:'test',storeName:'Test Store',storePlatform:'Shopee MY'})));
-  await t.test('long-term same price shows one price and one ongoing period',()=>expectShared(summary('Same Long Term'),'Period: 06/11/2026–Ongoing'));
-  await t.test('multiple months share one price without repeating campaign rows',()=>expectShared(summary('Same Multiple Months'),'Period: Nov 2026 | Dec 2026'));
-  await t.test('different periods retain all three prices',()=>{
-   const column=summary('Different Periods');assert.equal(column.querySelectorAll('.package-market-price-row').length,3);
-   assert.deepEqual([...column.querySelectorAll('.package-market-price-values strong')].map(node=>node.textContent),['RM 128.70','RM 120.00','RM 135.00']);
+  await t.test('long-term same price shows one selling amount and the ongoing start date',()=>expectShared(gridMarket('Same Long Term'),/From 6 Nov 2026/));
+  await t.test('multiple months share one price and list each Campaign date under one label',()=>{
+   const section=gridMarket('Same Multiple Months');
+   expectShared(section,/1–30 Nov 2026 · 1–31 Dec 2026/);
+   assert.match(section.textContent,/Campaign8–10 Nov 2026 · 8–10 Dec 2026/);
   });
-  await t.test('different original prices, missing campaign and differing recurring events are never collapsed',()=>{
-   for(const name of ['Different Original','Different Late Original','No Campaign','Different Later Campaign'])assert.equal(summary(name).querySelectorAll('.package-market-price-row').length,3,name);
+  await t.test('different periods retain all three prices',()=>{
+   assert.deepEqual(sellingPrices(gridMarket('Different Periods')),['RM 128.70','RM 135.00','RM 120.00']);
+  });
+  await t.test('different original prices and differing recurring prices retain separate bands',()=>{
+   for(const name of ['Different Original','Different Late Original','Different Later Campaign'])
+    assert.equal(gridMarket(name).querySelectorAll('.package-catalog-price-band').length,2,name);
+   const normalOnly=gridMarket('No Campaign');
+   expectShared(normalOnly,/From 6 Nov 2026/);
+   assert.doesNotMatch(normalOnly.textContent,/Campaign|Double Day/);
   });
   await t.test('MY and SG are grouped independently',()=>{
-   expectShared(summary('MY Same SG Different'),'Period: 06/11/2026–Ongoing');
-   assert.deepEqual([...summary('MY Same SG Different','SG').querySelectorAll('.package-market-price-values strong')].map(node=>node.textContent),['S$ 30.00','S$ 32.00','S$ 35.00']);
+   expectShared(gridMarket('MY Same SG Different'),/From 6 Nov 2026/);
+   assert.deepEqual(sellingPrices(gridMarket('MY Same SG Different','Singapore')),['S$ 30.00','S$ 35.00','S$ 32.00']);
   });
-  await t.test('legacy same-price cards retain their existing compact display',()=>expectShared(summary('Legacy Same'),'Period: 06/11/2026–Ongoing'));
+  await t.test('legacy same-price cards still show one selling amount',()=>expectShared(gridMarket('Legacy Same'),/From 6 Nov 2026/));
   await click('List View');
-  await t.test('List reuses the same compact three-period summary',()=>{
-   expectShared(summary('Same Long Term','MY',true),'Period: 06/11/2026–Ongoing');
-   expectShared(summary('Same Multiple Months','MY',true),'Period: Nov 2026 | Dec 2026');
-   assert.equal(summary('Different Periods','MY',true).querySelectorAll('.package-market-price-row').length,3);
-   assert.equal(summary('MY Same SG Different','SG',true).querySelectorAll('.package-market-price-row').length,3);
+  await t.test('List shows all prices in their columns and only repeats a price in details when needed to identify a date',async()=>{
+   const detailsButton=doc.querySelector('[aria-label="View details for Same Multiple Months"]');
+   const row=detailsButton.closest('tr');
+   for(const period of ['early','campaign','late'])assert.match(row.querySelector(`.${period} dd`).textContent,/RM 128.70/);
+   await act(async()=>detailsButton.click());
+   const section=doc.querySelector('.package-sheet-detail section[aria-label="Malaysia pricing"]');
+   assert.match(section.textContent,/Campaign8–10 Nov 2026 · 8–10 Dec 2026/);
+   assert.deepEqual(sellingPrices(section),[]);
   });
   await t.test('rendering both views leaves all stored data unchanged and makes no writes',()=>{assert.deepEqual(items,original);assert.deepEqual(writes,[]);});
  }finally{await act(async()=>root.unmount());dom.window.close();for(const [key,descriptor] of Object.entries(prior)){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];}}
