@@ -633,7 +633,8 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
 
   function lockedSellingMonth(month:string) {
     return month===normalStart?.slice(0,7)||campaignPeriods.some(period=>
-      campaignPeriodMonth(period.effectiveFrom,period.effectiveTo,period.event)===month&&Boolean(campaignStart&&period.effectiveFrom<=storeToday));
+      (campaignPeriodMonth(period.effectiveFrom,period.effectiveTo,period.event)===month||period.effectiveFrom.slice(0,7)===month)
+      &&Boolean(campaignStart&&period.effectiveFrom<=storeToday));
   }
 
   function toggleSellingMonth(month:string) {
@@ -644,7 +645,14 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     setForm(current=>({...current,nonCampaign:{...current.nonCampaign,promotionMonth:months[0]??"",
       effectiveFrom:normalStart||monthDates(months[0]??"").from,effectiveTo:monthDates(months.at(-1)??"").to}}));
     if(removing){
-      setCampaignPeriods(current=>current.filter(line=>campaignPeriodMonth(line.effectiveFrom,line.effectiveTo,line.event)!==month));
+      setCampaignPeriods(current=>current.flatMap(line=>{
+        const campaignMonth=campaignPeriodMonth(line.effectiveFrom,line.effectiveTo,line.event);
+        if(campaignMonth===month)return [];
+        if(line.effectiveFrom.slice(0,7)===month&&months.includes(campaignMonth)){
+          return [{...line,effectiveFrom:monthDates(campaignMonth).from}];
+        }
+        return [line];
+      }));
     }else if(!form.samePricing&&!form.campaignLongTerm&&!withoutCampaign){
       const next=recurringEventIds.flatMap(event=>{
         const period=monthlyCampaignWindow(month,event,months);
@@ -701,6 +709,11 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
 
   function activateRecurringCampaign() {
     setForm(current=>({...current,campaignLongTerm:true,campaign:{...current.campaign,promotionType:"custom",campaignEvents:current.campaign.campaignEvents.length?current.campaign.campaignEvents:["dday","mid_month","payday"],effectiveFrom:campaignStart||current.nonCampaign.effectiveFrom,effectiveTo:""}}));
+  }
+
+  function useFixedCampaignDates() {
+    setForm(current=>({...current,campaignLongTerm:false}));
+    setCampaignPeriods(current=>current.filter(period=>Boolean(period.effectiveTo)));
   }
 
   function recurringCampaignEditor() {
@@ -762,9 +775,9 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
             {custom.map(line=><p key={line.originalFrom??line.effectiveFrom}>{sellingDateRangeLabel(line.effectiveFrom,line.effectiveTo)}</p>)}
             {campaignPeriods.length===1&&<div className="selling-toolbar-fields">
               <label className="selling-toolbar-date">Campaign starts<input type="date" value={custom[0].effectiveFrom} disabled={Boolean(campaignStart)}
-                onChange={event=>{const from=event.currentTarget.value;setCampaignPeriods(current=>current.map(line=>({...line,effectiveFrom:from})));}}/></label>
+                onChange={event=>{const from=event.currentTarget.value;if(!from)return;setCampaignPeriods(current=>current.map(line=>({...line,effectiveFrom:from})));}}/></label>
               <label className="selling-toolbar-date">Campaign ends<input type="date" value={custom[0].effectiveTo} min={custom[0].effectiveFrom}
-                onChange={event=>{const to=event.currentTarget.value;setCampaignPeriods(current=>current.map(line=>({...line,effectiveTo:to})));}}/></label>
+                onChange={event=>{const to=event.currentTarget.value;if(!to)return;setCampaignPeriods(current=>current.map(line=>({...line,effectiveTo:to})));}}/></label>
             </div>}
           </details>}
         </div>;
@@ -1713,7 +1726,10 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
           </div>
           {!form.samePricing&&<>
             {(form.longTerm||form.campaignLongTerm)&&<div className="selling-recurring-control">
-              {form.campaignLongTerm ? <strong>Monthly Campaigns</strong> :
+              {form.campaignLongTerm?
+                <><strong>Monthly Campaigns</strong>
+                  {!campaignStart&&!(lockedOriginal&&originalRecurringCampaign.current)&&
+                    <button type="button" onClick={useFixedCampaignDates}>Use fixed Campaign dates</button>}</>:
                 <button type="button" onClick={activateRecurringCampaign}>Repeat Campaigns Monthly</button>}
             </div>}
             {form.campaignLongTerm?recurringCampaignEditor():finiteCampaignEditor()}

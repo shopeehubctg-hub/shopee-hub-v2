@@ -34,6 +34,18 @@ export function BatchDatesEditor({value,onChange,showCampaign,today}:{value:Batc
  const normal=(patch:Partial<BatchDates['normal']>)=>onChange({...value,normal:{...n,...patch}});
  const campaign=(patch:Partial<BatchDates['campaign']>)=>onChange({...value,campaign:{...c,...patch}});
  const events=(selected:RecurringEventId[],update:(e:RecurringEventId[])=>void)=><div className="batch-events">{recurringEventIds.map(event=><label key={event}><input type="checkbox" checked={selected.includes(event)} onChange={()=>update(selected.includes(event)?selected.filter(id=>id!==event):[...selected,event])}/>{sellingCampaignLabels[event]}</label>)}</div>;
+ const changeType=(mode:BatchDates['normal']['mode'])=>{
+  const month=n.start.slice(0,7);
+  const updated={...n,mode,months:mode==='months'&&!n.months.length&&month?[month]:n.months};
+  if(mode==='long'){
+   const selected=c.events.length?c.events:[...new Set(Object.values(c.months).flat())];
+   onChange({...value,normal:updated,campaign:{...c,mode:'long',start:n.start,events:selected}});
+  }else if(c.mode==='long'){
+   const months=mode==='months'?updated.months:month?[month]:[];
+   onChange({...value,normal:updated,campaign:{...c,mode:'months',start:'',months:
+    Object.fromEntries(months.filter(()=>c.events.length>0).map(key=>[key,c.events]))}});
+  }else normal(updated);
+ };
  const toggleMonth=(month:string)=>{
   const removing=n.months.includes(month);
   const months=removing?n.months.filter(value=>value!==month):[...n.months,month].sort();
@@ -42,7 +54,7 @@ export function BatchDatesEditor({value,onChange,showCampaign,today}:{value:Batc
  };
  return <div className="package-selling-schedule">
   <div className="selling-toolbar">
-   <SellingScheduleTypeButtons value={n.mode} onChange={mode=>normal({mode})}/>
+   <SellingScheduleTypeButtons value={n.mode} onChange={changeType}/>
    {n.mode==='months'?<SellingScheduleMonthPicker selectedMonths={n.months} today={today} onToggle={toggleMonth}/>:
     <div className="selling-toolbar-fields">
      <label className="selling-toolbar-date">Starts<input aria-label="Start date" type="date" value={n.start}
@@ -56,11 +68,15 @@ export function BatchDatesEditor({value,onChange,showCampaign,today}:{value:Batc
   </div>
   {showCampaign&&c.mode==='long'&&<fieldset className="selling-campaign-options">
    <legend>Campaign days</legend>
-   {c.start&&c.start!==n.start&&<small>Saved Campaign start: {dateLabel(c.start)}</small>}
+   {c.start&&c.start!==n.start&&<details className="selling-saved-ranges">
+    <summary>Saved Campaign start · {dateLabel(c.start)}</summary>
+    <label>Campaign starts<input type="date" min={n.start} value={c.start}
+     onChange={event=>campaign({start:event.currentTarget.value})}/></label>
+   </details>}
    {events(c.events,selected=>campaign({events:selected}))}
   </fieldset>}
   {showCampaign&&c.mode==='months'&&<div className="selling-month-plans">
-   {[...new Set([...n.months,...Object.keys(c.months)])].sort().map(month=><fieldset key={month} className="selling-campaign-options">
+   {[...new Set([...n.months,...Object.keys(c.months),...(n.mode==='custom'&&n.start?[n.start.slice(0,7)]:[])])].sort().map(month=><fieldset key={month} className="selling-campaign-options">
     <legend>{monthLabel(month)}</legend>
     {events(c.months[month]??[],selected=>{
      const months={...c.months};

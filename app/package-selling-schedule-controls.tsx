@@ -1,5 +1,5 @@
 import {useId,useRef,useState} from 'react';
-import {validMonth,type BatchDates} from './package-batch-model';
+import {validDate,validMonth,type BatchDates} from './package-batch-model';
 
 export type SellingScheduleType = BatchDates['normal']['mode'];
 const scheduleTypes = {months:'Monthly', long:'Long-term', custom:'Early Bird'} as const;
@@ -13,8 +13,10 @@ const dateFormat = new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',
 const shortDate = new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});
 
 export function sellingDateRangeLabel(from:string,to:string) {
+ if(!validDate(from)||!validDate(to))return "";
  const end=dateFormat.format(utcDate(to));
- return from===to?end:`${shortDate.format(utcDate(from))} – ${end}`;
+ const startFormat=from.slice(0,4)===to.slice(0,4)?shortDate:dateFormat;
+ return from===to?end:`${startFormat.format(utcDate(from))} – ${end}`;
 }
 
 export function SellingScheduleTypeButtons({value,onChange,monthlyDisabled=false}:{

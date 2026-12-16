@@ -82,6 +82,9 @@ test('an existing package can become long-term and then receive an end date', as
       late.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
     });
     await click('Repeat Campaigns Monthly');
+    await click('Use fixed Campaign dates');
+    assert.equal(dom.window.document.querySelector('.recurring-campaign-editor'),null);
+    await click('Repeat Campaigns Monthly');
     assert.ok(dom.window.document.querySelector('.package-selling-schedule .recurring-campaign-editor'));
     assert.equal(dom.window.document.querySelector('.scenario-editor input[type="date"]'),null);
     assert.deepEqual([...dom.window.document.querySelectorAll('.recurring-event-options b')].map(node=>node.textContent),['D-Day','Mid Month','Pay Day']);
@@ -202,6 +205,17 @@ test('editing a draft saves selected Normal months and Campaign events as separa
     for(const [index,value] of ['120','100','120','90'].entries())await setValue(prices[index],value);
     await click(dom.window.document.querySelector('.selling-month-picker summary'));
     for(const month of ['November 2026','December 2026'])await click(dom.window.document.querySelector(`.selling-month-picker button[aria-label="${month}"]`));
+    await click(dom.window.document.querySelector('.selling-calendar-year button[aria-label="Next year"]'));
+    await click(dom.window.document.querySelector('.selling-month-picker button[aria-label="January 2027"]'));
+    const january=dom.window.document.querySelector('.campaign-month-card[aria-label="January 2027"]');
+    assert.match(january.textContent,/29 Dec 2026 – 1 Jan 2027/);
+    await click(dom.window.document.querySelector('.selling-calendar-year button[aria-label="Previous year"]'));
+    await click(dom.window.document.querySelector('.selling-month-picker button[aria-label="December 2026"]'));
+    assert.match(january.querySelector('input[aria-label="D-Day"]').parentNode.textContent,/1 Jan 2027/);
+    assert.doesNotMatch(january.querySelector('input[aria-label="D-Day"]').parentNode.textContent,/Dec/);
+    await click(dom.window.document.querySelector('.selling-month-picker button[aria-label="December 2026"]'));
+    await click(dom.window.document.querySelector('.selling-calendar-year button[aria-label="Next year"]'));
+    await click(dom.window.document.querySelector('.selling-month-picker button[aria-label="January 2027"]'));
     const cards=[...dom.window.document.querySelectorAll('.package-selling-schedule .campaign-month-card')];
     assert.equal(cards.length,3);
     for(const [index,card] of cards.entries()){
