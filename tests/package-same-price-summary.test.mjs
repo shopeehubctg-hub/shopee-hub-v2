@@ -30,6 +30,8 @@ test('equal saved prices render once in Grid and List without changing schedules
   base('Different Late Original',{calculatorSettings:settings({MY:{early:amount(),late:amount(128.7,399)}})}),
   base('MY Same SG Different',{market:'MY,SG',priceSchedules:[normal(),{...normal('SG'),...amount(30,100)}],calculatorSettings:settings({MY:{early:amount(),late:amount()},SG:{early:amount(30,100),late:amount(35,100)}}),recurringCampaign:recurring({MY:amount(),SG:amount(32,100)})}),
   base('Legacy Same',{calculatorSettings:null}),
+  base('Uniform with saved originals',{samePricing:true,calculatorSettings:{_pricingMode:'uniform'},recurringCampaign:null,
+   priceSchedules:[normal(),{...normal(),priceType:'campaign',originalPrice:399}]}),
   base('Shared Normal range',{market:'MY,SG',recurringCampaign:null,
    calculatorSettings:settings({MY:{early:amount(180,500),late:amount(173,500)},SG:{early:amount(140,250),late:amount(133,250)}}),
    priceSchedules:[
@@ -93,6 +95,12 @@ test('equal saved prices render once in Grid and List without changing schedules
    expectShared(section,/From 6 Nov 2026/);
    assert.match(section.textContent,/Normal & Campaign Day/);
    assert.equal(section.textContent.match(/From 6 Nov 2026/g).length,1);
+  });
+  await t.test('same daily price still has one label and amount when saved Original Prices differ',()=>{
+   const section=gridMarket('Uniform with saved originals');
+   assert.equal(section.textContent.match(/Normal & Campaign Day/g).length,1);
+   assert.deepEqual(sellingPrices(section),['RM 128.70']);
+   assert.match(section.textContent,/Original RM 369.00.*Original RM 399.00/);
   });
   await t.test('two markets and both Normal prices share the single common Normal range',()=>{
    const section=gridMarket('Shared Normal range');

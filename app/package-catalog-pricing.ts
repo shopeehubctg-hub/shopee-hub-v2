@@ -39,6 +39,7 @@ export function catalogPrices(item: PackageItem, market: MarketCode) {
 type CatalogPeriod = typeof packagePriceColumns[number]["key"];
 type CatalogTerm = { label: string; window: string; periods: CatalogPeriod[] };
 type CatalogBand = { original: number; selling: number; terms: CatalogTerm[] };
+export const allDayPriceLabel="Normal & Campaign Day";
 
 const shortDate = new Intl.DateTimeFormat("en-GB", {day:"numeric", month:"short", year:"numeric", timeZone:"UTC"});
 const dayAndMonth = new Intl.DateTimeFormat("en-GB", {day:"numeric", month:"short", timeZone:"UTC"});
@@ -105,18 +106,24 @@ function catalogPriceBands(item: PackageItem, market: MarketCode, openStart: str
     const window=openStart?"":catalogDateRange(item.effectiveFrom,item.effectiveTo);
     add(item.originalPrice/100,item.sellingPrice/100,"Normal",window,["early","late"]);
   }
+  const uniform=item.samePricing===true||item.calculatorSettings?._pricingMode==="uniform";
   if(bands.size===1) {
     const band=[...bands.values()][0];
     const normal=band.terms.filter(term=>term.periods.includes("early")||term.periods.includes("late"));
     const campaign=band.terms.filter(term=>term.periods.includes("campaign"));
     const normalDates=new Set(normal.map(term=>term.window));
-    const uniform=item.samePricing===true||item.calculatorSettings?._pricingMode==="uniform";
     if(normal.length&&(uniform||campaign.length>0&&campaign.every(term=>normalDates.has(term.window)))) {
       const leadIns=monthlyDDayLeadInPrices(schedules,item.calculatorSettings?._monthlyDDayLeadIns)
         .map(line=>catalogDateRange(line.effectiveFrom,line.effectiveTo));
       band.terms=[...new Set([...normalDates,...leadIns])].map(window=>({
-        label:"Normal & Campaign Day",window,periods:["early","late","campaign"],
+        label:allDayPriceLabel,window,periods:["early","late","campaign"],
       }));
+    }
+  } else if(uniform&&new Set([...bands.values()].map(band=>band.selling)).size===1) {
+    for(const band of bands.values()) {
+      const windows=new Map<string,CatalogPeriod[]>();
+      for(const term of band.terms)windows.set(term.window,[...new Set([...(windows.get(term.window)??[]),...term.periods])]);
+      band.terms=[...windows].map(([window,periods])=>({label:allDayPriceLabel,window,periods}));
     }
   }
   return [...bands.values()];
@@ -170,7 +177,7 @@ export function catalogPriceLayout(item:PackageItem,markets:MarketCode[]) {
     row.terms.set(price.label,dates);
     rows.set(key,row);
   }
-  const order=["Normal & Campaign Day","Normal","Normal 1–15","Normal 16–end","Normal 16–31","Campaign"];
+  const order=[allDayPriceLabel,"Normal","Normal 1–15","Normal 16–end","Normal 16–31","Campaign"];
   return {starts,originals,sharedNormalDates,rows:[...rows.values()].sort((a,b)=>order.indexOf(a.terms.keys().next().value!)-
     order.indexOf(b.terms.keys().next().value!))};
 }

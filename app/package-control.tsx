@@ -1,6 +1,6 @@
 "use client";
 
-import { catalogDateRange, catalogPriceLayout, catalogPrices, packagePriceColumns } from "./package-catalog-pricing";
+import { allDayPriceLabel, catalogDateRange, catalogPriceLayout, catalogPrices, packagePriceColumns } from "./package-catalog-pricing";
 import { PackageCatalogThumb } from "./package-catalog-thumb";
 import { ActiveListingsExport } from "./package-active-listings-export";
 import { PackageImageFields, type PackageImageSelection, type PackageImageValidation } from "./package-image-fields";
@@ -1470,11 +1470,12 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
           </div>
           {!dateOnly&&markets.map(market=><div className="package-catalog-band-amount" data-market={market} key={market}>
             <small className="package-pricing-inline-market">{market}</small>
-            {row.amounts[market]?.map(amount=>{
+            {row.amounts[market]?.map((amount,index,amounts)=>{
               const needsPrice=!columnsVisible||amount.periods.some(period=>totals[market][period].length!==1||totals[market][period][0]!==amount.selling);
               const needsOriginal=(columnsVisible?totals[market].original.length>1:originals[market]===undefined)&&amount.original!==amount.selling;
               return <div key={`${amount.original}:${amount.selling}`}>
-                {needsPrice&&<strong>{marketMoney(amount.selling,market)}</strong>}
+                {needsPrice&&(columnsVisible||!row.terms.has(allDayPriceLabel)||amounts.findIndex(price=>price.selling===amount.selling)===index)&&
+                  <strong>{marketMoney(amount.selling,market)}</strong>}
                 {needsOriginal&&<small>Original {marketMoney(amount.original,market)}</small>}
               </div>;
             })??<small>—</small>}
