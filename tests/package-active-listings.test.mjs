@@ -88,3 +88,16 @@ test("does not substitute rates from another market when a saved split rule is i
   assert.equal(row.earlyMonthDisc, null);
   assert.equal(row.monthEndDisc, null);
 });
+
+test("confirmed D-Day appears in December Active Listings with its Campaign price only", () => {
+  const normal=price("MY","MYR","2027-01-01","2027-01-31",{promotionType:"monthly"});
+  const dday=price("MY","MYR","2026-12-29","2027-01-01",{priceType:"campaign",promotionType:"custom",sellingPrice:2500});
+  const date=new Date("2026-12-30T03:00:00Z");
+  const packageItem=item([normal,dday],{settings:{_monthlyDDayLeadIns:["2027-01"]}});
+  const [row]=activeListingRows([packageItem],date);
+  assert.equal(row.campaignDisc,25);
+  assert.equal(row.earlyMonthDisc,null);
+  assert.equal(row.monthEndDisc,null);
+  assert.equal(row.start,"2026-12-29");
+  assert.deepEqual(activeListingRows([item([normal,dday])],date),[]);
+});

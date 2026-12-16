@@ -1,3 +1,4 @@
+import {crossMonthDDay} from './package-dday';
 import {useId,useRef,type ReactNode} from 'react';
 import {batchCampaignWindow,batchMonthRange,blankDates,earlyBirdCampaignWindows,monthRange,validDate,validMonth,type BatchDates} from './package-batch-model';
 import {recurringEventIds,type RecurringEventId} from './recurring-campaign';
@@ -28,8 +29,9 @@ function EarlyBirdCampaignChoices({dates,onToggle}:{dates:BatchDates;onToggle:(e
  </fieldset>;
 }
 
-function CampaignChoices({month,start,selected,onToggle,ongoing=false,dates}:{
+function CampaignChoices({month,start,selected,onToggle,ongoing=false,dates,expandDDay}:{
  month:string;start:string;selected:RecurringEventId[];onToggle:(event:RecurringEventId)=>void;ongoing?:boolean;dates?:BatchDates;
+ expandDDay?:()=>void;
 }) {
  const dateId=useId();
  return <div className="selling-event-list">{recurringEventIds.map(id=>{
@@ -39,7 +41,8 @@ function CampaignChoices({month,start,selected,onToggle,ongoing=false,dates}:{
    window=batchCampaignWindow(monthKey(year,index),id);
   }
   const available=window?.available!==false;
-  return <label key={id}>
+  const canExpand=id==='dday'&&available&&selected.includes(id)&&window&&window.from!==window.fullStart&&expandDDay;
+  return <div className="selling-event-choice" key={id}><label>
    <input type="checkbox" aria-label={campaigns[id]} aria-describedby={window?dateId+id:undefined} disabled={!available}
     checked={available&&selected.includes(id)} onChange={()=>onToggle(id)}/>
    <span>{campaigns[id]}</span>
@@ -47,7 +50,9 @@ function CampaignChoices({month,start,selected,onToggle,ongoing=false,dates}:{
     {dateRange(window.from,window.to)} · {dayLabel(window.from,window.to)}{!available&&' · Before package starts'}
     {window.from!==window.fullStart&&<span className="selling-event-full">Full event: {dateRange(window.fullStart,window.to)} · {dayLabel(window.fullStart,window.to)}</span>}
    </small>}
-  </label>;
+   </label>
+   {canExpand&&<button type="button" className="selling-full-dday" onClick={event=>{event.preventDefault();expandDDay();}}>Use 4 days</button>}
+  </div>;
  })}</div>;
 }
 
@@ -70,13 +75,17 @@ export function PackageSellingSchedule({value,onChange,today,showCampaign=true,h
  const changeDate=(next:BatchDates['normal'])=>{
   onChange({...value,normal:next,campaign:{...campaign,start:next.mode==='long'?next.start:''}});
  };
+ const canAddFullDDay=(month:string,start:string)=>start===month+'-01'&&
+  (crossMonthDDay(month)?.from??'')>=today;
  const toggleMonth=(month:string)=>{
   const removing=months.includes(month);
   if(removing)uncheckedMonths.current[month]=monthEvents(month);
   const nextMonths=removing?months.filter(candidate=>candidate!==month):[...months,month].sort();
   const first=nextMonths[0];
   const start=!first?'':normal.start.slice(0,7)===first?normal.start:first===currentMonth?today:monthRange(first).from;
-  const next={...value,normal:{...normal,months:nextMonths,start}};
+  const fullDDayMonths=(value.fullDDayMonths??[]).filter(key=>nextMonths.includes(key));
+  const next={...value,normal:{...normal,months:nextMonths,start},fullDDayMonths};
+  if(!removing&&canAddFullDDay(month,batchMonthRange(next,month).from))fullDDayMonths.push(month);
   const mapped=Object.fromEntries(nextMonths.map(key=>[key,monthEvents(key).filter(id=>batchCampaignWindow(key,id,batchMonthRange(next,key).from,next).available)]));
   onChange({...next,campaign:{...campaign,months:mapped}});
  };
@@ -111,8 +120,14 @@ export function PackageSellingSchedule({value,onChange,today,showCampaign=true,h
     const title=monthLabel(month);
     return <div key={month} role="group" aria-label={title} className="selling-month-plan">
      <div className="selling-period"><strong>{title}</strong><small>{dateRange(range.from,range.to)}</small></div>
-     {showCampaign&&<CampaignChoices month={month} start={range.from} dates={value} selected={monthEvents(month)} onToggle={id=>
-      onChange({...value,campaign:{...campaign,months:{...campaign.months,[month]:toggleEvent(monthEvents(month),id)}}})}/>}
+     {showCampaign&&<CampaignChoices month={month} start={range.from} dates={value} selected={monthEvents(month)}
+      expandDDay={canAddFullDDay(month,range.from)?()=>onChange({...value,fullDDayMonths:[...new Set([...(value.fullDDayMonths??[]),month])]}):undefined}
+      onToggle={id=>{
+       const events=toggleEvent(monthEvents(month),id);
+       const fullDDayMonths=id==='dday'&&events.includes(id)&&canAddFullDDay(month,range.from)
+        ? [...new Set([...(value.fullDDayMonths??[]),month])] : value.fullDDayMonths;
+       onChange({...value,fullDDayMonths,campaign:{...campaign,months:{...campaign.months,[month]:events}}});
+      }}/>}
     </div>;
    })}
   </div>}

@@ -1,3 +1,4 @@
+import {crossMonthDDay} from './package-dday';
 import {indexListings, listingConflict, platformListings} from './listing-skus';
 import {pricingMode,type PricingMode,type PriceApplication,type PriceSourcePeriod} from './pricing-periods';
 import {defaultRecurringEvent,recurringEventWindow,recurringEventIds,type RecurringEventId} from './recurring-campaign';
@@ -10,7 +11,7 @@ export const gridMarketChoices=[...marketChoices,'SG','TH','PH','MY+SG+PH','MY+T
 export type MarketChoice=typeof gridMarketChoices[number];
 export const marketChoiceLabel=(choice:MarketChoice)=>choice.includes('+')?choice:choice+' Only';
 export const batchMarkets=(choice:MarketChoice|'SG'):BatchMarket[]=>choice.split('+') as BatchMarket[];
-export type BatchDates={compact?:true;normal:{mode:'months'|'custom'|'long';months:string[];start:string;end:string};campaign:{mode:'months'|'long';months:Record<string,RecurringEventId[]>;start:string;events:RecurringEventId[]}};
+export type BatchDates={compact?:true;fullDDayMonths?:string[];normal:{mode:'months'|'custom'|'long';months:string[];start:string;end:string};campaign:{mode:'months'|'long';months:Record<string,RecurringEventId[]>;start:string;events:RecurringEventId[]}};
 export type BatchPackage={priceApplication?:PriceApplication;threePeriodPrices?:BatchPackage['prices'];id:string;name:string;pricingMode?:PricingMode;prices:Partial<Record<BatchMarket,{original:string;normal:string;campaign:string;normalLate?:string}>>;skus:{Shopee:string;Lazada:string;TikTok:string};items:{sku:string;quantity:string;name?:string;uiKey?:string}[];dates:BatchDates|null;exportId?:string;fileStoreId?:string;exportSnapshot?:ExportSnapshot;priceAdjustmentReason?:string;catalogRequired?:boolean};
 export const blankDates=(compact=false):BatchDates=>({
  ...(compact?{compact:true as const}:{}),
@@ -37,6 +38,8 @@ export function batchCampaignWindow(month:string,event:RecurringEventId,start=''
  const window=recurringEventWindow(month,dates&&!dates.compact&&event==='dday'
   ? {...template,startOffset:-2,crossMonth:undefined}
   : template);
+ if(event==='dday'&&dates?.compact&&dates.normal.mode==='months'&&dates.fullDDayMonths?.includes(month)&&
+   start===month+'-01'&&crossMonthDDay(month))return {...window,available:true,fullStart:window.from};
  const previousMonth=window.from.slice(0,7);
  const first=dates?.compact&&previousMonth!==month&&dates.normal.months.includes(previousMonth)
   ? batchMonthRange(dates,previousMonth).from

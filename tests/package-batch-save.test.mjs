@@ -143,3 +143,18 @@ test('new four-day D-Day may use an adjacent selected Normal month, never an uns
   ['2027-03-01','2027-03-03'],
  ]);
 });
+
+test('monthly create saves explicit January D-Day lead-in without a December Normal interval',()=>{
+ const january=structuredClone(row);
+ january.pricingMode='split_normal';
+ for(const price of Object.values(january.prices))price.normalLate=price.normal;
+ january.dates={compact:true,fullDDayMonths:['2027-01'],
+  normal:{mode:'months',months:['2027-01'],start:'2027-01-01',end:''},
+  campaign:{mode:'months',months:{'2027-01':['dday']},start:'',events:['dday']},
+ };
+ const result=batchCreatePayload(january,'store','Store',id);
+ assert.deepEqual(result.monthlyDDayLeadIns,['2027-01']);
+ assert.deepEqual(result.priceSchedules.filter(price=>price.market==='MY').map(row=>[row.priceType,row.effectiveFrom,row.effectiveTo]),[
+  ['non_campaign','2027-01-01','2027-01-31'],['campaign','2026-12-29','2027-01-01'],
+ ]);
+});

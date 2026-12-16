@@ -49,7 +49,7 @@ export async function GET(request: Request) {
         coalesce((select jsonb_agg(jsonb_build_object(
           'store', p.store, 'name', p.name, 'version', p.version, 'settings', p.calculator_settings,
           'prices', coalesce((select jsonb_agg(jsonb_build_object(
-            'market', price.market, 'currency', price.currency, 'priceType', price.price_type,
+            'market', price.market, 'currency', price.currency, 'priceType', price.price_type, 'promotionType', price.promotion_type,
             'originalPrice', price.original_price, 'sellingPrice', price.selling_price,
             'effectiveFrom', price.effective_from, 'effectiveTo', price.effective_to
           ) order by price.created_at desc, price.id) from public.package_prices price

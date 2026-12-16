@@ -246,3 +246,15 @@
 .selling-saved-ranges summary { cursor: pointer; }
 .selling-saved-ranges p { margin: 4px 0; }
 .selling-recurring-control { margin-top: 8px; }
+
+:is(.batch-workspace,.package-form) .selling-event-list .selling-full-dday {
+  margin: 2px 0 4px 24px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: #edf5f8;
+  color: #075670;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.selling-event-choice { min-width: 0; }

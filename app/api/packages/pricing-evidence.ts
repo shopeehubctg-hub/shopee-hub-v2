@@ -1,3 +1,4 @@
+import {crossMonthDDayAnchor} from '../../package-dday';
 import {priceApplication,readNormalMonthlyRule,type NormalMonthlyRule,type PricingMode} from '../../pricing-periods';
 import {sql} from 'drizzle-orm';
 import type {getDb} from '../../../db';
@@ -10,7 +11,7 @@ export async function findExport(db:DB,tenantId:string,storeId:string,id:string)
  if(!row)throw Error('The Calculator record is unavailable for this store. Upload it under the original store or export again.');
  return {...row.payload,id:row.id,requestId:row.request_id,createdAt:String(row.created_at),actor:row.actor};
 }
-export async function resolvePricingEvidence(db:DB,context:{tenantId:string;storeId:string;actor:string},input:{packageId?:string;calculatorEntryId?:string;priceApplication?:unknown;exportId?:string;batchUpload?:boolean;priceAdjustmentReason?:string;calculatorSettings?:Record<string,unknown>|null;pricingMode?:PricingMode;normalMonthlyRule?:NormalMonthlyRule|null},schedules:{market:string;priceType:string;promotionType?:string;sellingPrice:number;originalPrice:number;effectiveFrom:string;effectiveTo:string|null}[],previous?:Record<string,unknown>|null):Promise<PricingEvidence|null>{
+export async function resolvePricingEvidence(db:DB,context:{tenantId:string;storeId:string;actor:string},input:{packageId?:string;calculatorEntryId?:string;priceApplication?:unknown;exportId?:string;batchUpload?:boolean;priceAdjustmentReason?:string;calculatorSettings?:Record<string,unknown>|null;pricingMode?:PricingMode;normalMonthlyRule?:NormalMonthlyRule|null;monthlyDDayLeadIns?:string[]},schedules:{market:string;priceType:string;promotionType?:string;sellingPrice:number;originalPrice:number;effectiveFrom:string;effectiveTo:string|null}[],previous?:Record<string,unknown>|null):Promise<PricingEvidence|null>{
  const old=previous?._pricingEvidence as PricingEvidence|undefined;
  if(old?.exportId&&input.exportId&&old.exportId!==input.exportId)throw Error('The original Calculator record cannot be replaced.');
  const exportId=input.exportId||old?.exportId;
@@ -51,7 +52,10 @@ export async function resolvePricingEvidence(db:DB,context:{tenantId:string;stor
   if(!(old?.exportId||old?.scenarioReferences||old?.periodReferences)||!Array.isArray(old.finalPrices))return false;
   const prior=old.finalPrices.filter((row:unknown):row is {market:string;priceType:string;sellingPrice:number;effectiveFrom:string;effectiveTo:string|null}=>!!row&&typeof row==='object'&&'market' in row&&row.market==='MY'&&'priceType' in row&&row.priceType===p.priceType&&(!('pricingPeriod' in row)||row.pricingPeriod!=='normal_16_end')&&(!('effectiveFrom' in row)||row.effectiveFrom!=='monthly')&&'sellingPrice' in row&&typeof row.sellingPrice==='number'&&Number.isFinite(row.sellingPrice));
   const exact=prior.filter(row=>row.effectiveFrom===p.effectiveFrom&&row.effectiveTo===p.effectiveTo);
-  const candidates=exact.length?exact:prior;
+  const anchor=crossMonthDDayAnchor(p);
+  const clipped=anchor&&input.monthlyDDayLeadIns?.includes(anchor)?prior.filter(row=>
+    row.effectiveTo===p.effectiveTo&&row.effectiveFrom>p.effectiveFrom&&row.effectiveFrom<=p.effectiveTo!):[];
+  const candidates=exact.length?exact:clipped.length?clipped:prior;
   return candidates.length>0&&candidates.every(row=>Math.round(row.sellingPrice*100)===p.sellingPrice);
  };
  if(!dashboardCreate&&lateChanged&&!reason&&!inheritedLate)throw Error('Enter a reason for changing the late-month Calculator price.');

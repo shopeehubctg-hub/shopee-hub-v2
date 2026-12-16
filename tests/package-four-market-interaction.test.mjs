@@ -39,7 +39,7 @@ test('four-market creation, draft editing and recurring prices preserve currenci
  await set(doc.querySelector('input[placeholder="e.g. Golden Package 肾心健康"]')??doc.querySelector('.package-detail-grid input'),'Four Markets');
  await set(doc.querySelector('.listing-skus input'),'FOUR-SKU');
  await click('Same Price Every Day',doc.querySelector('.selling-price-mode'));
- for(const [index,card] of [...doc.querySelectorAll('.nonCampaign .market-price-card')].entries()){const inputs=card.querySelectorAll('input');await set(inputs[0],String(100+index*100));await set(inputs[1],String(90+index*100));}
+ for(const [index,card] of [...doc.querySelectorAll('.package-price-market')].entries()){const inputs=card.querySelectorAll('input');await set(inputs[0],String(100+index*100));await set(inputs[1],String(90+index*100));}
  const november=doc.querySelector('.selling-month-picker button[aria-label="November 2026"]');
  assert.ok(november);
  if(november.getAttribute('aria-pressed')==='false')await act(async()=>november.click());
@@ -49,17 +49,20 @@ test('four-market creation, draft editing and recurring prices preserve currenci
  assert.equal(submitted[0].mode,'draft');assert.equal(submitted[0].priceSchedules.length,8);
  for(const market of markets){const normal=submitted[0].priceSchedules.find(line=>line.market===market&&line.priceType==='non_campaign');const campaign=submitted[0].priceSchedules.find(line=>line.market===market&&line.priceType==='campaign');assert.equal(campaign.sellingPrice,normal.sellingPrice);}
  await click('Edit Draft');assert.deepEqual(marketChecks().filter(([,input])=>input.checked).map(([code])=>code),markets);
- assert.equal([...doc.querySelectorAll('.nonCampaign .market-price-card')].find(card=>card.querySelector('strong').textContent.startsWith('TH')).querySelectorAll('input')[1].value,'90');
+ assert.equal([...doc.querySelectorAll('.package-price-market')].find(card=>card.querySelector('strong').textContent.startsWith('TH')).querySelectorAll('input')[1].value,'90');
  await click('Normal Day Price & Campaign Day Price',doc.querySelector('.selling-price-mode'));
- for(const card of doc.querySelectorAll('.nonCampaign .market-price-card')){const inputs=card.querySelectorAll('input');await set(inputs[3],inputs[1].value);}
+ for(const card of doc.querySelectorAll('.package-price-market')){const inputs=card.querySelectorAll('input');await set(card.querySelector('[data-price-field="normalLateSelling"]'),inputs[1].value);}
  await click('Long-term',doc.querySelector('[aria-label="Selling schedule type"]'));
  await click('Repeat Campaigns Monthly',doc.querySelector('.package-selling-schedule'));
- for(const card of doc.querySelectorAll('.campaign .market-price-card')){const [original,selling]=card.querySelectorAll('input');await set(original,'500');await set(selling,card.querySelector('strong').textContent.startsWith('PH')?'350':'400');}
+ for(const card of doc.querySelectorAll('.package-price-market')){
+  await set(card.querySelector('[data-price-field="nonCampaignOriginal"]'),'500');
+  await set(card.querySelector('[data-price-field="campaignSelling"]'),card.querySelector('strong').textContent.startsWith('PH')?'350':'400');
+ }
  await click('Create Package',doc.querySelector('.form-actions'));assert.equal(submitted.length,2,doc.querySelector('.package-error-popout')?.textContent);
  assert.equal(submitted[1].mode,'publish');assert.equal(submitted[1].campaignLongTerm,true);
  for(const event of submitted[1].recurringCampaign.events){assert.deepEqual(Object.keys(event.prices),markets);assert.equal(event.prices.PH.sellingPrice,350);assert.equal(event.prices.TH.sellingPrice,400);}
  const four=[...doc.querySelectorAll('.package-card')].find(card=>card.querySelector('h3')?.textContent==='Four Markets');assert.match(four.textContent,/฿/);assert.match(four.textContent,/₱ 350.00/);assert.match(four.textContent,/S\$/);assert.match(four.textContent,/RM/);
- await click('Edit / Modify',four);const ph=[...doc.querySelectorAll('.campaign .market-price-card')].find(card=>card.querySelector('strong').textContent.startsWith('PH'));assert.equal(ph.querySelectorAll('input')[1].value,'350');await set(ph.querySelectorAll('input')[1],'330');await click('Long-term',doc.querySelector('[aria-label="Selling schedule type"]'));await click('Save Changes');assert.equal(submitted[2].recurringCampaign.events[0].prices.PH.sellingPrice,330);assert.equal(submitted[2].longTerm,true);assert.ok(submitted[2].priceSchedules.filter(line=>line.priceType==='non_campaign').every(line=>line.effectiveTo===null));
+ await click('Edit / Modify',four);const ph=doc.querySelector('[aria-label="PH Campaign Day Price"]');assert.equal(ph.value,'350');await set(ph,'330');await click('Long-term',doc.querySelector('[aria-label="Selling schedule type"]'));await click('Save Changes');assert.equal(submitted[2].recurringCampaign.events[0].prices.PH.sellingPrice,330);assert.equal(submitted[2].longTerm,true);assert.ok(submitted[2].priceSchedules.filter(line=>line.priceType==='non_campaign').every(line=>line.effectiveTo===null));
  await click('List View');assert.deepEqual([...doc.querySelectorAll('.package-sheet thead th')].map(n=>n.textContent),['Package','Original Price','Early Month','Campaign','Month End','Status']);
  await set(doc.querySelector('[aria-label="Search package or platform SKU"]'),'Legacy Thailand');assert.equal(doc.querySelectorAll('.package-sheet tr[data-package-id]').length,1);assert.match(doc.querySelector('.package-sheet').textContent,/฿ 90.00/);
  await act(async()=>doc.querySelector('[aria-label="View details for Legacy Thailand"]').click());assert.equal(doc.querySelector('.package-sheet-detail td').colSpan,6);

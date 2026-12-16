@@ -1,3 +1,4 @@
+import {monthlyDDayLeadInPrices} from "./package-dday";
 import { marketToday, packageLifecycleStatus } from "./package-lifecycle";
 import { MARKET_CODES, MARKET_CONFIG, priceMarket, type MarketCode } from "./markets";
 import { normalPeriodAmounts, readNormalMonthlyRule } from "./pricing-periods";
@@ -7,6 +8,7 @@ type SavedPrice = {
   market: string;
   currency: string;
   priceType: string;
+  promotionType?: string;
   originalPrice: number;
   sellingPrice: number;
   effectiveFrom: string;
@@ -112,13 +114,17 @@ function pricesForMonth(
   }) ?? [];
 
   const eligible = (normal.length ? normal : dated).map(price => priceWindow(price, ongoing));
+  const leadIns=monthlyDDayLeadInPrices(schedules,settings?._monthlyDDayLeadIns);
   const candidates = recurringSettings == null ? datedRates : recurringRates;
   const campaign = candidates.flatMap(candidate => {
     const withinMonth = overlap(candidate, wholeMonth);
-    return withinMonth ? eligible.flatMap(available => {
+    if(!withinMonth)return [];
+    const confirmed=leadIns.some(price=>price.effectiveFrom===candidate.from&&price.effectiveTo===candidate.to);
+    const availability=confirmed?[withinMonth]:eligible;
+    return availability.flatMap(available => {
       const interval = overlap(withinMonth, available);
       return interval ? [{ ...candidate, ...interval, label: candidate.label + " " + dateLabel(interval) }] : [];
-    }) : [];
+    });
   }).sort((a, b) => a.from.localeCompare(b.from) || a.label.localeCompare(b.label));
 
   return {
@@ -143,7 +149,8 @@ export function activeListingRows(packages: ActiveListingPackage[], now: Date): 
       const schedules = prices.filter(price => price.market === market);
       const normalSchedules = schedules.filter(price => price.priceType === "non_campaign");
       const active = (price: SavedPrice) => packageLifecycleStatus([price], item.settings, date) === "active";
-      const availability = (normalSchedules.length ? normalSchedules : schedules).find(active);
+      const availability = (normalSchedules.length ? normalSchedules : schedules).find(active)??
+        monthlyDDayLeadInPrices(schedules,item.settings?._monthlyDDayLeadIns).find(active);
       if (!availability) continue;
 
       const periodPrices = pricesForMonth(schedules, normalSchedules, item.settings, market, date);

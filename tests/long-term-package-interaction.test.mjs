@@ -76,7 +76,7 @@ test('an existing package can become long-term and then receive an end date', as
     await click('Edit / Modify');
     await click('Long-term');
     await click('Normal Day Price & Campaign Day Price');
-    const late=dom.window.document.querySelectorAll('.nonCampaign .market-price-card input')[3];
+    const late=dom.window.document.querySelector('[data-price-field="normalLateSelling"]');
     await act(async()=>{
       Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value').set.call(late,'90');
       late.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
@@ -86,11 +86,11 @@ test('an existing package can become long-term and then receive an end date', as
     assert.equal(dom.window.document.querySelector('.recurring-campaign-editor'),null);
     await click('Repeat Campaigns Monthly');
     assert.ok(dom.window.document.querySelector('.package-selling-schedule .recurring-campaign-editor'));
-    assert.equal(dom.window.document.querySelector('.scenario-editor input[type="date"]'),null);
+    assert.equal(dom.window.document.querySelector('.package-price-editor input[type="date"]'),null);
     assert.deepEqual([...dom.window.document.querySelectorAll('.recurring-event-options b')].map(node=>node.textContent),['D-Day','Mid Month','Pay Day']);
     assert.equal(dom.window.document.querySelector('.recurring-window-fields'),null);
     assert.equal(dom.window.document.querySelector('.recurring-event-options small'),null);
-    assert.equal(dom.window.document.querySelectorAll('.campaign .market-price-grid input').length,2,'one Campaign price for MY');
+    assert.equal(dom.window.document.querySelectorAll('[data-price-field="campaignSelling"]').length,1,'one Campaign price for MY');
     assert.equal(dom.window.document.querySelector('.campaign .recurring-end-date-control input'),null);
     await click('Save Changes');
     assert.ok(submitted[2],dom.window.document.querySelector('.package-error-popout')?.textContent);
@@ -102,7 +102,7 @@ test('an existing package can become long-term and then receive an end date', as
     assert.deepEqual(submitted[2].recurringCampaign.events.map(event=>event.prices.MY.sellingPrice),[90,90,90]);
     await click('Edit / Modify');
     assert.match(dom.window.document.querySelector('.package-selling-schedule').textContent,/Monthly Campaigns/);
-    const sharedCampaignPrice=dom.window.document.querySelectorAll('.campaign .market-price-grid input')[1];
+    const sharedCampaignPrice=dom.window.document.querySelector('[data-price-field="campaignSelling"]');
     await act(async()=>{
       Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value').set.call(sharedCampaignPrice,'88');
       sharedCampaignPrice.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
@@ -201,8 +201,8 @@ test('editing a draft saves selected Normal months and Campaign events as separa
     await click([...dom.window.document.querySelectorAll('button')].find(node=>node.textContent==='Edit Draft'));
     await setValue(dom.window.document.querySelector('input[placeholder="Customer-Facing Package Name"]'),'Multi-month test');
     await setValue(dom.window.document.querySelector('.listing-skus input'),'MULTI-MONTH-SKU');
-    const prices=[...dom.window.document.querySelectorAll('.market-price-grid input')];
-    for(const [index,value] of ['120','100','120','90'].entries())await setValue(prices[index],value);
+    for(const [key,value] of Object.entries({nonCampaignOriginal:'120',nonCampaignSelling:'100',campaignOriginal:'120',campaignSelling:'90'}))
+      await setValue(dom.window.document.querySelector(`[data-price-field="${key}"]`),value);
     await click(dom.window.document.querySelector('.selling-month-picker summary'));
     for(const month of ['November 2026','December 2026'])await click(dom.window.document.querySelector(`.selling-month-picker button[aria-label="${month}"]`));
     await click(dom.window.document.querySelector('.selling-calendar-year button[aria-label="Next year"]'));
@@ -211,8 +211,7 @@ test('editing a draft saves selected Normal months and Campaign events as separa
     assert.match(january.textContent,/29 Dec 2026 – 1 Jan 2027/);
     await click(dom.window.document.querySelector('.selling-calendar-year button[aria-label="Previous year"]'));
     await click(dom.window.document.querySelector('.selling-month-picker button[aria-label="December 2026"]'));
-    assert.match(january.querySelector('input[aria-label="D-Day"]').parentNode.textContent,/1 Jan 2027/);
-    assert.doesNotMatch(january.querySelector('input[aria-label="D-Day"]').parentNode.textContent,/Dec/);
+    assert.match(january.querySelector('input[aria-label="D-Day"]').parentNode.textContent,/29 Dec 2026 – 1 Jan 2027 · 4 days/);
     await click(dom.window.document.querySelector('.selling-month-picker button[aria-label="December 2026"]'));
     await click(dom.window.document.querySelector('.selling-calendar-year button[aria-label="Next year"]'));
     await click(dom.window.document.querySelector('.selling-month-picker button[aria-label="January 2027"]'));

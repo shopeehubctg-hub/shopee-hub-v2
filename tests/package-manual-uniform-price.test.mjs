@@ -30,7 +30,7 @@ async function setup(prefills=[],draftOverrides={}){
 async function completeDetails(h){
   await h.set('.package-detail-grid input','Test Uniform Price');
   await h.set('[aria-label="Shopee Listing 1 SKU"]','TEST-UNIFORM');
-  await h.set('.nonCampaign .market-price-card input','999');
+  await h.set('[data-price-field="nonCampaignOriginal"]','999');
   const november=h.doc.querySelector('.selling-month-picker button[aria-label="November 2026"]');
   assert.ok(november,'the shared month picker shows November');
   if(november.getAttribute('aria-pressed')==='false')await act(async()=>november.click());
@@ -46,7 +46,7 @@ test('editing a manual draft using Same Price Every Day has no source selector a
     await h.click('Same Price Every Day',h.doc.querySelector('.selling-price-mode'));
     assert.equal(h.doc.querySelector('[aria-label="Whole-month Price From"]'),null);
     await completeDetails(h);
-    await h.set('.nonCampaign .market-price-card label:nth-of-type(2) input','88');
+    await h.set('[data-price-field="nonCampaignSelling"]','88');
     await h.click('Save Draft');
     assert.equal(h.posts.length,1,h.doc.querySelector('.package-form-errors')?.textContent);
     const body=h.posts[0];
@@ -68,9 +68,9 @@ test('Calculator recommendations seed the editable Discounted Price without aski
   try{
     await h.click('Same Price Every Day',h.doc.querySelector('.selling-price-mode'));
     assert.equal(h.doc.querySelector('[aria-label="Whole-month Price From"]'),null);
-    assert.equal(h.doc.querySelector('.nonCampaign .market-price-card label:nth-of-type(2) input').value,'80.00');
+    assert.equal(h.doc.querySelector('[data-price-field="nonCampaignSelling"]').value,'80.00');
     await completeDetails(h);
-    await h.set('.nonCampaign .market-price-card label:nth-of-type(2) input','77.25');
+    await h.set('[data-price-field="nonCampaignSelling"]','77.25');
     await h.click('Save Draft');
     assert.equal(h.posts.length,1,h.doc.querySelector('.package-error-popout')?.textContent);
     assert.deepEqual(h.posts[0].priceApplication,{mode:'uniform',sourcePeriod:'normal_1_15'});

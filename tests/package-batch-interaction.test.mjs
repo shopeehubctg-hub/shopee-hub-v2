@@ -110,9 +110,10 @@ async function completeCurrentForm(dom, index) {
     dom.window.document.querySelector('.selling-month-picker button[aria-label="October 2026"]').click();
   });
   await act(async () => {
-    assert.equal(dom.window.document.querySelectorAll(".scenario-editor").length, 2);
-    input(dom, '.scenario-editor.nonCampaign input[type="number"]', "1000");
-    input(dom, '.scenario-editor.campaign input[type="number"]', "1000");
+    assert.equal(dom.window.document.querySelectorAll(".package-price-market").length, 1);
+    input(dom, '[data-price-field="nonCampaignOriginal"]', "1000");
+    const campaignOriginal=dom.window.document.querySelector('[data-price-field="campaignOriginal"]');
+    if(campaignOriginal)input(dom,'[data-price-field="campaignOriginal"]',"1000");
   });
   await addInventory(dom, `QA-ITEM-${index}`);
 }
@@ -123,7 +124,7 @@ test("same pricing hides the Campaign card and copies Non-Campaign dates even af
     await harness.render();
     await act(async () => {
       input(harness.dom, 'input[aria-label="Shopee Listing 1 SKU"]', "SAME-PRICE-SKU");
-      input(harness.dom, '.scenario-editor.nonCampaign input[type="number"]', "1000");
+      input(harness.dom, '[data-price-field="nonCampaignOriginal"]', "1000");
       harness.dom.window.document.querySelector('.selling-month-picker button[aria-label="October 2026"]').click();
     });
     await act(async () => {
@@ -132,8 +133,8 @@ test("same pricing hides the Campaign card and copies Non-Campaign dates even af
     });
     await addInventory(harness.dom, "SAME-PRICE-ITEM");
     await act(async () => click(harness.dom, 'Same Price Every Day'));
-    assert.equal(harness.dom.window.document.querySelector('.scenario-editor.campaign'), null);
-    assert.match(harness.dom.window.document.querySelector('.pricing-section').textContent, /The same selling price applies on normal days and campaign days/);
+    assert.equal(harness.dom.window.document.querySelector('[data-price-field="campaignSelling"]'), null);
+    assert.ok(harness.dom.window.document.querySelector('[data-price-field="nonCampaignSelling"]'));
     await act(async () => click(harness.dom, "Save Draft"));
     assert.equal(harness.posts.length, 1);
     const schedules=harness.posts[0].priceSchedules;

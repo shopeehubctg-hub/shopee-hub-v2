@@ -84,10 +84,9 @@ test('Save Changes refreshes and auto-opens metadata-only history without crashi
       .find(button => button.textContent === 'Same Price Every Day');
     assert.equal(pricingMode?.getAttribute('aria-pressed'), 'true');
     assert.equal(pricingMode.disabled, true, 'saved pricing mode is locked');
-    assert.equal(dom.window.document.querySelector('.scenario-editor.campaign'), null, 'same pricing hides the Campaign card');
-    const campaignNote = dom.window.document.querySelector('.same-pricing-note');
-    assert.match(campaignNote.textContent, /Previously saved Campaign dates are preserved/);
-    assert.doesNotMatch(campaignNote.textContent, /Uncheck|switch pricing mode/);
+    assert.equal(dom.window.document.querySelector('[data-price-field="campaignSelling"]'), null, 'same pricing hides the Campaign card');
+    assert.equal(dom.window.document.querySelectorAll('.package-price-market input[type="number"]').length,2,
+      'one-price mode displays one Original Price and one Discounted Price');
     await act(async () => click('Save Changes'));
     assert.equal(posts, 1);
     assert.equal(dom.window.document.querySelector('.package-modal'), null);
@@ -96,7 +95,7 @@ test('Save Changes refreshes and auto-opens metadata-only history without crashi
     assert.match(dom.window.document.body.textContent, /Kata Combo C PWP/);
     assert.equal(dom.window.document.querySelector('.calculator-history'), null);
     await act(async () => click('Edit / Modify'));
-    assert.equal(dom.window.document.querySelector('.scenario-editor.campaign'), null);
+    assert.equal(dom.window.document.querySelector('[data-price-field="campaignSelling"]'), null);
     await act(async () => click('Save Changes'));
     assert.equal(posts, 2, 'reopening and saving the package retains its Campaign dates');
     assert.match(dom.window.document.body.textContent, /Changes saved · Version 4/);
@@ -216,12 +215,12 @@ async function verifySavedNormalFragments(t, promotionType, hasAdditionalMarketM
       button.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
     };
     await act(async () => click('Edit / Modify'));
-    assert.ok(dom.window.document.querySelector('.scenario-editor.campaign'), 'different prices show Campaign editing');
+    assert.ok(dom.window.document.querySelector('[data-price-field="campaignSelling"]'), 'different prices show Campaign editing');
     const uniformMode = [...dom.window.document.querySelectorAll('[aria-label="Package pricing"] button')]
       .find(button => button.textContent === 'Same Price Every Day');
     assert.equal(uniformMode?.getAttribute('aria-pressed'), 'false');
     assert.match(dom.window.document.querySelector('.campaign-month-editor').textContent, /October 2026/);
-    assert.equal(dom.window.document.querySelector('.scenario-editor input[type="date"], .scenario-editor input[type="month"]'),null);
+    assert.equal(dom.window.document.querySelector('.package-price-editor input[type="date"], .package-price-editor input[type="month"]'),null);
     if(hasAdditionalMarketMonth){
       await act(async () => click('Save Changes'));
       assert.equal(savedRequest,undefined,'an unrelated save must not drop a hidden month from Singapore');
@@ -294,6 +293,57 @@ test('a saved same-price package clips January D-Day when December is removed',a
     assert.deepEqual(result.priceSchedules.map(line=>[line.priceType,line.effectiveFrom,line.effectiveTo]),[
       ['non_campaign','2027-01-01','2027-01-31'],['campaign','2027-01-01','2027-01-01'],
     ]);
+  }finally{
+    await act(async()=>root.unmount());
+    for(const [key,descriptor] of Object.entries(previous)){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];}
+    dom.window.close();
+  }
+});
+
+test('January shows the whole four-day D-Day and extends an old one-day version only when selected',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-16T04:00:00Z')});
+  const dom=new JSDOM('<div id="root"></div>',{url:'https://local.test/'});
+  const values={window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,
+    Event:dom.window.Event,MouseEvent:dom.window.MouseEvent,IS_REACT_ACT_ENVIRONMENT:true};
+  const previous=Object.fromEntries([...Object.keys(values),'fetch'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
+  for(const [key,value] of Object.entries(values))Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});
+  const price=(priceType,promotionType,effectiveFrom,effectiveTo,sellingPrice)=>({market:'MY',priceType,promotionType,effectiveFrom,effectiveTo,originalPrice:999,sellingPrice});
+  const normal=[price('non_campaign','monthly','2027-01-01','2027-01-31',888),price('non_campaign','monthly','2027-02-01','2027-02-28',888)];
+  const oneDay=price('campaign','custom','2027-01-01','2027-01-01',666);
+  const item={id:'jan-late',storeId:'store',market:'MY',packageSku:'JAN',name:'New Year',status:'scheduled',version:1,promotionType:'monthly',samePricing:false,
+    calculatorSettings:{_pricingMode:'split_normal',_normalMonthlyRule:{schema:1,prices:{MY:{early:{originalPrice:999,sellingPrice:888},late:{originalPrice:999,sellingPrice:777}}}}},
+    originalPrice:99900,sellingPrice:88800,effectiveFrom:'2027-01-01',effectiveTo:'2027-02-28',priceSchedules:[...normal,oneDay],
+    history:[],platforms:[{platform:'Shopee',packageSku:'JAN'}],components:[{inventorySku:'ITEM',name:'Item',quantity:1,kind:'product'}]};
+  const submissions=[];
+  globalThis.fetch=async (_url,options={})=>options.method==='POST'?(submissions.push(JSON.parse(options.body)),
+    {ok:true,json:async()=>({packageId:'jan-late',version:submissions.length+1})}):
+    {ok:true,json:async()=>({packages:[item],source:'database',canDelete:false})};
+  const {createRoot}=await import('react-dom/client');
+  const root=createRoot(document.getElementById('root'));
+  const click=async label=>act(async()=>[...document.querySelectorAll('button')].find(button=>button.textContent===label).click());
+  try{
+    await act(async()=>root.render(React.createElement(PackageControl,{storeId:'store',storeName:'Store'})));
+    await click('Edit / Modify');
+    const january=document.querySelector('[aria-label="January 2027"].selling-month-plan');
+    assert.match(january.textContent,/29 Dec 2026 – 1 Jan 2027 · 4 days/);
+    assert.match(january.textContent,/Saved: 1 Jan 2027/);
+    const row=document.querySelector('.package-price-market');
+    assert.equal(row.querySelectorAll('input').length,4,'one market has four compact price fields');
+    assert.equal(row.querySelector('[data-price-field="nonCampaignOriginal"]').readOnly,true);
+    assert.equal(row.querySelector('[data-price-field="normalLateSelling"]').value,'777');
+    assert.match(row.textContent,/16 Jan – 31 Jan 2027 · 16 Feb – 28 Feb 2027/);
+    await click('Save Changes');
+    assert.equal(submissions[0].monthlyDDayLeadIns,undefined);
+    assert.equal(submissions[0].priceSchedules.find(line=>line.priceType==='campaign').effectiveFrom,'2027-01-01');
+    await click('Edit / Modify');
+    await click('Use 4 days');
+    await click('Save Changes');
+    assert.deepEqual(submissions[1].monthlyDDayLeadIns,['2027-01']);
+    assert.deepEqual(submissions[1].priceSchedules.filter(line=>line.priceType==='campaign').map(line=>[line.effectiveFrom,line.effectiveTo,line.sellingPrice]),[
+      ['2026-12-29','2027-01-01','666'],
+    ]);
+    assert.deepEqual(submissions[1].priceSchedules.filter(line=>line.priceType==='non_campaign').map(line=>[line.effectiveFrom,line.effectiveTo]),
+      normal.map(line=>[line.effectiveFrom,line.effectiveTo]));
   }finally{
     await act(async()=>root.unmount());
     for(const [key,descriptor] of Object.entries(previous)){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];}

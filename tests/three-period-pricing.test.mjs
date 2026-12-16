@@ -6,8 +6,9 @@ import ExcelJS from 'exceljs';
 
 const dir='node_modules/.three-period-tests';
 await mkdir(dir,{recursive:true});
-await build({entryPoints:['app/pricing-periods.ts','app/pricing-evidence.ts','app/package-repricing.ts','app/package-batch-excel.ts','app/package-batch-save.ts','app/package-history.ts','app/api/packages/pricing-evidence.ts'],outdir:dir,bundle:true,platform:'node',format:'esm',packages:'external',logLevel:'silent'});
+await build({entryPoints:['app/package-lifecycle.ts','app/pricing-periods.ts','app/pricing-evidence.ts','app/package-repricing.ts','app/package-batch-excel.ts','app/package-batch-save.ts','app/package-history.ts','app/api/packages/pricing-evidence.ts'],outdir:dir,bundle:true,platform:'node',format:'esm',packages:'external',logLevel:'silent'});
 const periods=await import('../'+dir+'/pricing-periods.js');
+const lifecycle=await import('../'+dir+'/package-lifecycle.js');
 const evidence=await import('../'+dir+'/pricing-evidence.js');
 const reprice=await import('../'+dir+'/package-repricing.js');
 const excel=await import('../'+dir+'/package-batch-excel.js');
@@ -152,4 +153,26 @@ test('mapped legacy repricing evidence survives ordinary date/inventory edits wi
  const db={execute:async()=>[{id:old._pricingEvidence.exportId,actor:'qa',created_at:'now',payload:{normal:210,campaign:220,normalLate:230,pricingMode:'split_normal',scenarios:rec}}]};
  const saved=await resolve.resolvePricingEvidence(db,{tenantId:'tenant',storeId:'test',actor:'qa'},{pricingMode:'normal_campaign'},[price({originalPrice:30000,sellingPrice:23000}),price({priceType:'campaign',originalPrice:30000,sellingPrice:22000})],old);
  assert.equal(saved.originalPrices.MY.normal,230);assert.equal(saved.recommendations.length,3);assert.equal(saved.priceSelection.normalSourcePeriod,'normal_16_end');
+});
+
+test('confirmed January D-Day activates only its four dates and leaves January Normal halves intact',()=>{
+ const january=price({promotionType:'monthly',effectiveFrom:'2027-01-01',effectiveTo:'2027-01-31'});
+ const dday=price({priceType:'campaign',promotionType:'custom',sellingPrice:199,effectiveFrom:'2026-12-29',effectiveTo:'2027-01-01'});
+ const rows=[january,dday],enabled={...settings,_monthlyDDayLeadIns:['2027-01']};
+ assert.equal(periods.effectivePackagePrice(rows,settings,'2026-12-29','MY'),null,'legacy windows are unchanged');
+ assert.equal(lifecycle.packageLifecycleStatus(rows,settings,'2026-12-29'),'scheduled');
+ assert.equal(lifecycle.packageLifecycleStatus(rows,enabled,'2026-12-28'),'scheduled');
+ assert.equal(periods.effectivePackagePrice(rows,enabled,'2026-12-28','MY'),null);
+ for(const date of ['2026-12-29','2026-12-30','2026-12-31','2027-01-01']){
+  assert.equal(lifecycle.packageLifecycleStatus(rows,enabled,date),'active');
+  assert.equal(periods.effectivePackagePrice(rows,enabled,date,'MY').sellingPrice,199);
+ }
+ assert.equal(periods.effectivePackagePrice(rows,enabled,'2027-01-02','MY').sellingPrice,210);
+ assert.equal(periods.effectivePackagePrice(rows,enabled,'2027-01-16','MY').sellingPrice,230);
+ assert.equal(lifecycle.packageLifecycleStatus(rows,enabled,'2027-02-01'),'expired');
+ assert.equal(lifecycle.packageLifecycleStatus(rows,{...enabled,_packageEnded:true},'2026-12-29'),'expired');
+ assert.equal(periods.effectivePackagePrice([january,{...dday,effectiveFrom:'2026-12-28'}],enabled,'2026-12-29','MY'),null);
+ const replacement=[january,{...dday,effectiveFrom:'2026-12-30'}];
+ assert.equal(periods.effectivePackagePrice(replacement,enabled,'2026-12-29','MY'),null);
+ assert.equal(periods.effectivePackagePrice(replacement,enabled,'2026-12-30','MY').sellingPrice,199);
 });
