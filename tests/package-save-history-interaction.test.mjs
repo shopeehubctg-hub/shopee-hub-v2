@@ -261,3 +261,42 @@ async function verifySavedNormalFragments(t, promotionType, hasAdditionalMarketM
 test('adding a Campaign month preserves saved Normal fragments and per-market prices', t => verifySavedNormalFragments(t,'monthly'));
 test('saving finite custom dates retains separate Normal ranges and their prices', t => verifySavedNormalFragments(t,'custom'));
 test('saving cannot silently drop a month stored only in another market', t => verifySavedNormalFragments(t,'monthly',true));
+
+test('a saved same-price package clips January D-Day when December is removed',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-16T04:00:00Z')});
+  const dom=new JSDOM('<div id="root"></div>',{url:'https://local.test/'});
+  const values={window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,
+    Event:dom.window.Event,MouseEvent:dom.window.MouseEvent,IS_REACT_ACT_ENVIRONMENT:true};
+  const previous=Object.fromEntries([...Object.keys(values),'fetch'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
+  for(const [key,value] of Object.entries(values))Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});
+  const price=(priceType,promotionType,effectiveFrom,effectiveTo)=>({market:'MY',priceType,promotionType,effectiveFrom,effectiveTo,originalPrice:100,sellingPrice:80});
+  const schedules=[price('non_campaign','monthly','2026-12-20','2026-12-31'),
+    price('non_campaign','monthly','2027-01-01','2027-01-31'),price('campaign','custom','2026-12-29','2027-01-01')];
+  const item={id:'uniform',storeId:'store',market:'MY',packageSku:'UNIFORM',name:'Uniform',status:'scheduled',version:1,
+    promotionType:'monthly',samePricing:true,originalPrice:10000,sellingPrice:8000,effectiveFrom:'2026-12-20',
+    effectiveTo:'2027-01-31',priceSchedules:schedules,history:[],platforms:[{platform:'Shopee',packageSku:'UNIFORM'}],
+    components:[{inventorySku:'ITEM',name:'Item',quantity:1,kind:'product'}]};
+  let result;
+  globalThis.fetch=async (_url,options={})=>options.method==='POST'?(result=JSON.parse(options.body),
+    {ok:true,json:async()=>({packageId:'uniform',version:2})}):
+    {ok:true,json:async()=>({packages:[item],source:'database',canDelete:false})};
+  const {createRoot}=await import('react-dom/client');
+  const root=createRoot(document.getElementById('root'));
+  try{
+    await act(async()=>root.render(React.createElement(PackageControl,{storeId:'store',storeName:'Store'})));
+    const edit=[...document.querySelectorAll('button')].find(button=>button.textContent==='Edit / Modify');
+    await act(async()=>edit.click());
+    const december=document.querySelector('.selling-month-picker button[aria-label="December 2026"]');
+    await act(async()=>december.click());
+    const save=[...document.querySelectorAll('button')].find(button=>button.textContent==='Save Changes');
+    await act(async()=>save.click());
+    assert.ok(result,document.querySelector('.package-error-popout')?.textContent);
+    assert.deepEqual(result.priceSchedules.map(line=>[line.priceType,line.effectiveFrom,line.effectiveTo]),[
+      ['non_campaign','2027-01-01','2027-01-31'],['campaign','2027-01-01','2027-01-01'],
+    ]);
+  }finally{
+    await act(async()=>root.unmount());
+    for(const [key,descriptor] of Object.entries(previous)){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];}
+    dom.window.close();
+  }
+});

@@ -821,10 +821,14 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       if (editingPackageId) {
         const retained=originalCampaignSchedules.current.filter(line=>line.market===market);
         if (form.samePricing) {
-          const stillSelected=monthlySchedule?retained.filter(line=>{
+          const removedMonths=monthlySchedule?savedDateOrigin?.normalMonths.filter(month=>!nonCampaignMonths.includes(month))??[]:[];
+          const stillSelected=retained.flatMap(line=>{
             const month=campaignPeriodMonth(line.effectiveFrom,line.effectiveTo??"");
-            return !savedDateOrigin?.normalMonths.includes(month)||nonCampaignMonths.includes(month);
-          }):retained;
+            if(removedMonths.includes(month))return [];
+            return removedMonths.includes(line.effectiveFrom.slice(0,7))&&nonCampaignMonths.includes(month)
+              ? [{...line,effectiveFrom:monthDates(month).from}]
+              : [line];
+          });
           if (stillSelected.length) stillSelected.forEach(line=>schedules.push({...line,originalPrice:campaignOriginal,sellingPrice:campaignSelling}));
           else normalLines.forEach(line=>schedules.push({...line,priceType:"campaign"}));
           return;
