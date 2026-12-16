@@ -14,6 +14,7 @@ export type CreateDraftData = {
   grid: CreateDraftGrid;
   shared: CreateDraftSchedule;
   overrides: Record<string, CreateDraftSchedule>;
+  separateSchedules?: boolean;
   media: CreateDraftMedia;
   calculator?: CalculatorBatch;
   journal?: BatchSaveJournal;

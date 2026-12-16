@@ -100,18 +100,23 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
  const draftKey=draftOwner?createDraftKey(draftOwner,storeId,calculatorBatch?'calculator':'packages'):undefined;
  const reviewKey=calculatorBatch && 'calculator-review:'+calculatorBatch.id;
  type Schedule = CreateDraftSchedule;
- const [restored]=useState(()=>readBatchSession<{shared?:Schedule;overrides?:Record<string,Schedule>;rows?:BatchPackage[]}>(reviewKey));
+ const [restored]=useState(()=>readBatchSession<{shared?:Schedule;overrides?:Record<string,Schedule>;separateSchedules?:boolean;rows?:BatchPackage[]}>(reviewKey));
  const [shared,setShared]=useState<Schedule>(initialDraft?.shared??restored?.shared??{dates:blankDates(true),mode:'split_normal',source:''});
  const [overrides,setOverrides]=useState<Record<string,Schedule>>(()=>initialDraft?.overrides??restored?.overrides??Object.fromEntries(
   (restored?.rows??[]).flatMap<[string,Schedule]>(row=>row.dates?[[row.id,{dates:row.dates,mode:row.pricingMode??'split_normal',source:row.priceApplication?.sourcePeriod??''}]]:[])
  ));
+ const [separateSchedules,setSeparateSchedules]=useState(()=>(initialDraft?initialDraft.separateSchedules:restored?.separateSchedules)
+  ??calculatorBatch?.entries.some(entry=>Boolean(overrides[entry.requestId]))??false);
+ const [schedulePackageId,setSchedulePackageId]=useState('');
+ const useOverrides=!calculatorBatch||separateSchedules;
+ const effectiveSchedule=useCallback((id:string)=>(useOverrides?overrides[id]:undefined)??shared,[useOverrides,overrides,shared]);
  const [grid,setGrid]=useState<PackageGridPreview>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[showGridErrors,setShowGridErrors]=useState(false);
  const [savingDraft,setSavingDraft]=useState(false);
  const [journalRows,setRows]=useState<BatchPackage[]>(initialDraft?.journal?.rows??[]),[dirty,setDirty]=useState(!!calculatorBatch&&!initialDraft),[expanded,setExpanded]=useState<string|null>(null);
  const [journal,setJournal]=useState<BatchSaveJournal|null>(initialDraft?.journal??null),[failure,setFailure]=useState<BatchSaveJournal|null>(null),[individualDates,setIndividualDates]=useState(false);
  const applySchedule=useCallback((row:BatchPackage):BatchPackage=>{
-  const schedule=overrides[row.id]??shared;
+  const schedule=effectiveSchedule(row.id);
   const {dates,source}=schedule;
   const pricingMode=scheduleMode(schedule);
   const priceSource=dates.compact?uniformSource(schedule):source;
@@ -124,7 +129,7 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
    ? Object.fromEntries(Object.entries(row.prices).map(([market,price])=>[market,{...price,campaign:''}]))
    : row.prices;
   return {...row,prices,pricingMode,dates};
- },[overrides,shared]);
+ },[effectiveSchedule]);
  const today=marketDate(defaultMarket);
  const datesEditor=(dates:BatchDates,onChange:(dates:BatchDates)=>void,showCampaign:boolean)=>dates.compact
   ? <PackageSellingSchedule value={dates} onChange={onChange} today={today} showCampaign={showCampaign}/>
@@ -192,11 +197,11 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   setMedia(current=>({...current,[id]:{...(current[id]??{project:'',images:{}}),...patch}}));
  };
  const saving=useRef(false),editorRef=useRef<HTMLDivElement>(null),submitRef=useRef<HTMLButtonElement>(null),journalKey=calculatorBatch ? `shopeehub:calculator-save:${calculatorBatch.owner}:${storeId}` : `shopeehub:batch-save:${storeId}`;
- useEffect(()=>{if(!journal)writeBatchSession(reviewKey,{shared,overrides});},[reviewKey,shared,overrides,journal]);
+ useEffect(()=>{if(!journal)writeBatchSession(reviewKey,{shared,overrides,separateSchedules});},[reviewKey,shared,overrides,separateSchedules,journal]);
  const persist=async(value:BatchSaveJournal)=>{
   if(savedDraft.current && draftKey){
    const {grid}=savedDraft.current;
-   savedDraft.current=await writeCreateDraft(draftKey,{grid,shared,overrides,media,calculator:calculatorBatch,journal:value},savedDraft.current.revision,!value.active);
+   savedDraft.current=await writeCreateDraft(draftKey,{grid,shared,overrides,separateSchedules,media,calculator:calculatorBatch,journal:value},savedDraft.current.revision,!value.active);
   }else sessionStorage.setItem(journalKey,JSON.stringify(value));
   setJournal(value);
  };
@@ -205,7 +210,7 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   saving.current=true;setBusy(true);setSavingDraft(true);setError('');
   try {
    savedDraft.current=await writeCreateDraft(draftKey,{
-    grid:gridDraft.current,shared,overrides,calculator:calculatorBatch,
+    grid:gridDraft.current,shared,overrides,separateSchedules,calculator:calculatorBatch,
     media:Object.fromEntries(Object.entries(media).filter(([,choice])=>choice.project).map(([id,choice])=>[id,{project:choice.project,images:{}}])),
    },savedDraft.current?.revision);
    setDirty(false);onExit('Draft saved on this device. Select images when you resume.');
@@ -336,16 +341,20 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   return rows;
  };
  const setSchedule=(update:React.SetStateAction<Schedule>)=>{setShared(update);setDirty(true);setError('');};
+ const setPackageSchedule=(id:string,value:Schedule)=>{
+  setOverrides(current=>({...current,[id]:structuredClone(value)}));
+  setDirty(true);setError('');
+ };
  const priceUse=useCallback((id:string):GridPriceUse=>{
-  const schedule=overrides[id]??shared;
+  const schedule=effectiveSchedule(id);
   const {dates}=schedule;
   const mode=scheduleMode(schedule);
   if(compactSamePrice(schedule))return {campaign:false,late:false,normalLabel:'Discounted Price',discountedFrom:uniformSource(schedule)};
   if(mode==='normal_campaign')return {campaign:hasBatchCampaign(dates),late:false,normalLabel:'Normal Day Price'};
   if(!dates.compact)return {campaign:true,late:true};
   return {campaign:hasBatchCampaign(dates),late:true};
- },[overrides,shared]);
- const scheduleFields=(value:Schedule,onChange:(value:Schedule)=>void,heading?:ReactNode)=>{
+ },[effectiveSchedule]);
+ const scheduleFields=(value:Schedule,onChange:(value:Schedule)=>void,heading?:ReactNode,key?:string)=>{
   const compact=value.dates.compact;
   const mode=scheduleMode(value);
   const periodMode=isEarlyBird(value.dates)?'normal_campaign':'split_normal';
@@ -365,29 +374,51 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
    </label>}
   </div>;
   const updateDates=(dates:BatchDates)=>onChange({...value,dates,mode:mode==='uniform'?'uniform':isEarlyBird(dates)?'normal_campaign':'split_normal'});
-  return <fieldset className="batch-schedule" disabled={busy}>
+  return <fieldset className="batch-schedule" disabled={busy} key={key}>
    {compact?<PackageSellingSchedule value={value.dates} onChange={updateDates} today={today} showCampaign={mode!=='uniform'} heading={heading} pricing={pricingOptions}/>
     : <>{heading}{datesEditor(value.dates,updateDates,mode!=='uniform')}{pricingOptions}</>}
   </fieldset>;
  };
- const schedules=[shared,...Object.values(overrides)];
+ const schedulePackages=grid?.rows??calculatorBatch?.entries.map(entry=>({id:entry.requestId,name:entry.name}))??[];
+ const activeSchedulePackage=schedulePackages.find(row=>row.id===schedulePackageId)??schedulePackages[0];
+ const schedules=calculatorBatch?schedulePackages.map(row=>effectiveSchedule(row.id)):[shared,...Object.values(overrides)];
  const singlePriceGrid=schedules.every(compactSamePrice);
- const twoPricesGrid=scheduleMode(shared)==='normal_campaign'&&schedules.every(value=>
+ const hasTwoPriceSchedule=calculatorBatch?schedules.some(value=>scheduleMode(value)==='normal_campaign'):scheduleMode(shared)==='normal_campaign';
+ const twoPricesGrid=hasTwoPriceSchedule&&schedules.every(value=>
   scheduleMode(value)==='normal_campaign'||compactSamePrice(value));
  return <section className="batch-workspace"><header><div><p className="kicker">{staging?"STAGING · ":""}{storeName}</p><h2>{calculatorBatch?'Create Packages from Calculator':'Create Packages'}</h2></div><button className="batch-secondary" type="button" disabled={busy} onClick={exit}>Back to Packages</button></header>
  {!journal&&<>
   <section className="batch-create-section batch-schedule-section" aria-labelledby="batch-dates-title">
-   {scheduleFields(shared,setSchedule,<h3 id="batch-dates-title">Selling Schedule</h3>)}
-   {rows.length>0&&<details className="batch-schedule-exceptions">
+   {calculatorBatch&&<div className="batch-schedule-settings">
+    <label className="batch-schedule-switch">
+     <input type="checkbox" role="switch" checked={separateSchedules} disabled={busy}
+      aria-describedby="batch-schedule-scope" onChange={event=>{
+       setSeparateSchedules(event.currentTarget.checked);setDirty(true);setError('');
+      }}/>
+     <span>Set Different Schedule for Different Packages</span>
+    </label>
+    <span id="batch-schedule-scope" className="batch-muted">
+     {separateSchedules?'Edit each package’s schedule.':'One schedule applies to all packages.'}
+    </span>
+    {separateSchedules&&activeSchedulePackage&&<label className="batch-schedule-package">
+     Package
+     <select value={activeSchedulePackage.id} disabled={busy}
+      onChange={event=>setSchedulePackageId(event.currentTarget.value)}>
+      {schedulePackages.map((row,index)=><option key={row.id} value={row.id}>{row.name||`Package ${index+1}`}</option>)}
+     </select>
+    </label>}
+   </div>}
+   {calculatorBatch&&separateSchedules&&activeSchedulePackage
+    ? scheduleFields(effectiveSchedule(activeSchedulePackage.id),value=>setPackageSchedule(activeSchedulePackage.id,value),
+      <h3 id="batch-dates-title">Selling Schedule</h3>,activeSchedulePackage.id)
+    : scheduleFields(shared,setSchedule,<h3 id="batch-dates-title">Selling Schedule</h3>,'shared')}
+   {!calculatorBatch&&rows.length>0&&<details className="batch-schedule-exceptions">
     <summary>Per-package schedules{Object.keys(overrides).length>0?` · ${Object.keys(overrides).length} customized`:""}</summary>
     {rows.map(row=>{
      const override=overrides[row.id];
      return <details className="batch-row-date" key={row.id}>
       <summary>{row.name||"Unnamed package"} · {override?"Custom schedule":"Shared schedule"}</summary>
-      {override?<>{scheduleFields(override,value=>{
-       setOverrides(current=>({...current,[row.id]:value}));
-       setDirty(true);setError('');
-      })}
+      {override?<>{scheduleFields(override,value=>setPackageSchedule(row.id,value))}
       <button type="button" className="batch-text-button" disabled={busy} onClick={()=>{
        setOverrides(current=>Object.fromEntries(Object.entries(current).filter(([id])=>id!==row.id)));
        setDirty(true);setError('');
