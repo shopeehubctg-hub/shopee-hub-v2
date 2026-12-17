@@ -29,13 +29,13 @@
 .protection-expiry-alert[data-status="expired"] strong { color: var(--red); }
 
 .protection-table { table-layout: fixed; }
-.protection-table col:nth-child(1) { width: 12%; }
-.protection-table col:nth-child(2) { width: 16%; }
+.protection-table col:nth-child(1) { width: 13%; }
+.protection-table col:nth-child(2) { width: 14%; }
 .protection-table col:nth-child(3),
 .protection-table col:nth-child(4),
 .protection-table col:nth-child(7) { width: 11%; }
 .protection-table col:nth-child(5) { width: 7%; }
-.protection-table col:nth-child(6) { width: 19%; }
+.protection-table col:nth-child(6) { width: 20%; }
 .protection-table col:nth-child(8) { width: 13%; }
 
 .protection-case-id, .protection-outcomes-inline { display: flex; align-items: center; gap: 5px; }
@@ -55,7 +55,16 @@
   cursor: pointer;
 }
 .protection-case-toggle:is(:hover, [aria-expanded="true"]) { background: var(--paper); border-color: var(--line); }
-.protection-rejected-count { color: var(--red); font-size: 11px; font-weight: 700; }
+.protection-bulk-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  color: var(--ink);
+  font-size: 12px;
+}
+.protection-bulk-toolbar label { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
 .protection-listing-unknown { display: block; }
 
 .protection-table .protection-case-open td { background: #f2f7f9; }
@@ -65,7 +74,7 @@
 }
 .protection-detail-toolbar td > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .protection-detail-toolbar label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 700; }
-.protection-detail-toolbar button {
+.protection-detail-toolbar button, .protection-bulk-toolbar button {
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -75,7 +84,7 @@
   font-weight: 700;
   cursor: pointer;
 }
-.protection-detail-toolbar button:disabled { cursor: default; opacity: .55; }
+.protection-detail-toolbar button:disabled, .protection-bulk-toolbar button:disabled { cursor: default; opacity: .55; }
 .protection-table .protection-detail-labels th { padding-block: 7px; background: var(--paper); font-size: 11px; }
 .protection-table .protection-listing-row td { padding-block: 7px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .protection-listing-row a { color: var(--navy); text-underline-offset: 2px; }

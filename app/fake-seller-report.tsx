@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useState } from "react";
 import { marketDate } from "./markets";
-import { reportedListingApprovals, reportedListingsCsv, reportedSellerCount, reportedShop, trademarkExpiry,
+import { reportedListingApprovals, reportedCasesCsv, reportedSellerCount, reportedShop, trademarkExpiry,
   type FakeSellerHistoryCase, type FakeSellerHistoryLink } from "./fake-seller-history";
 import "./fake-seller-report.css";
 
@@ -12,12 +12,15 @@ const statusTone: Record<string, string> = {
 const caseStatuses = ["Approved", "Partially Approved", "Rejected", "Under Review"];
 const listingStatus = (link: FakeSellerHistoryLink) => link.reviewStatus ?? (link.pendingDetails ? "Pending" : "Unavailable");
 
-function downloadListings(caseId: string, links: FakeSellerHistoryLink[]) {
-  const file = new Blob([reportedListingsCsv(caseId,links)],{type:"text/csv;charset=utf-8"});
+const caseKey = (item: FakeSellerHistoryCase) => JSON.stringify([item.caseId,item.brand,item.storeName]);
+const selectionKey = (item: FakeSellerHistoryCase, link: FakeSellerHistoryLink) => JSON.stringify([caseKey(item),link.url]);
+
+function downloadListings(cases: {caseId:string;links:FakeSellerHistoryLink[]}[], name: string) {
+  const file = new Blob([reportedCasesCsv(cases)],{type:"text/csv;charset=utf-8"});
   const url = URL.createObjectURL(file);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `fake-seller-case-${caseId}-listings.csv`;
+  anchor.download = name;
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url),1000);
 }
@@ -78,6 +81,19 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
     (range === "all" || (rangeStart !== null && item.createdOn !== null && Date.parse(item.createdOn) >= rangeStart)) &&
     `${item.caseId} ${item.brand} ${item.storeName ?? ""}`.toLowerCase().includes(text));
   const links = filtered.flatMap(item => item.links);
+  const visibleKeys=filtered.flatMap(item=>item.links.map(link=>selectionKey(item,link)));
+  const visibleSelected=visibleKeys.filter(key=>selectedLinks.has(key)).length;
+  const selectedCases=cases.flatMap(item=>{
+    const links=item.links.filter(link=>selectedLinks.has(selectionKey(item,link)));
+    return links.length?[{caseId:item.caseId,links}]:[];
+  });
+  const selectKeys = (keys: readonly string[], checked: boolean) => setSelectedLinks(current=>{
+    const next = new Set(current);
+    for (const key of keys) {
+      if (checked) next.add(key); else next.delete(key);
+    }
+    return next;
+  });
   const outcomeCounts = caseStatuses.map(label => ({ label, count: filtered.filter(item => item.status === label).length }));
   const partialRejected = reportedListingApprovals(filtered.flatMap(item => item.status === "Partially Approved" ? item.links : [])).rejected;
   const today = marketDate("MY");
@@ -127,7 +143,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
         <div><p className="kicker">CASE OUTCOME</p><h3>Enforcement Result</h3></div>
         {outcomeCounts.map(({ label, count }) => <div className="outcome" key={label}>
           <div className="protection-outcomes-inline"><span className={`case-status ${statusTone[label]}`}>{label}</span>
-            {label === "Partially Approved" && count > 0 && <span className="protection-rejected-count">{partialRejected} Rejected Listings</span>}</div>
+            {label === "Partially Approved" && count > 0 && <span className="case-status rejected">{partialRejected} Rejected Listings</span>}</div>
           <b>{count}</b><small>{count === 1 ? "case" : "cases"}</small>
           <i aria-hidden="true"><span style={{ width: filtered.length ? `${count / filtered.length * 100}%` : "0%" }}/></i>
         </div>)}
@@ -147,23 +163,35 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
               placeholder="Search case or brand"/>
           </div>
         </div>
+        {filtered.length>0&&<div className="protection-bulk-toolbar">
+          <label><input type="checkbox" checked={visibleKeys.length>0&&visibleSelected===visibleKeys.length}
+            ref={node=>{if(node)node.indeterminate=visibleSelected>0&&visibleSelected<visibleKeys.length;}}
+            onChange={event=>selectKeys(visibleKeys,event.target.checked)}/> Select All Cases</label>
+          <span aria-live="polite">{selectedLinks.size} Listings Selected{selectedCases.length>0&&` Across ${selectedCases.length} Cases`}</span>
+          <button type="button" disabled={!selectedCases.length} onClick={()=>downloadListings(selectedCases,"fake-seller-selected-listings.csv")}>Export Selected CSV</button>
+        </div>}
         <div className="card table-card" role="region" aria-label="Fake Seller Case History" tabIndex={0}><table className="protection-table">
           <colgroup><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
           <thead><tr><th scope="col">Case ID</th><th scope="col">Brand / Project</th><th scope="col">Submitted</th>
             <th scope="col">Fake Sellers</th><th scope="col">Listings</th><th scope="col">Result</th>
             <th scope="col">Approved Listings</th><th scope="col">Trademark Registration No.</th></tr></thead>
           {filtered.map((item, index) => {
-            const key = JSON.stringify([item.caseId, item.brand, item.storeName]);
+            const key = caseKey(item);
             const expandedId = `fake-seller-listings-${index}`;
             const open = key === openCase;
             const {approved, rejected, unknown} = reportedListingApprovals(item.links);
-            const selected = open ? item.links.filter(link => selectedLinks.has(link.url)) : [];
+            const selected = item.links.filter(link => selectedLinks.has(selectionKey(item,link)));
+            const selectCase = (checked:boolean) => selectKeys(item.links.map(link=>selectionKey(item,link)),checked);
             return <Fragment key={key}>
               <tbody><tr className={open ? "protection-case-open" : undefined}>
                 <td><div className="protection-case-id">
+                  <input type="checkbox" aria-label={`Select All Listings for Case ${item.caseId}`}
+                    checked={selected.length===item.links.length}
+                    ref={node=>{if(node)node.indeterminate=selected.length>0&&selected.length<item.links.length;}}
+                    onChange={event=>selectCase(event.target.checked)}/>
                   <button type="button" className="protection-case-toggle" aria-expanded={open} aria-controls={expandedId}
                     aria-label={`${open ? "Collapse" : "Expand"} Case ${item.caseId} Listings`}
-                    onClick={() => {setOpenCase(open ? "" : key); setSelectedLinks(new Set());}}>
+                    onClick={() => setOpenCase(open ? "" : key)}>
                     <span aria-hidden="true">{open ? "▾" : "▸"}</span>
                   </button>
                   <b>#{item.caseId}</b>
@@ -175,7 +203,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
                 <td>
                   <div className="protection-outcomes-inline">
                     <span className={`case-status ${statusTone[item.status ?? ""] ?? "review"}`}>{item.status ?? "Unavailable"}</span>
-                    {item.status === "Partially Approved" && <span className="protection-rejected-count">{rejected} Rejected{unknown > 0 ? " Confirmed" : ""}</span>}
+                    {item.status === "Partially Approved" && <span className="case-status rejected" title={unknown ? "Confirmed rejected listings" : "Rejected listings"}>{rejected} Rejected</span>}
                   </div>
                   {item.observedOn && <small>Checked {dateLabel(item.observedOn)}</small>}
                 </td>
@@ -191,9 +219,9 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
                     <div>
                       <label><input type="checkbox" checked={selected.length === item.links.length && item.links.length > 0}
                         ref={node => {if (node) node.indeterminate = selected.length > 0 && selected.length < item.links.length;}}
-                        onChange={event => setSelectedLinks(event.target.checked ? new Set(item.links.map(link=>link.url)) : new Set())}/> Select All</label>
+                        onChange={event => selectCase(event.target.checked)}/> Select All</label>
                       <span>{selected.length} of {item.links.length} Selected</span>
-                      <button type="button" disabled={!selected.length} onClick={() => downloadListings(item.caseId,selected)}>Export CSV</button>
+                      <button type="button" disabled={!selected.length} onClick={() => downloadListings([{caseId:item.caseId,links:selected}],`fake-seller-case-${item.caseId}-listings.csv`)}>Export CSV</button>
                     </div>
                   </td></tr>
                   <tr className="protection-detail-labels"><th scope="col">Select</th><th scope="col">Shop Name</th>
@@ -204,14 +232,8 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
                     const review = listingStatus(link);
                     return <tr className="protection-listing-row" key={link.url}>
                       <td><input type="checkbox" aria-label={`Select Listing ${link.productId ?? index+1}`}
-                        checked={selectedLinks.has(link.url)} onChange={event=>{
-                          const checked = event.target.checked;
-                          setSelectedLinks(current=>{
-                            const next = new Set(current);
-                            if (checked) next.add(link.url); else next.delete(link.url);
-                            return next;
-                          });
-                        }}/></td>
+                        checked={selectedLinks.has(selectionKey(item,link))}
+                        onChange={event=>selectKeys([selectionKey(item,link)],event.target.checked)}/></td>
                       <td>{link.shopName ?? "—"}</td><td>{link.shopId ?? "—"}</td><td>{link.productId ?? "—"}</td>
                       <td colSpan={2}><a className="protection-listing-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.url}</a></td>
                       <td><span className={`case-status ${statusTone[review] ?? "review"}`}>{review}</span></td>

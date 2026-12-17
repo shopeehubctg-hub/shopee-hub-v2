@@ -43,8 +43,12 @@ export function trademarkExpiry(expiresOn: string, today: string) {
 }
 
 export function reportedListingsCsv(caseId: string, links: readonly FakeSellerHistoryLink[]) {
+  return reportedCasesCsv([{caseId,links}]);
+}
+
+export function reportedCasesCsv(cases: readonly {caseId:string;links:readonly FakeSellerHistoryLink[]}[]) {
   const rows = [["Case ID","Shop Name","Shop ID","Product ID","Listing Link","Shop Link","Review Status"]];
-  for (const link of links) {
+  for (const {caseId,links} of cases) for (const link of links) {
     const shop = reportedShop(link.url);
     rows.push([caseId,link.shopName ?? "",link.shopId ?? "",link.productId ?? "",
       safeFakeSellerLink(link.url) ?? "",shop?.href ?? "",link.reviewStatus ?? ""]);
