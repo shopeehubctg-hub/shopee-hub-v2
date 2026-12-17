@@ -746,7 +746,8 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
 
   function updatePrice(market:MarketName,key:keyof MarketPrices,value:string,fromMatrix=false) {
     setForm(current=>{
-      const splitLegacy=fromMatrix&&!current.samePricing&&current.pricingMode==="normal_campaign"&&key==="normalLateSelling";
+      const splitLegacy=fromMatrix&&!current.samePricing&&current.pricingMode==="normal_campaign"&&
+        (key==="nonCampaignSelling"||key==="normalLateSelling");
       const prices=splitLegacy?Object.fromEntries(MARKET_CODES.map(code=>[
         code,{...current.prices[code],normalLateSelling:current.prices[code].nonCampaignSelling},
       ])) as Record<MarketName,MarketPrices>:current.prices;

@@ -100,6 +100,14 @@ test('Edit keeps started origins read-only, offers End Date, and leaves future/d
   assert.equal(submissions[1].normalMonthlyRule,null);
   assert.equal(submissions[1].priceSchedules.find(row=>row.priceType==='campaign').originalPrice,'115');
   await open('Started');
+  await setPrice('MY','nonCampaignSelling','83');
+  assert.equal(price('MY','normalLateSelling').value,'90');
+  await click('Save Changes');
+  assert.equal(submissions.length,3,doc.querySelector('.package-error-popout')?.textContent);
+  assert.deepEqual(submissions[2].normalMonthlyRule.prices.MY,{
+   early:{originalPrice:120,sellingPrice:83},late:{originalPrice:120,sellingPrice:90},
+  });
+  await open('Started');
   await act(async()=>doc.querySelectorAll('.market-selector input')[1].click());
   await setPrice('SG','nonCampaignOriginal','140');
   await setPrice('SG','nonCampaignSelling','110');
@@ -107,21 +115,21 @@ test('Edit keeps started origins read-only, offers End Date, and leaves future/d
   await setPrice('SG','campaignSelling','100');
   await setPrice('MY','normalLateSelling','80');
   await click('Save Changes');
-  assert.equal(submissions.length,3,doc.querySelector('.package-error-popout')?.textContent);
-  assert.equal(submissions[2].pricingMode,'split_normal');
-  assert.deepEqual(submissions[2].normalMonthlyRule.prices,{
+  assert.equal(submissions.length,4,doc.querySelector('.package-error-popout')?.textContent);
+  assert.equal(submissions[3].pricingMode,'split_normal');
+  assert.deepEqual(submissions[3].normalMonthlyRule.prices,{
    MY:{early:{originalPrice:120,sellingPrice:90},late:{originalPrice:120,sellingPrice:80}},
    SG:{early:{originalPrice:140,sellingPrice:110},late:{originalPrice:140,sellingPrice:105}},
   });
-  assert.deepEqual(submissions[2].priceSchedules.filter(row=>row.priceType==='campaign').map(row=>[row.market,row.originalPrice]),
+  assert.deepEqual(submissions[3].priceSchedules.filter(row=>row.priceType==='campaign').map(row=>[row.market,row.originalPrice]),
    [['MY','115'],['SG','140']]);
   await open('No Campaign');
   assert.equal(price('MY','campaignSelling').required,false);
   await setPrice('MY','campaignSelling','70');
   await click('Save Changes');
-  assert.equal(submissions.length,4,doc.querySelector('.package-error-popout')?.textContent);
-  assert.equal(submissions[3].campaignDisabled,true);
-  assert.ok(submissions[3].priceSchedules.every(row=>row.priceType==='non_campaign'));
+  assert.equal(submissions.length,5,doc.querySelector('.package-error-popout')?.textContent);
+  assert.equal(submissions[4].campaignDisabled,true);
+  assert.ok(submissions[4].priceSchedules.every(row=>row.priceType==='non_campaign'));
   // All Stores uses each row's owning store, even though all price cards are MY.
   await act(async()=>root.render(React.createElement(PackageControl,{storeId:'all',storeName:'All Stores'})));
   await click('List View');
