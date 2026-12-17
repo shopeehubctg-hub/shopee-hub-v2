@@ -568,3 +568,9 @@ body{background:var(--paper);color:var(--ink)}
 .package-edit-footer .form-actions{align-items:center;margin:0}
 .package-queued-images{font-size:12px;font-weight:600;color:#53636e;white-space:nowrap}
 @media(max-width:520px){.package-edit-footer .form-actions{gap:6px}.package-queued-images{margin-inline-start:auto}}
+
+/* Dashboard titles use title case while saved store and package names retain their spelling. */
+.app-shell .workspace :is(h1,h2):not(.dashboard-store-title),
+.app-shell .workspace :is(.page-title,.protection-breakdown,.protection-list-head,.ad-total-heading,.ad-topup-heading,.campaign-heading,.directory-heading) :is(h3,h4) {
+  text-transform: capitalize;
+}

@@ -491,7 +491,7 @@ export default function Home() {
   if (!data && !loadError) return <DashboardLoading />;
   if (!data || !section || loadError) return <main className="login-shell"><section className="login-card" aria-busy={false}>
     <img src="/shopee-hub-logo-transparent.png" alt="ShopeeHub"/>
-    <h1>{loadError ? "Dashboard unavailable" : !data ? "Loading your dashboard…" : "No modules assigned"}</h1>
+    <h1>{loadError ? "Dashboard Unavailable" : !data ? "Loading Your Dashboard…" : "No Modules Assigned"}</h1>
     <p role={loadError ? "alert" : "status"}>{loadError || (!data ? "Preparing your account and workspace." : "Please contact your administrator to request access.")}</p>
     {loadError && <button onClick={()=>load()} disabled={loading}>Try again</button>}
     {(loadError || data) && <a href="/login">Back to sign in</a>}
@@ -516,7 +516,7 @@ export default function Home() {
 
     <section className="workspace">
       {section!=="permissions"&&section!==VOUCHER_PREVIEW_SECTION&&<header className="header">
-        <div>{section==="overview" ? <><h1>Overview</h1><p className="overview-context">{allStoresSelected ? "All Stores" : store?.name ?? "Selected Store"}{isStaging && <span data-environment="staging"> · STAGING</span>}</p></> : <><p className="kicker">{section==="account"?"SHOPEE HUB":"SHOPEE HUB PERFORMANCE"}{isStaging&&<span data-environment="staging"> · STAGING</span>}</p><h1>{section==="account"?"Account":section==="packages"&&!storeSelectionMade?"No Store Selected":allStoresSelected ? "All Stores" : (store?.name ?? (isStaging?"Selected Store":"J Packaging"))}</h1></>}</div>
+        <div>{section==="overview" ? <><h1>Overview</h1><p className="overview-context">{allStoresSelected ? "All Stores" : store?.name ?? "Selected Store"}{isStaging && <span data-environment="staging"> · STAGING</span>}</p></> : <><p className="kicker">{section==="account"?"SHOPEE HUB":"SHOPEE HUB PERFORMANCE"}{isStaging&&<span data-environment="staging"> · STAGING</span>}</p><h1 className={store?.name&&!allStoresSelected&&section!=="account"?"dashboard-store-title":undefined}>{section==="account"?"Account":section==="packages"&&!storeSelectionMade?"No Store Selected":allStoresSelected ? "All Stores" : (store?.name ?? (isStaging?"Selected Store":"J Packaging"))}</h1></>}</div>
         {section!=="account"&&<div className="toolbar">
           <StoreProjectSelector stores={data?.stores??[]} storeId={storeId} onSelect={selectStore} revision={dataRevision} projectEndpoint="/api/store-projects" hideMarketTabs={section==="packages"} placeholder={section==="packages"&&!storeSelectionMade}/>
           <button onClick={()=>load(storeId,true)} disabled={loading}>{loading?"Updating…":"Update data"}</button>

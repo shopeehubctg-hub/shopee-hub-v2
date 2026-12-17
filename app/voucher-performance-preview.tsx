@@ -1,20 +1,17 @@
 "use client";
 
 import {useEffect, useRef, useState} from "react";
-import {knownTotal, voucherTypes, type VoucherReport, type VoucherStore} from "./voucher-performance-data";
+import {knownTotal, type VoucherReport, type VoucherStore} from "./voucher-performance-data";
 import "./voucher-performance-preview.css";
 
 const monthFormatter = new Intl.DateTimeFormat("en-MY", {month: "short", year: "numeric", timeZone: "UTC"});
 const periodFormatter = new Intl.DateTimeFormat("en-MY", {day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kuala_Lumpur"});
-const openTimeFormatter = new Intl.DateTimeFormat("en-MY", {day: "numeric", month: "short", hour:"2-digit",
-  minute:"2-digit", hourCycle:"h23", timeZone:"Asia/Kuala_Lumpur"});
 const moneyFormatter = new Intl.NumberFormat("en-MY", {style: "currency", currency: "MYR", currencyDisplay: "narrowSymbol"});
 const dateFor = (month: string) => new Date(month + "-01T00:00:00Z");
 const monthName = (month: string) => monthFormatter.format(dateFor(month));
 const money = (cents: number | null) => cents === null ? "—" : moneyFormatter.format(cents / 100).replace(/\u00a0/g, " ");
 const savings = (halfCents: number | null) => money(halfCents === null ? null : Math.round(halfCents / 2));
 const count = (value: number | null) => value === null ? "—" : value.toLocaleString("en-MY");
-const typeLabels = {fixed: "Fixed amount", percentage: "Percentage", unknown: "Amount not recorded"};
 const pageSize = 12;
 
 function voucherPeriod(voucher: VoucherReport["vouchers"][number]) {
@@ -90,13 +87,13 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
             setUpcomingOnly(value => !value);
             setVoucherQuery("");
             setVisibleRows(pageSize);
-          }}>{upcomingOnly ? "Back to monthly performance" : "Upcoming vouchers"}
+          }}>{upcomingOnly ? "Back to Monthly Performance" : "Upcoming Vouchers"}
           {!upcomingOnly && current?.report && <span>{count(upcoming.length)}</span>}
         </button>
       </div>
       <div className="voucher-preview-filters" aria-label="Report filters">
-        {!upcomingOnly && <label>Issued in<select value={period} onChange={event => setPeriod(event.target.value)}>
-          <option value="all">All imported months</option>
+        {!upcomingOnly && <label>Issued In<select value={period} onChange={event => setPeriod(event.target.value)}>
+          <option value="all">All</option>
           {[...new Set([...months,...(period === "all" ? [] : [period])])].sort().reverse().map(month =>
             <option key={month} value={month}>{monthName(month)}</option>)}
         </select></label>}
@@ -104,9 +101,10 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
           <option value="all">All authorized stores</option>
           {stores.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
         </select></label>
-        <label>Voucher type<select value={type} onChange={event => setType(event.target.value)}>
-          <option value="all">All voucher types</option>
-          {voucherTypes.map(value => <option key={value} value={value}>{typeLabels[value]}</option>)}
+        <label>Voucher Type<select value={type} onChange={event => setType(event.target.value)}>
+          <option value="all">All Voucher Types</option>
+          <option value="fixed">Fixed Amount</option>
+          <option value="percentage">Percentage</option>
         </select></label>
       </div>
     </header>
@@ -125,7 +123,7 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
 
       <section className="voucher-preview-panel" aria-labelledby="voucher-monthly-title">
         <header className="voucher-preview-panel-head">
-          <div><h2 id="voucher-monthly-title">Monthly performance</h2><p>Choose a month to see its voucher details.</p></div>
+          <div><h2 id="voucher-monthly-title">Monthly Performance</h2><p>Choose a month to see its voucher details.</p></div>
           {partial && <details className="voucher-preview-coverage">
             <summary>Data coverage</summary>
             <p>Totals sum known values. A dash means the value is unavailable. Uses are cumulative by issuance month. Savings use customer usage × voucher value ÷ 2. Percentage vouchers need actual discount amounts.</p>
@@ -150,7 +148,8 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
                       detailHeading.current?.scrollIntoView({block:"start"});
                     });
                   }}>{monthName(month.month)} <span aria-hidden="true">›</span></button>
-                <small>{month.available ? `${month.storesReported}/${month.storesExpected} stores with data` : "No source records"}</small>
+                {!month.available ? <small>No Source Records</small> : store === "all" &&
+                  <small>{month.storesReported}/{month.storesExpected} Stores With Data</small>}
               </th>
               <td role="cell" data-label="Offers">{count(month.voucherTypes)}</td>
               <td role="cell" data-label="Issued">{count(month.issued)}</td>
@@ -167,7 +166,7 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
         <header className="voucher-preview-panel-head">
           <div>
             <h2 id="voucher-preview-detail-title" tabIndex={-1} ref={detailHeading}>
-              {upcomingOnly ? "Upcoming vouchers" : selectedMonth && `${monthName(selectedMonth.month)} vouchers`}
+              {upcomingOnly ? "Upcoming Vouchers" : selectedMonth && `${monthName(selectedMonth.month)} Vouchers`}
             </h2>
             <p>{count(matchingVouchers.length)} {matchingVouchers.length === 1 ? "offer" : "offers"}
               {upcomingOnly && <>{` · ${count(knownTotal(matchingVouchers.map(voucher=>voucher.issued)))} allocated`}</>}
@@ -193,9 +192,8 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
               {matchingVouchers.slice(0,visibleRows).map(voucher => <tr key={`${voucher.storeId}-${voucher.month}-${voucher.code}`} role="row">
                 <th scope="row" role="rowheader">
                   <span>{voucher.name}</span>
-                  <small>{voucher.store} · {voucher.code}</small>
+                  <small>{store === "all" && `${voucher.store} · `}{voucher.code}</small>
                   <small>{voucherPeriod(voucher)}</small>
-                  {upcomingOnly && voucher.availableFrom && <small>Opens {openTimeFormatter.format(new Date(voucher.availableFrom))} MYT</small>}
                 </th>
                 <td role="cell" data-label="Voucher Value">{voucher.faceValue || "—"}</td>
                 <td role="cell" data-label={upcomingOnly ? "Allocated quantity" : "Issued"}>{count(voucher.issued)}</td>
