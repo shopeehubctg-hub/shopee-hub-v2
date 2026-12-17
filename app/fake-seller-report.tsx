@@ -192,7 +192,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
             const key = caseKey(item);
             const expandedId = `fake-seller-listings-${index}`;
             const open = key === openCase;
-            const {approved, rejected, unknown} = reportedListingApprovals(item.links);
+            const {approved, unknown} = reportedListingApprovals(item.links);
             const selected = item.links.filter(link => selectedLinks.has(selectionKey(item,link)));
             const selectCase = (checked:boolean) => selectKeys(item.links.map(link=>selectionKey(item,link)),checked);
             return <Fragment key={key}>
@@ -214,10 +214,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
                 <td>{reportedSellerCount(item.links) ?? "—"}</td>
                 <td>{item.links.length}</td>
                 <td>
-                  <div className="protection-outcomes-inline">
-                    <span className={`case-status ${statusTone[item.status ?? ""] ?? "review"}`}>{item.status ?? "Unavailable"}</span>
-                    {item.status === "Partially Approved" && <span className="case-status rejected" title={unknown ? "Confirmed rejected listings" : "Rejected listings"}>{rejected} Rejected</span>}
-                  </div>
+                  <span className={`case-status ${statusTone[item.status ?? ""] ?? "review"}`}>{item.status ?? "Unavailable"}</span>
                   {item.observedOn && <small>Checked {dateLabel(item.observedOn)}</small>}
                 </td>
                 <td>

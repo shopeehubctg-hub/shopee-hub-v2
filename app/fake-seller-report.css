@@ -38,7 +38,7 @@
 .protection-table col:nth-child(6) { width: 20%; }
 .protection-table col:nth-child(8) { width: 13%; }
 
-.protection-case-id, .protection-outcomes-inline { display: flex; align-items: center; gap: 5px; }
+.protection-case-id { display: flex; align-items: center; gap: 5px; }
 .fake-seller-module .protection-breakdown { grid-template-columns: 1.2fr repeat(5, 1fr); }
 .outcome-rejected-listings i span { background: var(--red); }
 .protection-case-toggle {
