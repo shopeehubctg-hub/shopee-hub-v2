@@ -16,7 +16,7 @@ async function context() {
   const db = await getDb();
   const [member] = await db.select({
     id:customerUsers.id, tenantId:customerUsers.tenantId, role:customerUsers.role,
-    active:customerUsers.active, moduleAccessMode:customerUsers.moduleAccessMode,
+    active:customerUsers.active, moduleAccessMode:customerUsers.moduleAccessMode, permissionsVersion:customerUsers.permissionsVersion,
   }).from(customerUsers)
     .innerJoin(tenants,and(eq(tenants.id,customerUsers.tenantId),eq(tenants.active,true)))
     .where(and(eq(customerUsers.email,actor.email.toLowerCase()),eq(customerUsers.active,true))).limit(1);
@@ -73,26 +73,36 @@ export async function POST(request: Request) {
     if (ids.some(id=>!allowed.has(id))) return json({error:"One or more stores are outside your access."},403);
 
     const requested = sql.join(ids.map(id=>sql`${id}`),sql`, `);
-    const [result] = await db.execute<{registration_found:boolean;eligible_count:number}>(sql`
-      with registration as (
+    const [result] = await db.execute<{actor_allowed:boolean;registration_found:boolean;eligible_count:number}>(sql`
+      with actor as materialized (
+        select u.id,u.tenant_id from public.customer_users u
+        join public.tenants t on t.id=u.tenant_id and t.active
+        where u.id=${member.id} and u.tenant_id=${member.tenantId} and u.active and u.role='superadmin'
+          and u.permissions_version=${member.permissionsVersion}
+          and 'protection'=any(public.permission_effective_modules(u.tenant_id,u.id))
+        for share of u,t
+      ), registration as (
         select tenant_id,jurisdiction,trademark_id_key,version
         from private.trademark_registrations where tenant_id=${member.tenantId} and jurisdiction='MY'
           and trademark_id_key=${input.registrationKey}
         order by version desc limit 1
       ), targets as (
-        select id from public.stores where tenant_id=${member.tenantId} and id in (${requested})
-          and service_status='active' and platform in ('Shopee','Shopee MY')
-          and id = any(public.permission_effective_stores(${member.tenantId},${member.id}))
+        select s.id from public.stores s join actor a on a.tenant_id=s.tenant_id
+        where s.id in (${requested}) and s.service_status='active' and s.platform in ('Shopee','Shopee MY')
+          and s.id = any(public.permission_effective_stores(a.tenant_id,a.id))
       ), saved as (
         insert into private.trademark_store_assignments
           (tenant_id,jurisdiction,trademark_id_key,registration_version,store_id,assigned_by)
-        select r.tenant_id,r.jurisdiction,r.trademark_id_key,r.version,t.id,${member.id}
-        from registration r cross join targets t where (select count(*) from targets)=${ids.length}
+        select r.tenant_id,r.jurisdiction,r.trademark_id_key,r.version,t.id,a.id
+        from registration r join actor a on a.tenant_id=r.tenant_id cross join targets t
+        where (select count(*) from targets)=${ids.length}
         order by t.id on conflict (tenant_id,jurisdiction,trademark_id_key,store_id) do nothing
       )
-      select exists(select 1 from registration) as registration_found,(select count(*)::int from targets) as eligible_count
+      select exists(select 1 from actor) as actor_allowed,
+        exists(select 1 from registration) as registration_found,(select count(*)::int from targets) as eligible_count
     `);
-    if (!result?.registration_found) return json({error:"Registration not found."},404);
+    if (!result?.actor_allowed) return json({error:"Trademark settings access changed. Reload and try again."},403);
+    if (!result.registration_found) return json({error:"Registration not found."},404);
     if (result.eligible_count!==ids.length) return json({error:"Store access changed. Reload and try again."},409);
     return json({saved:true});
   } catch {
