@@ -329,6 +329,8 @@ test('January automatically uses four D-Day dates and a saved split package can 
     assert.doesNotMatch(january.textContent,/Use 4 days|Saved: 1 Jan 2027/);
     const matrix=document.querySelector('.package-price-matrix');
     assert.equal(matrix.querySelectorAll('input').length,4,'one market has four compact price fields');
+    assert.deepEqual([...matrix.querySelectorAll('tbody th')].map(cell=>cell.firstChild.textContent),
+      ['Original Price','Normal Day 1–15','Normal Day 16–31','Campaign Day']);
     assert.equal(matrix.querySelector('[data-price-field="nonCampaignOriginal"]').readOnly,true);
     assert.equal(matrix.querySelector('[data-price-field="normalLateSelling"]').value,'777');
     assert.match(matrix.querySelector('#package-price-late-dates').textContent,/16 Jan – 31 Jan 2027 · 16 Feb – 28 Feb 2027/);

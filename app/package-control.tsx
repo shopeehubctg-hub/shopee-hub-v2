@@ -744,21 +744,37 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       : [...current.markets,market]}));
   }
 
-  function updatePrice(market:MarketName,key:keyof ReturnType<typeof blankForm>["prices"]["MY"],value:string) {
-    setForm(current=>({...current,prices:{...current.prices,[market]:{...current.prices[market],[key]:value,...(current.samePricing&&key==="nonCampaignSelling"?{campaignSelling:value,normalLateSelling:value}:{}),...(current.pricingMode==="split_normal"&&key==="nonCampaignOriginal"?{campaignOriginal:value}:{})}}}));
+  function updatePrice(market:MarketName,key:keyof MarketPrices,value:string,fromMatrix=false) {
+    setForm(current=>{
+      const splitLegacy=fromMatrix&&!current.samePricing&&current.pricingMode==="normal_campaign"&&key==="normalLateSelling";
+      const prices=splitLegacy?Object.fromEntries(MARKET_CODES.map(code=>[
+        code,{...current.prices[code],normalLateSelling:current.prices[code].nonCampaignSelling},
+      ])) as Record<MarketName,MarketPrices>:current.prices;
+      const pricingMode=splitLegacy?"split_normal":current.pricingMode;
+      return {...current,pricingMode,prices:{...prices,[market]:{
+        ...prices[market],[key]:value,
+        ...(current.samePricing&&key==="nonCampaignSelling"?{campaignSelling:value,normalLateSelling:value}:{}),
+        ...((fromMatrix||pricingMode==="split_normal")&&key==="nonCampaignOriginal"?{campaignOriginal:value}:{}),
+      }}};
+    });
+  }
+
+  function campaignOriginalValue(prices:MarketPrices) {
+    return prices.campaignOriginal||(editingPackageId?prices.nonCampaignOriginal:"");
   }
 
   function renderPriceEditor() {
-    const split=form.pricingMode==="split_normal"&&!form.samePricing;
-    const showCampaignPrice=!form.samePricing&&campaignPriceActive;
-    const shownMarkets=editingPackageId?MARKET_CODES.filter(market=>form.markets.includes(market)):form.markets;
+    const matrix=Boolean(editingPackageId);
+    const split=!form.samePricing&&(matrix||form.pricingMode==="split_normal");
+    const showCampaignPrice=!form.samePricing&&(matrix||campaignPriceActive);
+    const shownMarkets=matrix?MARKET_CODES.filter(market=>form.markets.includes(market)):form.markets;
     const marketFields=shownMarkets.map(market=>{
       const locked=lockedMarkets.has(market);
       const prices=form.prices[market];
-      const separateCampaignOriginal=showCampaignPrice&&(
+      const separateCampaignOriginal=!matrix&&showCampaignPrice&&(
         (!split&&!locked)||Boolean(prices.campaignOriginal&&Number(prices.campaignOriginal)!==Number(prices.nonCampaignOriginal)));
       const samePrice=Boolean(prices.nonCampaignOriginal)&&Number(prices.nonCampaignOriginal)===Number(prices.nonCampaignSelling)
-        ||showCampaignPrice&&Boolean(prices.campaignOriginal)&&Number(prices.campaignOriginal)===Number(prices.campaignSelling);
+        ||campaignPriceActive&&showCampaignPrice&&Boolean(campaignOriginalValue(prices))&&Number(campaignOriginalValue(prices))===Number(prices.campaignSelling);
       return {market,locked,prices,separateCampaignOriginal,samePrice};
     });
     const lateDates=split&&monthlySchedule?nonCampaignMonths.flatMap(month=>{
@@ -766,14 +782,16 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       return normalMonthRanges(month).filter(range=>range.to>=lateStart)
         .map(range=>sellingDateRangeLabel(range.from>lateStart?range.from:lateStart,range.to));
     }).join(" · "):"";
-    type PriceField = { key:keyof MarketPrices; label:string; detail?:string };
+    type PriceField = { key:keyof MarketPrices; label:string; detail?:string; detailId?:string };
     const fields:PriceField[]=[
       {key:"nonCampaignOriginal",label:"Original Price"},
-      {key:"nonCampaignSelling",label:form.samePricing?"Discounted Price":split?"Normal Day · 1–15":"Normal Day Price"},
+      {key:"nonCampaignSelling",label:form.samePricing?"Discounted Price":matrix?"Normal Day 1–15":split?"Normal Day · 1–15":"Normal Day Price"},
     ];
-    if(split)fields.push({key:"normalLateSelling",label:"Normal Day · 16–Month End",detail:lateDates});
+    if(split)fields.push({key:"normalLateSelling",label:matrix?"Normal Day 16–31":"Normal Day · 16–Month End",
+      detail:lateDates,detailId:"package-price-late-dates"});
     if(marketFields.some(market=>market.separateCampaignOriginal))fields.push({key:"campaignOriginal",label:"Campaign Original Price"});
-    if(showCampaignPrice)fields.push({key:"campaignSelling",label:"Campaign Day Price"});
+    if(showCampaignPrice)fields.push({key:"campaignSelling",label:matrix?"Campaign Day":"Campaign Day Price",
+      ...(!campaignPriceActive?{detail:"Select Campaign dates to apply this price.",detailId:"package-price-campaign-dates"}:{})});
 
     function hasField(field:PriceField,market:typeof marketFields[number]) {
       return field.key!=="campaignOriginal"||market.separateCampaignOriginal;
@@ -781,12 +799,13 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
 
     function priceInput({key,label}:PriceField,{market,prices,locked,separateCampaignOriginal}:typeof marketFields[number],description?:string) {
       const readOnly=locked&&(key==="nonCampaignOriginal"||key==="campaignOriginal");
-      return <input aria-label={market+" "+label} data-price-field={key}
-        required readOnly={readOnly} aria-describedby={readOnly?"package-original-price-lock":description}
-        type="number" min=".01" step=".01" value={prices[key]} onChange={event=>{
+      const value=matrix&&key==="normalLateSelling"&&form.pricingMode==="normal_campaign"?prices.nonCampaignSelling:prices[key];
+      return <input aria-label={market+" "+(key==="campaignSelling"?"Campaign Day Price":label)} data-price-field={key}
+        required={key!=="campaignSelling"||campaignPriceActive} readOnly={readOnly} aria-describedby={readOnly?"package-original-price-lock":description}
+        type="number" min=".01" step=".01" value={value} onChange={event=>{
           const value=event.currentTarget.value;
-          updatePrice(market,key,value);
-          if(key==="nonCampaignOriginal"&&showCampaignPrice&&!separateCampaignOriginal&&!split)
+          updatePrice(market,key,value,matrix);
+          if(!matrix&&key==="nonCampaignOriginal"&&showCampaignPrice&&!separateCampaignOriginal&&!split)
             updatePrice(market,"campaignOriginal",value);
         }}/>;
     }
@@ -798,7 +817,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       <div className="package-price-heading"><h4>Prices</h4>
         {lockedOriginal&&<small id="package-original-price-lock">Original Price is locked for saved markets.</small>}
       </div>
-      {editingPackageId&&marketFields.length>0?<div className="package-price-matrix-scroll" role="region" aria-label="Prices by market" tabIndex={0}>
+      {matrix&&marketFields.length>0?<div className="package-price-matrix-scroll" role="region" aria-label="Prices by market" tabIndex={0}>
         <table className="package-price-matrix">
           <thead><tr>
             <th scope="col" aria-label="Price type"/>
@@ -808,11 +827,10 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
           </tr></thead>
           <tbody>{fields.map(field=><tr key={field.key}>
             <th scope="row">{field.label}
-              {field.detail&&<small id="package-price-late-dates" className="package-price-dates">{field.detail}</small>}
+              {field.detail&&<small id={field.detailId} className="package-price-dates">{field.detail}</small>}
             </th>
             {marketFields.map(entry=><td key={entry.market} data-market={entry.market}>
-              {hasField(field,entry)?priceInput(field,entry,field.detail?"package-price-late-dates":undefined)
-                :<span aria-label="Uses Original Price">—</span>}
+              {priceInput(field,entry,field.detail?field.detailId:undefined)}
             </td>)}
           </tr>)}</tbody>
         </table>
@@ -837,8 +855,8 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       events:recurringEvents.filter(event=>form.campaign.campaignEvents.includes(event.id)).map(event=>({
         ...event,prices:Object.fromEntries(form.markets.map(market=>[market,{
           originalPrice:Number(lockedMarkets.has(market)
-            ? event.prices[market]?.originalPrice || form.prices[market].campaignOriginal
-            : form.prices[market].campaignOriginal),
+            ? event.prices[market]?.originalPrice || campaignOriginalValue(form.prices[market])
+            : campaignOriginalValue(form.prices[market])),
           sellingPrice:Number(form.prices[market].campaignSelling),
         }])) as RecurringCampaignEvent["prices"],
       })),
@@ -1013,7 +1031,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       });
       schedules.push(...normalLines);
       if(form.samePricing&&withoutCampaign)return;
-      const campaignOriginal=form.samePricing?nonCampaign.originalPrice:form.prices[market].campaignOriginal;
+      const campaignOriginal=form.samePricing?nonCampaign.originalPrice:campaignOriginalValue(form.prices[market]);
       const campaignSelling=form.samePricing?nonCampaign.sellingPrice:form.prices[market].campaignSelling;
       if (!form.samePricing&&form.campaignLongTerm) {
         schedules.push({market,priceType:"campaign",originalPrice:campaignOriginal,sellingPrice:campaignSelling,promotionType:"custom",effectiveFrom:form.campaign.effectiveFrom,effectiveTo:form.campaign.effectiveTo||null});
@@ -1068,7 +1086,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
         const normal=period.priceType==="non_campaign"||form.samePricing;
         schedules.push({
           ...period,market,
-          originalPrice:normal?prices.nonCampaignOriginal:prices.campaignOriginal,
+          originalPrice:normal?prices.nonCampaignOriginal:campaignOriginalValue(prices),
           sellingPrice:normal?prices.nonCampaignSelling:prices.campaignSelling,
         });
       }
@@ -1147,7 +1165,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       };
       validatePrice("Non-Campaign",form.prices[market].nonCampaignOriginal,form.prices[market].nonCampaignSelling);
       if(form.pricingMode==="split_normal")validatePrice("Normal 16th–End",form.prices[market].nonCampaignOriginal,form.prices[market].normalLateSelling);
-      if (campaignPriceActive&&!form.samePricing) validatePrice("Campaign",form.prices[market].campaignOriginal,form.prices[market].campaignSelling);
+      if (campaignPriceActive&&!form.samePricing) validatePrice("Campaign",campaignOriginalValue(form.prices[market]),form.prices[market].campaignSelling);
     });
 
     if(components.length>MAX_INVENTORY_ITEMS)addError("Inventory Items",`Use up to ${MAX_INVENTORY_ITEMS} inventory items.`);
