@@ -1609,7 +1609,6 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     const markets=visibleMarkets(item);
     const {starts,originals,sharedNormalDates,rows}=catalogPriceLayout(item,markets);
     const longTerm=!columnsVisible&&catalogPackagePeriod(item)?.key==="long-term";
-    const recurring=longTerm?catalogRecurringCampaigns(item,markets):[];
     const totals=Object.fromEntries(markets.map(market=>[market,catalogPrices(item,market)]));
     const dateOnly=columnsVisible&&rows.every(row=>markets.every(market=>row.amounts[market]?.every(amount=>
       totals[market].original.length<=1&&amount.periods.every(period=>totals[market][period].length===1&&totals[market][period][0]===amount.selling)
@@ -1630,9 +1629,14 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
         {sharedNormalDates.length>0&&<p className="package-catalog-secondary"><strong>Normal dates</strong> · {sharedNormalDates.join(" · ")}</p>}
         {rows.map(row=><div className="package-catalog-price-band" key={row.key}>
           <div className="package-catalog-terms">
-            {[...row.terms].map(([label,dates])=><div key={label}><span>{label}</span>
-              {dates.length>0&&!(longTerm&&label==="Campaign")&&<small>{dates.join(" · ")}</small>}
-            </div>)}
+            {[...row.terms].map(([label,dates])=>{
+              const campaignNames=longTerm&&(label==="Campaign"||label===allDayPriceLabel)
+                ?catalogRecurringCampaigns(item,markets,row.amounts).map(event=>sellingCampaignLabels[event]):[];
+              const descriptor=longTerm&&label==="Campaign"?campaignNames:[...dates,...campaignNames];
+              return <div key={label}><span>{label}</span>
+                {descriptor.length>0&&<small>{descriptor.join(" · ")}</small>}
+              </div>;
+            })}
             {dateOnly&&scopeLabel(markets.filter(market=>row.amounts[market]))&&
               <small>{scopeLabel(markets.filter(market=>row.amounts[market]))}</small>}
           </div>
@@ -1649,9 +1653,6 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
             })??<small>—</small>}
           </div>)}
         </div>)}
-        {recurring.length>0&&<p className="package-grid-campaign-events" aria-label="Monthly Campaign days">
-          {recurring.map(event=>sellingCampaignLabels[event]).join(" · ")}
-        </p>}
         {!rows.length&&<p className="package-catalog-secondary">{markets.length?"Price details unavailable":catalogDateRange(item.effectiveFrom,item.effectiveTo)}</p>}
       </div>
     </section>;

@@ -14,9 +14,12 @@ export function catalogPackagePeriod(item: PackageItem) {
   return item.durationType === "monthly" || item.effectiveTo ? {key:"monthly", label:"Monthly"} : null;
 }
 
-export function catalogRecurringCampaigns(item: PackageItem, markets: MarketCode[]) {
-  return recurringEventIds.filter(id => item.recurringCampaign?.events.some(event =>
-    event.id === id && markets.some(market => event.prices[market])));
+export function catalogRecurringCampaigns(item: PackageItem, markets: MarketCode[], amounts: CatalogPriceRow["amounts"]) {
+  return recurringEventIds.filter(id => item.recurringCampaign?.events.some(event => event.id === id && markets.some(market => {
+    const price = event.prices[market];
+    return price && amounts[market]?.some(amount => amount.periods.includes("campaign")
+      && amount.original === price.originalPrice && amount.selling === price.sellingPrice);
+  })));
 }
 
 export const packagePriceColumns = [

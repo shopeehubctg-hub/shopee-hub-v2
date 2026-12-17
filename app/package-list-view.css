@@ -307,13 +307,6 @@
 .package-period-badge.monthly { background: #eee7fa; color: #573393; }
 .package-period-badge.long-term { background: #e7e9ed; color: #364153; }
 .package-period-badge.early-bird { background: #f5e5f0; color: #8b2869; }
-.package-grid-campaign-events {
-  margin: 0;
-  padding: 6px 0 0;
-  border-top: 1px solid var(--line);
-  color: var(--pkg-supporting-text);
-  font-size: 11px;
-}
 .package-catalog-sync { color: #963333; font-size: 10px; font-weight: 700; }
 .package-workspace .package-catalog-grid .kit-package-selector,
 .package-workspace .package-catalog-table .kit-package-selector {
