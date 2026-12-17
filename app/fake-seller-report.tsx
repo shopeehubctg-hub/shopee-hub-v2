@@ -16,14 +16,14 @@ const listingStatus = (link: FakeSellerHistoryLink) => link.reviewStatus ?? (lin
 const caseKey = (item: FakeSellerHistoryCase) => JSON.stringify([item.caseId,item.brand,item.storeName]);
 const selectionKey = (item: FakeSellerHistoryCase, link: FakeSellerHistoryLink) => JSON.stringify([caseKey(item),link.url]);
 
-function downloadListings(cases: {caseId:string;links:FakeSellerHistoryLink[]}[], name: string) {
-  const file = new Blob([reportedCasesCsv(cases)],{type:"text/csv;charset=utf-8"});
-  const url = URL.createObjectURL(file);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = name;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url),1000);
+function ListingsExport({cases,filename,label}: {
+  cases: {caseId:string;links:FakeSellerHistoryLink[]}[];
+  filename: string;
+  label: string;
+}) {
+  if (!cases.length) return <button type="button" className="protection-export" disabled>{label}</button>;
+  const csv = encodeURIComponent(reportedCasesCsv(cases));
+  return <a className="protection-export" href={`data:text/csv;charset=utf-8,${csv}`} download={filename}>{label}</a>;
 }
 
 const dateLabel = (value: string) => new Intl.DateTimeFormat("en-MY", {
@@ -181,7 +181,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
             ref={node=>{if(node)node.indeterminate=visibleSelected>0&&visibleSelected<visibleKeys.length;}}
             onChange={event=>selectKeys(visibleKeys,event.target.checked)}/> Select All Cases</label>
           <span aria-live="polite">{selectedLinks.size} Listings Selected{selectedCases.length>0&&` Across ${selectedCases.length} Cases`}</span>
-          <button type="button" disabled={!selectedCases.length} onClick={()=>downloadListings(selectedCases,"fake-seller-selected-listings.csv")}>Export Selected CSV</button>
+          <ListingsExport cases={selectedCases} filename="fake-seller-selected-listings.csv" label="Export Selected CSV"/>
         </div>}
         <div className="card table-card" role="region" aria-label="Fake Seller Case History" tabIndex={0}><table className="protection-table">
           <colgroup><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
@@ -234,7 +234,8 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
                         ref={node => {if (node) node.indeterminate = selected.length > 0 && selected.length < item.links.length;}}
                         onChange={event => selectCase(event.target.checked)}/> Select All</label>
                       <span>{selected.length} of {item.links.length} Selected</span>
-                      <button type="button" disabled={!selected.length} onClick={() => downloadListings([{caseId:item.caseId,links:selected}],`fake-seller-case-${item.caseId}-listings.csv`)}>Export CSV</button>
+                      <ListingsExport cases={selected.length ? [{caseId:item.caseId,links:selected}] : []}
+                        filename={`fake-seller-case-${item.caseId}-listings.csv`} label="Export CSV"/>
                     </div>
                   </td></tr>
                   <tr className="protection-detail-labels"><th scope="col">Select</th><th scope="col">Shop Name</th>

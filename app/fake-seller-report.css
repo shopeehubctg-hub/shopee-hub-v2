@@ -74,7 +74,8 @@
 }
 .protection-detail-toolbar td > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .protection-detail-toolbar label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 700; }
-.protection-detail-toolbar button, .protection-bulk-toolbar button {
+.protection-export {
+  display: inline-block;
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -82,9 +83,10 @@
   color: var(--navy);
   font: inherit;
   font-weight: 700;
+  text-decoration: none;
   cursor: pointer;
 }
-.protection-detail-toolbar button:disabled, .protection-bulk-toolbar button:disabled { cursor: default; opacity: .55; }
+.protection-export:disabled { cursor: default; opacity: .55; }
 .protection-table .protection-detail-labels th { padding-block: 7px; background: var(--paper); font-size: 11px; }
 .protection-table .protection-listing-row td { padding-block: 7px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .protection-listing-row a { color: var(--navy); text-underline-offset: 2px; }
