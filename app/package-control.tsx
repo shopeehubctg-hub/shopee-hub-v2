@@ -1,6 +1,6 @@
 "use client";
 
-import { allDayPriceLabel, catalogDateRange, catalogPriceLayout, catalogPrices, packagePriceColumns } from "./package-catalog-pricing";
+import { allDayPriceLabel, catalogDateRange, catalogPackagePeriod, catalogPriceLayout, catalogPrices, catalogRecurringCampaigns, packagePriceColumns } from "./package-catalog-pricing";
 import { PackageCatalogThumb } from "./package-catalog-thumb";
 import { ActiveListingsExport } from "./package-active-listings-export";
 import { PackageImageFields, type PackageImageSelection, type PackageImageValidation } from "./package-image-fields";
@@ -1571,11 +1571,13 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     return countryFilter==="all"?markets[0]:countryFilter;
   }
 
-  function renderStatus(item:PackageItem){
+  function renderStatus(item:PackageItem, showPeriod=false){
+    const period=showPeriod?catalogPackagePeriod(item):null;
     return <div className="package-catalog-status">
       <div className="package-catalog-status-badges">
         <span className={`package-status ${item.status}`}>{item.status}</span>
         <PackageChangeBadge update={packageUpdates.entries.get(item.id)}/>
+        {period&&<span className={`package-period-badge ${period.key}`}>{period.label}</span>}
       </div>
       {(item.pendingVersion||item.sheetSyncStatus==="failed")&&<span className="package-catalog-sync">Needs sync</span>}
     </div>;
@@ -1608,6 +1610,10 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   function renderCatalogPrices(item:PackageItem, columnsVisible:boolean){
     const markets=visibleMarkets(item);
     const {starts,originals,sharedNormalDates,rows}=catalogPriceLayout(item,markets);
+    const longTerm=!columnsVisible&&catalogPackagePeriod(item)?.key==="long-term";
+    const recurring=longTerm?catalogRecurringCampaigns(item,markets,marketDate(marketFromPlatform(item.storePlatform))):[];
+    const fixedCampaign=longTerm&&!item.recurringCampaign&&item.priceSchedules?.some(line=>
+      line.priceType==="campaign"&&markets.includes(line.market));
     const totals=Object.fromEntries(markets.map(market=>[market,catalogPrices(item,market)]));
     const dateOnly=columnsVisible&&rows.every(row=>markets.every(market=>row.amounts[market]?.every(amount=>
       totals[market].original.length<=1&&amount.periods.every(period=>totals[market][period].length===1&&totals[market][period][0]===amount.selling)
@@ -1647,6 +1653,12 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
             })??<small>—</small>}
           </div>)}
         </div>)}
+        {recurring.length>0&&<ul className="package-grid-campaign-events" aria-label="Monthly Campaign days">
+          {recurring.map(event=><li key={event.id} className={event.selected?"":"not-selected"}>
+            <strong>{sellingCampaignLabels[event.id]}</strong> {event.label}
+          </li>)}
+        </ul>}
+        {fixedCampaign&&<p className="package-grid-campaign-events">Fixed Campaign dates</p>}
         {!rows.length&&<p className="package-catalog-secondary">{markets.length?"Price details unavailable":catalogDateRange(item.effectiveFrom,item.effectiveTo)}</p>}
       </div>
     </section>;
@@ -1866,10 +1878,10 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
             <PackageCatalogThumb packageId={!sampleMode&&source==="database"&&imageUploadsEnabled?item.id:undefined} version={item.version} market={selectedMarket(item)}/>
             <div className="package-catalog-card-identification">
               <h3>{item.name}</h3>
-              <span className="package-catalog-secondary">{[allStoresSelected&&(item.storeName??item.storeId),durationLabel(item),`v${item.version}`].filter(Boolean).join(" · ")}</span>
+              <span className="package-catalog-secondary">{[allStoresSelected&&(item.storeName??item.storeId),`v${item.version}`].filter(Boolean).join(" · ")}</span>
             </div>
             <div className="package-catalog-card-labels">
-              {renderStatus(item)}
+              {renderStatus(item,true)}
               {renderSelection(item)}
             </div>
           </div>

@@ -291,6 +291,32 @@
   white-space: nowrap;
 }
 .package-catalog-status-badges .package-change-badge { text-transform: uppercase; }
+.package-catalog-card-labels .package-catalog-status-badges { flex-wrap: wrap; justify-content: flex-end; }
+.package-period-badge {
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.45;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.package-period-badge.monthly { background: #eee7fa; color: #573393; }
+.package-period-badge.long-term { background: #e7e9ed; color: #364153; }
+.package-period-badge.early-bird { background: #f5e5f0; color: #8b2869; }
+.package-grid-campaign-events {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  margin: 0;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--line);
+  color: var(--pkg-supporting-text);
+  font-size: 11px;
+  list-style: none;
+}
+.package-grid-campaign-events li strong { color: var(--ink); }
+.package-grid-campaign-events .not-selected strong { color: inherit; }
 .package-catalog-sync { color: #963333; font-size: 10px; font-weight: 700; }
 .package-workspace .package-catalog-grid .kit-package-selector,
 .package-workspace .package-catalog-table .kit-package-selector {

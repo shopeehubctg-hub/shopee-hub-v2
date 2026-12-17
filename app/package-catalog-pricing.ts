@@ -2,6 +2,33 @@ import { type MarketCode } from "./markets";
 import { monthlyDDayLeadInPrices } from "./package-dday";
 import type { PackageItem } from "./package-control";
 import { normalPeriodAmounts, readNormalMonthlyRule } from "./pricing-periods";
+import { recurringEventIds, upcomingRecurringEvents } from "./recurring-campaign";
+
+export function catalogPackagePeriod(item: PackageItem) {
+  const normal = item.priceSchedules?.filter(line => line.priceType === "non_campaign") ?? [];
+  if (item.durationType === "long_term" || normal.some(line => line.effectiveTo === null)
+    || (!item.priceSchedules?.length && item.effectiveTo === null)) return {key:"long-term", label:"Long Term"};
+  if (normal.length) return normal.every(line => line.promotionType === "custom" && line.effectiveTo)
+    ? {key:"early-bird", label:"Early Bird"} : {key:"monthly", label:"Monthly"};
+  if (item.promotionType === "custom" && item.effectiveTo) return {key:"early-bird", label:"Early Bird"};
+  return item.durationType === "monthly" || item.effectiveTo ? {key:"monthly", label:"Monthly"} : null;
+}
+
+export function catalogRecurringCampaigns(item: PackageItem, markets: MarketCode[], today: string) {
+  const rule = item.recurringCampaign;
+  if (!rule) return [];
+  const date = rule.endDate && rule.endDate < today ? rule.endDate : today;
+  return recurringEventIds.map(id => {
+    const event = rule.events.find(entry => entry.id === id);
+    if (!event) return {id, label:"Not selected"};
+    const scope = markets.filter(market => event.prices[market]);
+    if (!scope.length) return {id, label:"No price in selected market"};
+    const start = date < rule.startDate ? rule.startDate : date;
+    const [window] = upcomingRecurringEvents({...rule, events:[event]},start,1);
+    const label = window ? catalogDateRange(window.from,window.to) : "Outside selling dates";
+    return {id, label: scope.length === markets.length ? label : `${label} · ${scope.join(" / ")}`, selected: true};
+  });
+}
 
 export const packagePriceColumns = [
   { label: "Original Price", key: "original" },
