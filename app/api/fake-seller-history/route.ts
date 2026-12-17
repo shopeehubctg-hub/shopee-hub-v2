@@ -3,7 +3,7 @@ import { getDb } from "../../../db";
 import { customerUsers, stores, tenants } from "../../../db/schema";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { deploymentTarget } from "../../deployment-isolation";
-import { fakeSellerBrandKey, fakeSellerHistoryScope, fakeSellerHistoryTenant, fakeSellerOwnerIndex, reportedCasesCsv, safeFakeSellerLink,
+import { fakeSellerBrandKey, fakeSellerHistoryScope, fakeSellerHistoryTenant, fakeSellerOwnerIndex, markReportedAppeals, reportedCasesCsv, safeFakeSellerLink,
   type FakeSellerHistoryCase, type FakeSellerHistoryLink, type FakeSellerOwnership, type FakeSellerRegistration } from "../../fake-seller-history";
 import { lookupPublicShopNames } from "../../fake-seller-shop-lookup";
 import { canAccessModule } from "../../module-access";
@@ -18,6 +18,7 @@ type HistoryRow = {
   case_id: string;
   brand_name: string;
   case_creation_date: string | null;
+  creation_date_basis: string | null;
   case_status: string | null;
   status_observed_on: string | null;
   listing_url: string;
@@ -26,6 +27,7 @@ type HistoryRow = {
   review_status: string | null;
   listing_status: string | null;
   portal_brand: string | null;
+  brand_ip_id: string | null;
   shop_name: string | null;
   shop_id: string | null;
   product_id: string | null;
@@ -113,7 +115,7 @@ async function loadHistory(requestedStore: string | null) {
 
     const scope = fakeSellerHistoryScope(member.tenantId, member.role, requestedStore, allowed);
     const legacyOwners = fakeSellerHistoryScope(member.tenantId,member.role,"all",new Map(registry
-      .map(store=>[store.id,store.displayName??store.name])));
+      .map(store=>[store.id,store.id])));
     const ownerFor = fakeSellerOwnerIndex([...ownership]);
     const candidateBrands = new Set([...scope.keys()].map(fakeSellerBrandKey));
     for (const owner of ownership) if (allowed.has(owner.store_id) && (requestedStore === "all" || requestedStore === owner.store_id))
@@ -125,9 +127,9 @@ async function loadHistory(requestedStore: string | null) {
     const inSet = (column:ReturnType<typeof sql>, values:Set<string>) => values.size
       ? sql`${column} in (${sql.join([...values].map(value=>sql`${value}`),sql`, `)})` : sql`false`;
     const rows = await db.execute<HistoryRow>(sql`
-      select l.case_id, l.brand_name, c.case_creation_date::text, c.case_status,
+      select l.case_id, l.brand_name, c.case_creation_date::text, c.creation_date_basis, c.case_status,
         c.status_observed_on::text, l.listing_url, l.reported_date::text, l.evidence_status,
-        d.review_status, d.listing_status, d.portal_brand, nullif(btrim(d.shop_name),'') as shop_name,
+        d.review_status, d.listing_status, d.portal_brand, d.brand_ip_id, nullif(btrim(d.shop_name),'') as shop_name,
         listing.ids[1] as shop_id, listing.ids[2] as product_id, d.case_id is not null as can_backfill
       from public.fake_seller_reported_links_history l
       join public.fake_seller_case_history c on c.case_id = l.case_id
@@ -159,6 +161,7 @@ async function loadHistory(requestedStore: string | null) {
         {mark:entry.trademark,number:entry.trademark_id,expiresOn:entry.expiry_date}]);
     }
     const cases = new Map<string, FakeSellerHistoryCase>();
+    const attempts: Parameters<typeof markReportedAppeals>[0][number][]=[];
     for (const row of rows) {
       const url = safeFakeSellerLink(row.listing_url);
       if (!url) continue;
@@ -184,14 +187,21 @@ async function loadHistory(requestedStore: string | null) {
       };
       for (const registration of registrations)
         if (!item.registrations.some(entry => entry.number === registration.number)) item.registrations.push(registration);
-      item.links.push({
+      const link:FakeSellerHistoryLink={
         url, reportedOn: row.reported_date, pendingDetails: row.evidence_status === "submitted_file_pending_case_detail",
         reviewStatus: row.review_status, listingStatus: row.listing_status,
         shopName:row.shop_name, shopId:row.shop_id, productId:row.product_id,
-      });
+      };
+      item.links.push(link);
+      const knownStoreId=owner ?? (mappedStore&&requestedIds.has(mappedStore) ? mappedStore : legacyOwners.get(row.brand_name));
+      if(knownStoreId && requestedIds.has(knownStoreId) && row.can_backfill && row.brand_ip_id?.trim()
+        && row.creation_date_basis==="portal_creation_date" && row.case_creation_date) {
+        attempts.push({caseId:item.caseId,storeId:knownStoreId,brand:item.brand,brandIpId:row.brand_ip_id.trim(),createdOn:row.case_creation_date,link});
+      }
       if(row.can_backfill) verified.add(JSON.stringify([row.case_id,url]));
       cases.set(key, item);
     }
+    markReportedAppeals(attempts);
     return {db,member,cases:Array.from(cases.values()),assignedRegistrations,verified};
   } catch (error) {
     console.error("Fake Seller history unavailable", error instanceof Error ? error.name : "Unknown error");

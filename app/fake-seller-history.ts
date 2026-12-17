@@ -7,7 +7,45 @@ export type FakeSellerHistoryLink = {
   shopName: string | null;
   shopId: string | null;
   productId: string | null;
+  appeal?: ReportedAppeal;
 };
+
+export type ReportedAppeal = "success" | "resubmitted";
+
+type AppealAttempt = {
+  caseId: string;
+  storeId: string;
+  brand: string;
+  brandIpId: string;
+  createdOn: string;
+  link: FakeSellerHistoryLink;
+};
+
+export function markReportedAppeals(attempts: readonly AppealAttempt[]) {
+  const listings=new Map<string,AppealAttempt[]>();
+  for(const attempt of attempts) {
+    const {shopId,productId}=attempt.link;
+    if(!shopId||!productId||!attempt.brandIpId) continue;
+    const key=JSON.stringify([attempt.storeId,fakeSellerBrandKey(attempt.brand),attempt.brandIpId,shopId,productId]);
+    const group=listings.get(key)??[];
+    group.push(attempt);
+    listings.set(key,group);
+  }
+  for(const group of listings.values()) {
+    group.sort((a,b)=>a.createdOn.localeCompare(b.createdOn));
+    let rejections:AppealAttempt[]=[];
+    for(const attempt of group) {
+      const earlier=rejections.filter(rejection=>rejection.createdOn<attempt.createdOn && rejection.caseId!==attempt.caseId);
+      if(earlier.length) {
+        const result=attempt.link.reviewStatus==="Approved" ? "success" : "resubmitted";
+        attempt.link.appeal=result;
+        for(const rejection of earlier) rejection.link.appeal=result;
+        if(result==="success") rejections=rejections.filter(rejection=>!earlier.includes(rejection));
+      }
+      if(attempt.link.reviewStatus==="Rejected") rejections.push(attempt);
+    }
+  }
+}
 
 export type FakeSellerRegistration = {number: string; mark: string; expiresOn: string | null};
 

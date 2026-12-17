@@ -227,8 +227,8 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
           <ListingsExport cases={selectedCases} storeId={storeId} filename="fake-seller-selected-listings.csv" label="Export Selected CSV"/>
         </div>}
         <div className="card table-card" role="region" aria-label="Fake Seller Case History" tabIndex={0}><table className="protection-table">
-          <colgroup><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
-          <thead><tr><th scope="col">Case ID</th><th scope="col">Brand / Project</th><th scope="col">Submitted</th>
+          <colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
+          <thead><tr><th scope="col" colSpan={2}>Case ID</th><th scope="col" colSpan={2}>Brand / Project</th><th scope="col">Submitted</th>
             <th scope="col">Fake Sellers</th><th scope="col">Listings</th><th scope="col">Result</th>
             <th scope="col">Approved Listings</th><th scope="col">Trademark Registration No.</th></tr></thead>
           {filtered.map((item, index) => {
@@ -238,9 +238,14 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
             const {approved, unknown} = reportedListingApprovals(item.links);
             const selected = item.links.filter(link => selectedLinks.has(selectionKey(item,link)));
             const selectCase = (checked:boolean) => selectKeys(item.links.map(link=>selectionKey(item,link)),checked);
+            const listingGroups=open ? [
+              {key:"success",label:"Success Appeal",links:item.links.filter(link=>link.appeal==="success")},
+              {key:"resubmitted",label:"Resubmitted",links:item.links.filter(link=>link.appeal==="resubmitted")},
+              {key:"other",label:"Other Listings",links:item.links.filter(link=>!link.appeal)},
+            ].filter(group=>group.links.length) : [];
             return <Fragment key={key}>
               <tbody><tr className={open ? "protection-case-open" : undefined}>
-                <td><div className="protection-case-id">
+                <td colSpan={2}><div className="protection-case-id">
                   <input type="checkbox" aria-label={`Select All Listings for Case ${item.caseId}`}
                     checked={selected.length===item.links.length}
                     ref={node=>{if(node)node.indeterminate=selected.length>0&&selected.length<item.links.length;}}
@@ -252,7 +257,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
                   </button>
                   <b>#{item.caseId}</b>
                 </div></td>
-                <td><b>{item.brand}</b><small>{item.storeName ?? "Store Unassigned"}</small></td>
+                <td colSpan={2}><b>{item.brand}</b><small>{item.storeName ?? "Store Unassigned"}</small></td>
                 <td>{item.createdOn ? dateLabel(item.createdOn) : "—"}</td>
                 <td>{reportedSellerCount(item.links) ?? "—"}</td>
                 <td>{item.links.length}</td>
@@ -268,7 +273,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
               </tr></tbody>
               <tbody id={expandedId} className="protection-expanded" aria-label={`Case ${item.caseId} Listings`} hidden={!open}>
                 {open && <>
-                  <tr className="protection-detail-toolbar"><td colSpan={8}>
+                  <tr className="protection-detail-toolbar"><td colSpan={10}>
                     <div>
                       <label><input type="checkbox" checked={selected.length === item.links.length && item.links.length > 0}
                         ref={node => {if (node) node.indeterminate = selected.length > 0 && selected.length < item.links.length;}}
@@ -279,27 +284,38 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
                     </div>
                   </td></tr>
                   <tr className="protection-detail-labels"><th scope="col">Select</th>
-                    <th scope="col" colSpan={2}>Shop ID</th><th scope="col">Product ID</th><th scope="col" colSpan={2}>Listing Link</th>
+                    <th scope="col" colSpan={2}>Shop ID</th><th scope="col">Product ID</th><th scope="col" colSpan={4}>Listing Link</th>
                     <th scope="col">Review Status</th><th scope="col">Shop Link</th></tr>
-                  {item.links.map((link,index) => {
-                    const shop = reportedShop(link.url);
-                    const review = listingStatus(link);
-                    return <tr className="protection-listing-row" key={link.url}>
-                      <td><input type="checkbox" aria-label={`Select Listing ${link.productId ?? index+1}`}
-                        checked={selectedLinks.has(selectionKey(item,link))}
-                        onChange={event=>selectKeys([selectionKey(item,link)],event.target.checked)}/></td>
-                      <td colSpan={2}>{link.shopId ?? "—"}</td><td>{link.productId ?? "—"}</td>
-                      <td colSpan={2}><a className="protection-listing-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.url}</a></td>
-                      <td><span className={`case-status ${statusTone[review] ?? "review"}`}>{review}</span></td>
-                      <td>{shop ? <a href={shop.href} target="_blank" rel="noopener noreferrer"
-                        aria-label={`Open Shopee Shop ${shop.id}`}>Open Shop ↗</a> : "—"}</td>
-                    </tr>;
-                  })}
+                  {listingGroups.map(group=><Fragment key={group.key}>
+                    {(group.key!=="other"||listingGroups.length>1)&&<tr className="protection-listing-group" data-group={group.key}>
+                      <th colSpan={10}>
+                        <span title={group.key==="success"?"The same listing was approved in a later Shopee report."
+                          :group.key==="resubmitted"?"The same listing appears in a later report, with no confirmed later approval.":undefined}>
+                          {group.label}
+                        </span>
+                        <small>{group.links.length} {group.links.length===1?"listing":"listings"}</small>
+                      </th>
+                    </tr>}
+                    {group.links.map((link,index) => {
+                      const shop = reportedShop(link.url);
+                      const review = listingStatus(link);
+                      return <tr className="protection-listing-row" key={link.url}>
+                        <td><input type="checkbox" aria-label={`Select Listing ${link.productId ?? index+1}`}
+                          checked={selectedLinks.has(selectionKey(item,link))}
+                          onChange={event=>selectKeys([selectionKey(item,link)],event.target.checked)}/></td>
+                        <td colSpan={2}>{link.shopId ?? "—"}</td><td>{link.productId ?? "—"}</td>
+                        <td colSpan={4}><a className="protection-listing-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.url}</a></td>
+                        <td><span className={`case-status ${statusTone[review] ?? "review"}`}>{review}</span></td>
+                        <td>{shop ? <a href={shop.href} target="_blank" rel="noopener noreferrer"
+                          aria-label={`Open Shopee Shop ${shop.id}`}>Open Shop ↗</a> : "—"}</td>
+                      </tr>;
+                    })}
+                  </Fragment>)}
                 </>}
               </tbody>
             </Fragment>;
           })}
-          {!filtered.length && <tbody><tr><td colSpan={8} className="protection-empty">
+          {!filtered.length && <tbody><tr><td colSpan={10} className="protection-empty">
             {cases.length ? "No cases match these filters." : "No reports available for this store."}
           </td></tr></tbody>}
         </table></div>

@@ -29,14 +29,16 @@
 .protection-expiry-alert[data-status="expired"] strong { color: var(--red); }
 
 .protection-table { table-layout: fixed; }
-.protection-table col:nth-child(1) { width: 13%; }
-.protection-table col:nth-child(2) { width: 14%; }
-.protection-table col:nth-child(3),
+.protection-table col:nth-child(1) { width: 5%; }
+.protection-table col:nth-child(2) { width: 8%; }
+.protection-table col:nth-child(3) { width: 3%; }
 .protection-table col:nth-child(4),
-.protection-table col:nth-child(7) { width: 11%; }
-.protection-table col:nth-child(5) { width: 7%; }
-.protection-table col:nth-child(6) { width: 20%; }
-.protection-table col:nth-child(8) { width: 13%; }
+.protection-table col:nth-child(5),
+.protection-table col:nth-child(6),
+.protection-table col:nth-child(9) { width: 11%; }
+.protection-table col:nth-child(7) { width: 7%; }
+.protection-table col:nth-child(8) { width: 20%; }
+.protection-table col:nth-child(10) { width: 13%; }
 
 .protection-case-id { display: flex; align-items: center; gap: 5px; }
 .fake-seller-module .protection-breakdown { grid-template-columns: 1.2fr repeat(5, 1fr); }
@@ -90,6 +92,11 @@
 .protection-export-message { color: var(--muted); font-size: 12px; }
 .protection-export-message[role="alert"] { color: var(--red); }
 .protection-table .protection-detail-labels th { padding-block: 7px; background: var(--paper); font-size: 11px; }
+.protection-table .protection-detail-labels th:first-child,
+.protection-table .protection-listing-row td:first-child { padding-inline: 7px; text-align: center; }
+.protection-table .protection-listing-group th { padding-block: 7px; background: #f3f6f8; color: var(--navy); }
+.protection-table .protection-listing-group[data-group="success"] th { background: #e7f7f0; color: var(--green); }
+.protection-listing-group small { margin-inline-start: 8px; color: var(--muted); font-weight: 500; }
 .protection-table .protection-listing-row td { padding-block: 7px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .protection-listing-row a { color: var(--navy); text-underline-offset: 2px; }
 

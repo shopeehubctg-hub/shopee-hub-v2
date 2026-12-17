@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fakeSellerHistoryScope, fakeSellerOwnerIndex, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
+import { fakeSellerHistoryScope, fakeSellerOwnerIndex, markReportedAppeals, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
   reportedSellerCount, reportedShop, safeFakeSellerLink, trademarkExpiry } from "../app/fake-seller-history.ts";
 import { lookupPublicShopNames, verifiedPublicShopName } from "../app/fake-seller-shop-lookup.ts";
 
@@ -126,4 +126,26 @@ test("a Shopee traffic challenge stops public name lookup without retrying other
   assert.equal(result.restricted,true);
   assert.equal(result.names.size,0);
   assert.deepEqual(calls,[["https://shopee.com.my/shop/987","manual"]]);
+});
+
+test("appeal groups require a later case for the same listing, registration and authorized store", () => {
+  const attempt=(caseId,createdOn,reviewStatus,extra={})=>({
+    caseId, createdOn, storeId:"store-a", brand:"Example", brandIpId:"ip-a",
+    link:{shopId:"1",productId:"2",reviewStatus}, ...extra,
+  });
+  const original=attempt("101","2026-10-01","Rejected");
+  const sameDay=attempt("102","2026-10-01","Approved");
+  const elsewhere=attempt("103","2026-10-02","Approved",{storeId:"store-b"});
+  const differentMark=attempt("104","2026-10-02","Approved",{brandIpId:"ip-b"});
+  const retry=attempt("105","2026-10-03","Rejected");
+  markReportedAppeals([retry,sameDay,original,differentMark,elsewhere]);
+  assert.equal(original.link.appeal,"resubmitted");
+  assert.equal(retry.link.appeal,"resubmitted");
+  for(const unrelated of [sameDay,elsewhere,differentMark]) assert.equal(unrelated.link.appeal,undefined);
+
+  const approved=attempt("106","2026-10-04","Approved");
+  markReportedAppeals([retry,original,approved]);
+  for(const report of [original,retry,approved]) assert.equal(report.link.appeal,"success");
+  assert.equal(original.link.reviewStatus,"Rejected");
+  assert.equal(approved.link.reviewStatus,"Approved");
 });
