@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { reportedListingApprovals, reportedSellerCount, reportedShop, type FakeSellerHistoryCase } from "./fake-seller-history";
+import { reportedListingApprovals, reportedSellerCount, reportedShops, type FakeSellerHistoryCase } from "./fake-seller-history";
 import "./fake-seller-report.css";
 
 const statusTone: Record<string, string> = {
   Approved: "approved", "Partially Approved": "partial", Rejected: "rejected", "Under Review": "review",
 };
 const caseStatuses = ["Approved", "Partially Approved", "Rejected", "Under Review"];
+const shopPageSize = 8;
 
 const dateLabel = (value: string) => new Intl.DateTimeFormat("en-MY", {
   day: "2-digit", month: "short", year: "numeric", timeZone: "UTC",
@@ -24,6 +25,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
   const [range, setRange] = useState("all");
   const [query, setQuery] = useState("");
   const [openCase, setOpenCase] = useState("");
+  const [visibleShops, setVisibleShops] = useState(shopPageSize);
 
   useEffect(() => {
     if (!storeId) return;
@@ -83,7 +85,8 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
       <section className="metric-grid protection-metrics" aria-label="Report summary">
         <article className="metric"><span>Cases submitted</span><strong>{filtered.length}</strong><em>Selected period</em></article>
         <article className="metric"><span>Fake sellers reported</span><strong>{reportedSellerCount(links) ?? "—"}</strong>
-          <em>{links.length} reported listing records</em></article>
+          <em>Unique Shopee shops</em></article>
+        <article className="metric"><span>Reported Listings</span><strong>{links.length}</strong><em>Selected period</em></article>
         <article className="metric protection-success"><span>Successful cases</span><strong>{successfulCases}</strong>
           <em>Approved or partially approved</em></article>
         <article className="metric"><span>Success rate</span><strong>{successRate}</strong><em>Case outcomes</em></article>
@@ -114,12 +117,12 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
         <div className="card table-card" role="region" aria-label="Fake Seller case history" tabIndex={0}><table className="protection-table">
           <thead><tr><th scope="col">Case ID</th><th scope="col">Brand / Project</th><th scope="col">Submitted</th>
             <th scope="col">Fake sellers</th><th scope="col">Listings</th><th scope="col">Result</th>
-            <th scope="col">Approved listings</th><th scope="col">Shopee IP ID</th></tr></thead>
+            <th scope="col">Approved listings</th><th scope="col">Trademark Registration No.</th></tr></thead>
           {filtered.map((item, index) => {
             const key = JSON.stringify([item.caseId, item.brand]);
             const open = key === openCase;
             const {approved, unknown} = reportedListingApprovals(item.links);
-            const ipIds = [...new Set(item.links.flatMap(link => link.portalIpId ? [link.portalIpId] : []))];
+            const shops = open ? reportedShops(item.links) : [];
             return <tbody key={key}>
               <tr>
                 <td><b>#{item.caseId}</b></td>
@@ -129,31 +132,35 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
                 <td><button type="button" className="protection-link-toggle" aria-expanded={open}
                   aria-controls={`fake-seller-listings-${index}`}
                   aria-label={`${open ? "Hide" : "View"} ${item.links.length} listing records for case ${item.caseId}`}
-                  onClick={() => setOpenCase(open ? "" : key)}>{item.links.length}</button></td>
+                  onClick={() => {setOpenCase(open ? "" : key); setVisibleShops(shopPageSize);}}>{item.links.length}</button></td>
                 <td><span className={`case-status ${statusTone[item.status ?? ""] ?? "review"}`}>{item.status ?? "Unavailable"}</span>
                   {item.observedOn && <small>Checked {dateLabel(item.observedOn)}</small>}</td>
                 <td>
                   {unknown === item.links.length ? "—" : unknown ? `${approved} confirmed` : `${approved} / ${item.links.length}`}
                   {unknown > 0 && <small className="protection-listing-unknown">{unknown} awaiting status</small>}
                 </td>
-                <td>{ipIds.length ? ipIds.join(" · ") : "—"}</td>
+                <td>{item.registrationNumbers.length ? item.registrationNumbers.map(number => <div key={number}>{number}</div>) : "—"}</td>
               </tr>
               <tr id={`fake-seller-listings-${index}`} hidden={!open}><td colSpan={8}>
                 {open && <div className="protection-listing-panel">
-                  <div className="protection-listing-head" aria-hidden="true"><span>Shop ID</span><span>Review status</span><span>Shop link</span></div>
-                  <ul className="protection-link-list" aria-label={`Case ${item.caseId} listing records`}>
-                    {item.links.map(link => {
-                      const shop = reportedShop(link.url);
-                      const review = link.reviewStatus ?? (link.pendingDetails ? "Pending" : "Unavailable");
-                      return <li key={link.url}>
-                        <strong>{shop?.id ?? "—"}</strong>
-                        <span aria-label={`Review status ${review}`}
-                          className={`case-status ${statusTone[review] ?? "review"}`}>{review}</span>
-                        {shop && <a href={shop.href} target="_blank" rel="noopener noreferrer"
-                          aria-label={`Open Shopee shop ${shop.id} in a new tab`}>Open shop <span aria-hidden="true">↗</span></a>}
-                      </li>;
-                    })}
+                  <header className="protection-listing-head">
+                    <h4>Listing summary</h4>
+                    <span>{shops.filter(group=>group.shop).length} shops · {item.links.length} listings · {approved} approved</span>
+                  </header>
+                  <ul className="protection-link-list" aria-label={`Case ${item.caseId} shops`}>
+                    {shops.slice(0,visibleShops).map(({key,shop,count,results}) => <li key={key}>
+                      <div className="protection-shop-label"><strong>{shop?.id ?? "Shop ID unavailable"}</strong>
+                        <small>{count} {count === 1 ? "listing" : "listings"}</small></div>
+                      <div className="protection-shop-results">{[...results].map(([review,number]) =>
+                        <span key={review} className={`case-status ${statusTone[review] ?? "review"}`}>{number} {review.toLowerCase()}</span>)}</div>
+                      {shop && <a href={shop.href} target="_blank" rel="noopener noreferrer"
+                        aria-label={`Open Shopee shop ${shop.id} in a new tab`}>Open shop <span aria-hidden="true">↗</span></a>}
+                    </li>)}
                   </ul>
+                  {shops.length > visibleShops && <footer className="protection-listing-foot">
+                    <span>Showing {visibleShops} of {shops.length}</span>
+                    <button type="button" onClick={() => setVisibleShops(n=>n+shopPageSize)}>Show more shops</button>
+                  </footer>}
                 </div>}
               </td></tr>
             </tbody>;
@@ -162,7 +169,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
             {cases.length ? "No cases match these filters." : "No reports available for this store."}
           </td></tr></tbody>}
         </table></div>
-        <p className="report-note">Seller counts use distinct Shopee shop IDs. Shopee IP IDs identify records in the Brand IP Portal. Trademark registration numbers are unavailable in this report.</p>
+        <p className="report-note">Trademark Registration No. lists Malaysian registrations for the matched brand.</p>
       </section>
     </>}
   </div>;

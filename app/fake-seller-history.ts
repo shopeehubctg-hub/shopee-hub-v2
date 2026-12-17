@@ -4,7 +4,6 @@ export type FakeSellerHistoryLink = {
   pendingDetails: boolean;
   reviewStatus: string | null;
   listingStatus: string | null;
-  portalIpId: string | null;
 };
 
 export type FakeSellerHistoryCase = {
@@ -14,6 +13,7 @@ export type FakeSellerHistoryCase = {
   createdOn: string | null;
   status: string | null;
   observedOn: string | null;
+  registrationNumbers: string[];
   links: FakeSellerHistoryLink[];
 };
 
@@ -70,11 +70,56 @@ export function safeFakeSellerLink(value: string) {
   return shopeeListingUrl(value)?.href ?? null;
 }
 
-export function reportedShop(value: string) {
+export function reportedListingIdentity(value: string) {
   const path = shopeeListingUrl(value)?.pathname;
-  const id = path?.match(/-i\.(\d+)\.\d+\/?$/)?.[1]
-    ?? path?.match(/^\/product\/(\d+)\/\d+\/?$/)?.[1];
+  const match = path?.match(/-i\.(\d+)\.(\d+)\/?$/)
+    ?? path?.match(/^\/product\/(\d+)\/(\d+)\/?$/);
+  return match ? {shopId:match[1], productId:match[2]} : null;
+}
+
+export function reportedShop(value: string) {
+  const id = reportedListingIdentity(value)?.shopId;
   return id ? { id, href: `https://shopee.com.my/shop/${id}` } : null;
+}
+
+export const fakeSellerBrandKey = (name: string) => name.trim().toLowerCase();
+
+export type FakeSellerOwnership = { brand_name: string; store_id: string; canonical_url: string | null };
+
+export function fakeSellerOwnerIndex(rows: FakeSellerOwnership[]) {
+  const index = new Map<string, Set<string>>();
+  const keyFor = (brand: string, url: string | null) => {
+    const identity = url && reportedListingIdentity(url);
+    return identity
+      ? JSON.stringify([fakeSellerBrandKey(brand),identity.shopId,identity.productId])
+      : fakeSellerBrandKey(brand);
+  };
+  for (const row of rows) {
+    if (row.canonical_url !== null && !reportedListingIdentity(row.canonical_url)) continue;
+    const key = keyFor(row.brand_name,row.canonical_url);
+    const matches = index.get(key) ?? new Set();
+    matches.add(row.store_id);
+    index.set(key,matches);
+  }
+  return (brand: string, url: string): string | null | undefined => {
+    const matches = index.get(keyFor(brand,url)) ?? index.get(keyFor(brand,null));
+    if (!matches) return undefined;
+    return matches.size === 1 ? [...matches][0] : null;
+  };
+}
+
+export function reportedShops(links: FakeSellerHistoryLink[]) {
+  const shops = new Map<string, { shop: ReturnType<typeof reportedShop>; count: number; results: Map<string, number> }>();
+  for (const link of links) {
+    const shop = reportedShop(link.url);
+    const key = shop?.id ?? link.url;
+    const group = shops.get(key) ?? {shop, count:0, results:new Map<string,number>()};
+    const status = link.reviewStatus ?? (link.pendingDetails ? "Pending" : "Unavailable");
+    group.count++;
+    group.results.set(status,(group.results.get(status) ?? 0)+1);
+    shops.set(key,group);
+  }
+  return [...shops].map(([key, group]) => ({key,...group}));
 }
 
 export function reportedSellerCount(links: readonly { url: string }[]) {

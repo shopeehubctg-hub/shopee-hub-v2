@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fakeSellerHistoryScope, reportedListingApprovals, reportedSellerCount, reportedShop, safeFakeSellerLink } from "../app/fake-seller-history.ts";
+import { fakeSellerHistoryScope, fakeSellerOwnerIndex, reportedListingApprovals, reportedSellerCount, reportedShop, safeFakeSellerLink } from "../app/fake-seller-history.ts";
 
 const smile = "shopee-dr-smile-whitening-by-ctg4u";
 const moesie = "shopee-moesie-malaysia";
@@ -51,6 +51,21 @@ test("shop links use the listing's numeric Shopee Malaysia shop ID", () => {
   assert.equal(reportedShop("https://shopee.com.my/product/123/456")?.href, "https://shopee.com.my/shop/123");
   assert.equal(reportedShop("https://example.com/product/123/456"), null);
   assert.equal(reportedShop("https://shopee.com.my/?url=-i.123.456"), null);
+});
+
+test("exact listing ownership wins over shared brands and ambiguous listings fail closed", () => {
+  const url = "https://shopee.com.my/product/123/456";
+  const owner = fakeSellerOwnerIndex([
+    {brand_name:"Shared", store_id:"a", canonical_url:null},
+    {brand_name:"Shared", store_id:"b", canonical_url:null},
+    {brand_name:"Shared", store_id:"b", canonical_url:"https://shopee.com.my/product-i.123.456"},
+    {brand_name:"Other", store_id:"d", canonical_url:url},
+    {brand_name:"Other", store_id:"e", canonical_url:url},
+  ]);
+  assert.equal(owner("Shared",url),"b");
+  assert.equal(owner("SHARED","https://shopee.com.my/product/123/789"),null);
+  assert.equal(owner("Other",url),null);
+  assert.equal(owner("Unmapped",url),undefined);
 });
 
 test("approved listings count only verified approvals and keep missing review statuses unknown", () => {
