@@ -2,7 +2,7 @@ import { type MarketCode } from "./markets";
 import { monthlyDDayLeadInPrices } from "./package-dday";
 import type { PackageItem } from "./package-control";
 import { normalPeriodAmounts, readNormalMonthlyRule } from "./pricing-periods";
-import { recurringEventIds, upcomingRecurringEvents } from "./recurring-campaign";
+import { recurringEventIds } from "./recurring-campaign";
 
 export function catalogPackagePeriod(item: PackageItem) {
   const normal = item.priceSchedules?.filter(line => line.priceType === "non_campaign") ?? [];
@@ -14,20 +14,9 @@ export function catalogPackagePeriod(item: PackageItem) {
   return item.durationType === "monthly" || item.effectiveTo ? {key:"monthly", label:"Monthly"} : null;
 }
 
-export function catalogRecurringCampaigns(item: PackageItem, markets: MarketCode[], today: string) {
-  const rule = item.recurringCampaign;
-  if (!rule) return [];
-  const date = rule.endDate && rule.endDate < today ? rule.endDate : today;
-  const start = date < rule.startDate ? rule.startDate : date;
-  return recurringEventIds.flatMap(id => {
-    const event = rule.events.find(entry => entry.id === id);
-    if (!event) return [];
-    const scope = markets.filter(market => event.prices[market]);
-    if (!scope.length) return [];
-    const [window] = upcomingRecurringEvents({...rule, events:[event]},start,1);
-    const label = window ? catalogDateRange(window.from,window.to) : "Outside selling dates";
-    return [{id, label: scope.length === markets.length ? label : `${label} · ${scope.join(" / ")}`}];
-  });
+export function catalogRecurringCampaigns(item: PackageItem, markets: MarketCode[]) {
+  return recurringEventIds.filter(id => item.recurringCampaign?.events.some(event =>
+    event.id === id && markets.some(market => event.prices[market])));
 }
 
 export const packagePriceColumns = [
