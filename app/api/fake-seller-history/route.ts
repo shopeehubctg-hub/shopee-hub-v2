@@ -233,78 +233,78 @@ export async function POST(request: Request) {
     const ids=new Set<string>(input.listings.map(entry=>JSON.stringify(entry)));
     const history=await loadHistory(input.storeId);
     if(history instanceof Response) return history;
-    let selected=selectExportListings(history.cases,ids);
-    if(selected.length!==ids.size) return exportError("Some listings are no longer available. Refresh the report and select them again.",403);
+    const initial=selectExportListings(history.cases,ids);
+    if(initial.length!==ids.size) return exportError("Some listings are no longer available. Refresh the report and select them again.",403);
 
-    const missingShopIds=[...new Set(selected.flatMap(({id,link})=>history.verified.has(id)&&!link.shopName&&link.shopId?[link.shopId]:[]))];
+    const missingShopIds=new Set(initial.flatMap(({id,link})=>history.verified.has(id)&&!link.shopName&&link.shopId?[link.shopId]:[]));
+    const names=new Map<string,VerifiedName>();
     let restricted=false;
-    if(missingShopIds.length) {
-      const {db,member}=history;
-      const knownRows=await db.execute<{shop_id:string;name:string|null}>(sql`
-        select shop_id,case when count(distinct btrim(shop_name))=1 then min(btrim(shop_name)) end as name
-        from public.fake_seller_case_item_details
-        where region='MY' and source='shopee_case_export' and nullif(btrim(shop_name),'') is not null
-          and shop_id in (${sql.join(missingShopIds.map(id=>sql`${id}`),sql`, `)})
-        group by shop_id
-      `);
-      const names=new Map<string,VerifiedName>();
-      const importedIds=new Set<string>();
-      for(const row of knownRows) {
-        importedIds.add(row.shop_id);
-        if(row.name) names.set(row.shop_id,{name:row.name,source:"case_export_shop_id"});
+    if(missingShopIds.size) {
+      const imported=new Map<string,Set<string>>();
+      for(const item of history.cases) for(const link of item.links) {
+        if(!link.shopId || !link.shopName || !missingShopIds.has(link.shopId)
+          || !history.verified.has(JSON.stringify([item.caseId,link.url]))) continue;
+        const known=imported.get(link.shopId)??new Set<string>();
+        known.add(link.shopName);
+        imported.set(link.shopId,known);
       }
-      const publicIds=missingShopIds.filter(id=>!importedIds.has(id));
+      for(const [shopId,known] of imported) {
+        if(known.size===1) names.set(shopId,{name:[...known][0],source:"case_export_shop_id"});
+      }
+      const publicIds=[...missingShopIds].filter(id=>!imported.has(id));
       if(publicIds.length) {
         const lookup=await lookupPublicShopNames(publicIds,AbortSignal.any([request.signal,AbortSignal.timeout(8000)]));
         restricted=lookup.restricted;
         for(const [id,name] of lookup.names) names.set(id,{name,source:"shopee_public_shop"});
       }
-      const current=await loadHistory(input.storeId);
-      if(current instanceof Response) return current;
-      if(current.member.id!==member.id || current.member.permissionsVersion!==member.permissionsVersion) {
-        return exportError("Report access changed. Refresh and try again.",403);
-      }
-      selected=selectExportListings(current.cases,ids);
-      if(selected.length!==ids.size) return exportError("Some listings are no longer available. Refresh the report and select them again.",403);
-      const fillable=selected.flatMap(({id,caseId,link})=>{
-        const value=link.shopId && !link.shopName && current.verified.has(id) && names.get(link.shopId);
-        return value && link.shopId && link.productId
-          ? [{caseId,shopId:link.shopId,productId:link.productId,url:link.url,...value}] : [];
-      });
-      if(fillable.length) {
-        const rows=await db.execute<{case_id:string;shop_id:string;product_id:string;shop_name:string}>(sql`
-          with actor as materialized (
-            select u.id from public.customer_users u join public.tenants t on t.id=u.tenant_id and t.active
-            where u.id=${member.id} and u.tenant_id=${member.tenantId} and u.active
-              and u.permissions_version=${member.permissionsVersion}
-              and 'protection'=any(public.permission_effective_modules(u.tenant_id,u.id))
-            for share of u,t
-          ), selected as (
-            select * from jsonb_to_recordset(${JSON.stringify(fillable)}::jsonb)
-            as x("caseId" text,"shopId" text,"productId" text,url text,name text,source text)
-          )
-          update public.fake_seller_case_item_details d set
-            shop_name=x.name,shop_name_source=x.source,shop_name_verified_at=now()
-          from selected x
-          where d.case_id=x."caseId" and d.shop_id=x."shopId" and d.product_id=x."productId"
-            and exists(select 1 from actor)
-            and d.region='MY' and d.source='shopee_case_export' and nullif(btrim(d.shop_name),'') is null
-            and exists(select 1 from public.fake_seller_reported_links_history l
-              where l.case_id=d.case_id and l.listing_url=x.url and l.evidence_status='portal_export_verified')
-          returning d.case_id,d.shop_id,d.product_id,d.shop_name
-        `);
-        const persisted=new Map(rows.map(row=>[JSON.stringify([row.case_id,row.shop_id,row.product_id]),row.shop_name]));
-        for(const item of selected) {
-          const name=persisted.get(JSON.stringify([item.caseId,item.link.shopId,item.link.productId]));
-          if(name) item.link={...item.link,shopName:name};
-        }
-      }
     }
+    const current=await loadHistory(input.storeId);
+    if(current instanceof Response) return current;
+    const {db,member}=current;
+    if(member.id!==history.member.id || member.permissionsVersion!==history.member.permissionsVersion) {
+      return exportError("Report access changed. Refresh and try again.",403);
+    }
+    const selected=selectExportListings(current.cases,ids);
+    if(selected.length!==ids.size) return exportError("Some listings are no longer available. Refresh the report and select them again.",403);
+    const fillable=selected.flatMap(({id,caseId,link})=>{
+      const value=link.shopId && !link.shopName && current.verified.has(id) && names.get(link.shopId);
+      return value && link.shopId && link.productId
+        ? [{caseId,shopId:link.shopId,productId:link.productId,url:link.url,...value}] : [];
+    });
+    type PersistedName={case_id:string;shop_id:string;product_id:string;shop_name:string};
+    const [result]=await db.execute<{actor_allowed:boolean;names:PersistedName[]}>(sql`
+      with actor as materialized (
+        select u.id from public.customer_users u join public.tenants t on t.id=u.tenant_id and t.active
+        where u.id=${member.id} and u.tenant_id=${member.tenantId} and u.active
+          and u.permissions_version=${member.permissionsVersion}
+          and 'protection'=any(public.permission_effective_modules(u.tenant_id,u.id))
+        for share of u,t
+      ), selected as (
+        select * from jsonb_to_recordset(${JSON.stringify(fillable)}::jsonb)
+        as x("caseId" text,"shopId" text,"productId" text,url text,name text,source text)
+      ), updated as (
+        update public.fake_seller_case_item_details d set
+          shop_name=x.name,shop_name_source=x.source,shop_name_verified_at=now()
+        from selected x
+        where d.case_id=x."caseId" and d.shop_id=x."shopId" and d.product_id=x."productId"
+          and exists(select 1 from actor)
+          and d.region='MY' and d.source='shopee_case_export' and nullif(btrim(d.shop_name),'') is null
+          and exists(select 1 from public.fake_seller_reported_links_history l
+            where l.case_id=d.case_id and l.listing_url=x.url and l.evidence_status='portal_export_verified')
+        returning d.case_id,d.shop_id,d.product_id,d.shop_name
+      )
+      select exists(select 1 from actor) as actor_allowed,coalesce((select jsonb_agg(updated) from updated),'[]') as names
+    `);
+    if(!result?.actor_allowed) return exportError("Report access changed. Refresh and try again.",403);
+    const persisted=new Map(result.names.map(row=>[JSON.stringify([row.case_id,row.shop_id,row.product_id]),row.shop_name]));
 
     const grouped=new Map<string,FakeSellerHistoryLink[]>();
-    for(const {caseId,link} of selected) {
+    for(const item of selected) {
+      const {caseId,link}=item;
+      const name=persisted.get(JSON.stringify([caseId,link.shopId,link.productId]));
+      if(name) item.link={...link,shopName:name};
       const links=grouped.get(caseId)??[];
-      links.push(link);
+      links.push(item.link);
       grouped.set(caseId,links);
     }
     const csv=reportedCasesCsv([...grouped].map(([caseId,links])=>({caseId,links})));
