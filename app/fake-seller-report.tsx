@@ -1,8 +1,8 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { marketDate } from "./markets";
-import { reportedListingApprovals, reportedCasesCsv, reportedSellerCount, reportedShop, trademarkExpiry,
+import { reportedListingApprovals, reportedSellerCount, reportedShop, trademarkExpiry,
   type FakeSellerHistoryCase, type FakeSellerHistoryLink, type FakeSellerRegistration } from "./fake-seller-history";
 import { FakeSellerTrademarkSettings } from "./fake-seller-trademark-settings";
 import "./fake-seller-report.css";
@@ -16,14 +16,56 @@ const listingStatus = (link: FakeSellerHistoryLink) => link.reviewStatus ?? (lin
 const caseKey = (item: FakeSellerHistoryCase) => JSON.stringify([item.caseId,item.brand,item.storeName]);
 const selectionKey = (item: FakeSellerHistoryCase, link: FakeSellerHistoryLink) => JSON.stringify([caseKey(item),link.url]);
 
-function ListingsExport({cases,filename,label}: {
+function ListingsExport({cases,storeId,filename,label}: {
   cases: {caseId:string;links:FakeSellerHistoryLink[]}[];
+  storeId: string;
   filename: string;
   label: string;
 }) {
-  if (!cases.length) return <button type="button" className="protection-export" disabled>{label}</button>;
-  const csv = encodeURIComponent(reportedCasesCsv(cases));
-  return <a className="protection-export" href={`data:text/csv;charset=utf-8,${csv}`} download={filename}>{label}</a>;
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [result,setResult]=useState<{csv:string;missing:number;restricted:boolean}>();
+  const download=useRef<HTMLAnchorElement>(null);
+  const controller=useRef<AbortController>(null);
+  const selection=JSON.stringify(cases.flatMap(item=>item.links.map(link=>[item.caseId,link.url])));
+  useEffect(()=>{
+    setResult(undefined);setError("");setBusy(false);
+    return ()=>controller.current?.abort();
+  },[selection,storeId]);
+  useEffect(()=>{
+    if(result) download.current?.click();
+  },[result]);
+
+  async function prepare() {
+    const abort=new AbortController();
+    controller.current=abort;
+    setBusy(true);setError("");
+    try {
+      const response=await fetch("/api/fake-seller-history",{
+        method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",signal:abort.signal,
+        body:`{"storeId":${JSON.stringify(storeId)},"listings":${selection}}`,
+      });
+      const outcome=await response.json();
+      if(!response.ok || typeof outcome.csv!=="string") throw Error(outcome.error??"Could not prepare the CSV.");
+      if(!abort.signal.aborted) setResult(outcome);
+    } catch(error) {
+      if(!abort.signal.aborted) setError(error instanceof Error?error.message:"Could not prepare the CSV.");
+    } finally {
+      if(!abort.signal.aborted) setBusy(false);
+    }
+  }
+  return <>
+    <button type="button" className="protection-export" disabled={!cases.length||busy} onClick={()=>void prepare()}>
+      {busy?"Checking Shop Names…":label}
+    </button>
+    {error&&<span className="protection-export-message" role="alert">{error}</span>}
+    {result&&<>
+      <a ref={download} className="protection-export" href={`data:text/csv;charset=utf-8,${encodeURIComponent(result.csv)}`} download={filename}>Download CSV</a>
+      <span className="protection-export-message" role="status">{result.missing>0
+        ? `${result.missing} ${result.missing===1?"listing has":"listings have"} no verified shop name.${result.restricted?" Shopee restricted public lookups.":""}`
+        : "CSV Ready."}</span>
+    </>}
+  </>;
 }
 
 const dateLabel = (value: string) => new Intl.DateTimeFormat("en-MY", {
@@ -181,7 +223,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
             ref={node=>{if(node)node.indeterminate=visibleSelected>0&&visibleSelected<visibleKeys.length;}}
             onChange={event=>selectKeys(visibleKeys,event.target.checked)}/> Select All Cases</label>
           <span aria-live="polite">{selectedLinks.size} Listings Selected{selectedCases.length>0&&` Across ${selectedCases.length} Cases`}</span>
-          <ListingsExport cases={selectedCases} filename="fake-seller-selected-listings.csv" label="Export Selected CSV"/>
+          <ListingsExport cases={selectedCases} storeId={storeId} filename="fake-seller-selected-listings.csv" label="Export Selected CSV"/>
         </div>}
         <div className="card table-card" role="region" aria-label="Fake Seller Case History" tabIndex={0}><table className="protection-table">
           <colgroup><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
@@ -231,12 +273,12 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
                         ref={node => {if (node) node.indeterminate = selected.length > 0 && selected.length < item.links.length;}}
                         onChange={event => selectCase(event.target.checked)}/> Select All</label>
                       <span>{selected.length} of {item.links.length} Selected</span>
-                      <ListingsExport cases={selected.length ? [{caseId:item.caseId,links:selected}] : []}
+                      <ListingsExport cases={selected.length ? [{caseId:item.caseId,links:selected}] : []} storeId={storeId}
                         filename={`fake-seller-case-${item.caseId}-listings.csv`} label="Export CSV"/>
                     </div>
                   </td></tr>
-                  <tr className="protection-detail-labels"><th scope="col">Select</th><th scope="col">Shop Name</th>
-                    <th scope="col">Shop ID</th><th scope="col">Product ID</th><th scope="col" colSpan={2}>Listing Link</th>
+                  <tr className="protection-detail-labels"><th scope="col">Select</th>
+                    <th scope="col" colSpan={2}>Shop ID</th><th scope="col">Product ID</th><th scope="col" colSpan={2}>Listing Link</th>
                     <th scope="col">Review Status</th><th scope="col">Shop Link</th></tr>
                   {item.links.map((link,index) => {
                     const shop = reportedShop(link.url);
@@ -245,7 +287,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
                       <td><input type="checkbox" aria-label={`Select Listing ${link.productId ?? index+1}`}
                         checked={selectedLinks.has(selectionKey(item,link))}
                         onChange={event=>selectKeys([selectionKey(item,link)],event.target.checked)}/></td>
-                      <td>{link.shopName ?? "—"}</td><td>{link.shopId ?? "—"}</td><td>{link.productId ?? "—"}</td>
+                      <td colSpan={2}>{link.shopId ?? "—"}</td><td>{link.productId ?? "—"}</td>
                       <td colSpan={2}><a className="protection-listing-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.url}</a></td>
                       <td><span className={`case-status ${statusTone[review] ?? "review"}`}>{review}</span></td>
                       <td>{shop ? <a href={shop.href} target="_blank" rel="noopener noreferrer"

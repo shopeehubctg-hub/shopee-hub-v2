@@ -1,14 +1,16 @@
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../../../db";
 import { customerUsers, stores, tenants } from "../../../db/schema";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { deploymentTarget } from "../../deployment-isolation";
-import { fakeSellerBrandKey, fakeSellerHistoryScope, fakeSellerHistoryTenant, fakeSellerOwnerIndex, safeFakeSellerLink,
-  type FakeSellerHistoryCase, type FakeSellerOwnership, type FakeSellerRegistration } from "../../fake-seller-history";
+import { fakeSellerBrandKey, fakeSellerHistoryScope, fakeSellerHistoryTenant, fakeSellerOwnerIndex, reportedCasesCsv, safeFakeSellerLink,
+  type FakeSellerHistoryCase, type FakeSellerHistoryLink, type FakeSellerOwnership, type FakeSellerRegistration } from "../../fake-seller-history";
+import { lookupPublicShopNames } from "../../fake-seller-shop-lookup";
 import { canAccessModule } from "../../module-access";
 import { dbStoreAccessIds } from "../../store-access";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 const headers = { "Cache-Control": "private, no-store" };
 const maxHistoryRows = 5_000;
 
@@ -27,16 +29,21 @@ type HistoryRow = {
   shop_name: string | null;
   shop_id: string | null;
   product_id: string | null;
+  can_backfill: boolean;
 };
 
 const markKey = (name: string) => name.trim().toLowerCase().replace(/\s*\((word|figurative) mark\)$/, "").replace(/[^a-z0-9]/g, "");
+const auditedAliases = new Map([
+  ["drsmilewhitening",{mark:"drsmile",caseBrand:"drsmile"}],
+  ["iladymy",{mark:"ilady",caseBrand:"iladymy"}],
+  ["katamalaysia",{mark:"kata",caseBrand:"katamalaysia"}],
+]);
 
-export async function GET(request: Request) {
+async function loadHistory(requestedStore: string | null) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentication required" }, { status: 401, headers });
   if (deploymentTarget() !== "staging") return Response.json({ error: "Report unavailable" }, { status: 404, headers });
 
-  const requestedStore = new URL(request.url).searchParams.get("storeId");
   if (!requestedStore) return Response.json({ error: "Select a store" }, { status: 400, headers });
 
   try {
@@ -44,6 +51,7 @@ export async function GET(request: Request) {
     const [member] = await db.select({
       id: customerUsers.id, tenantId: customerUsers.tenantId, role: customerUsers.role,
       active: customerUsers.active, moduleAccessMode: customerUsers.moduleAccessMode,
+      permissionsVersion: customerUsers.permissionsVersion,
     })
       .from(customerUsers)
       .innerJoin(tenants, and(eq(tenants.id, customerUsers.tenantId), eq(tenants.active, true)))
@@ -53,12 +61,13 @@ export async function GET(request: Request) {
       return Response.json({ error: "Module access denied" }, { status: 403, headers });
     }
 
-    if (member.tenantId !== fakeSellerHistoryTenant) return Response.json({ cases: [] }, { headers });
+    const verified = new Set<string>();
+    if (member.tenantId !== fakeSellerHistoryTenant) return {db,member,cases:[],assignedRegistrations:[],verified};
 
     const [grantedIds, registry, ownership, trademarks] = await Promise.all([
       dbStoreAccessIds(db, member),
-      db.select({ id: stores.id, name: stores.name, displayName: stores.displayName }).from(stores)
-        .where(and(eq(stores.tenantId, member.tenantId), ne(stores.serviceStatus, "ended"))),
+      db.select({ id: stores.id, name: stores.name, displayName: stores.displayName, serviceStatus:stores.serviceStatus }).from(stores)
+        .where(eq(stores.tenantId, member.tenantId)),
       db.execute<FakeSellerOwnership>(sql`
         select b.brand_name, b.store_id, null::text as canonical_url
         from public.fake_seller_brands b
@@ -77,37 +86,49 @@ export async function GET(request: Request) {
         order by trademark_id_key, version desc
       `),
     ]);
-    const allowed = new Map(registry.filter(store => grantedIds.has(store.id))
+    const allowed = new Map(registry.filter(store => store.serviceStatus!=="ended" && grantedIds.has(store.id))
       .map(store => [store.id, store.displayName ?? store.name]));
     if (requestedStore !== "all" && !allowed.has(requestedStore)) {
       return Response.json({ error: "Store access denied" }, { status: 403, headers });
     }
-    const requestedIds = requestedStore === "all" ? [...allowed.keys()] : [requestedStore];
-    const storeIds = sql.join(requestedIds.map(id=>sql`${id}`),sql`, `);
-    const assignedRegistrations = requestedIds.length ? Array.from(await db.execute<FakeSellerRegistration>(sql`
-      select distinct r.trademark_id as number,r.trademark as mark,r.expiry_date::text as "expiresOn"
-      from private.trademark_store_assignments a
+    const requestedIds = new Set(requestedStore === "all" ? allowed.keys() : [requestedStore]);
+    const assignments = requestedIds.size ? Array.from(await db.execute<FakeSellerRegistration & {storeId:string}>(sql`
+      select r.trademark_id as number,r.trademark as mark,r.expiry_date::text as "expiresOn",a.store_id as "storeId"
+      from private.active_trademark_store_assignments a
       join lateral (
         select trademark_id,trademark,expiry_date from private.trademark_registrations r
         where r.tenant_id=a.tenant_id and r.jurisdiction=a.jurisdiction and r.trademark_id_key=a.trademark_id_key
         order by r.version desc limit 1
       ) r on true
-      where a.tenant_id=${member.tenantId} and a.jurisdiction='MY' and a.store_id in (${storeIds})
+      where a.tenant_id=${member.tenantId} and a.jurisdiction='MY'
     `)) : [];
+    const assignedRegistrations = [...new Map(assignments.filter(assignment=>requestedIds.has(assignment.storeId))
+      .map(({number,mark,expiresOn})=>[number,{number,mark,expiresOn}])).values()];
+    const assignmentStores = new Map<string,Set<string>>();
+    for (const {number,storeId} of assignments) {
+      const storeSet=assignmentStores.get(number)??new Set<string>();
+      storeSet.add(storeId);
+      assignmentStores.set(number,storeSet);
+    }
 
     const scope = fakeSellerHistoryScope(member.tenantId, member.role, requestedStore, allowed);
+    const legacyOwners = fakeSellerHistoryScope(member.tenantId,member.role,"all",new Map(registry
+      .map(store=>[store.id,store.displayName??store.name])));
     const ownerFor = fakeSellerOwnerIndex([...ownership]);
     const candidateBrands = new Set([...scope.keys()].map(fakeSellerBrandKey));
     for (const owner of ownership) if (allowed.has(owner.store_id) && (requestedStore === "all" || requestedStore === owner.store_id))
       candidateBrands.add(fakeSellerBrandKey(owner.brand_name));
-    if (!candidateBrands.size) return Response.json({ cases: [], assignedRegistrations }, { headers });
+    const marks = new Set(assignedRegistrations.map(entry=>markKey(entry.mark)));
+    for (const [alias,{mark}] of auditedAliases) if(marks.has(mark)) marks.add(alias);
+    if (!candidateBrands.size&&!marks.size) return {db,member,cases:[],assignedRegistrations,verified};
 
-    const brands = sql.join([...candidateBrands].map(brand => sql`${brand}`), sql`, `);
+    const inSet = (column:ReturnType<typeof sql>, values:Set<string>) => values.size
+      ? sql`${column} in (${sql.join([...values].map(value=>sql`${value}`),sql`, `)})` : sql`false`;
     const rows = await db.execute<HistoryRow>(sql`
       select l.case_id, l.brand_name, c.case_creation_date::text, c.case_status,
         c.status_observed_on::text, l.listing_url, l.reported_date::text, l.evidence_status,
         d.review_status, d.listing_status, d.portal_brand, nullif(btrim(d.shop_name),'') as shop_name,
-        listing.ids[1] as shop_id, listing.ids[2] as product_id
+        listing.ids[1] as shop_id, listing.ids[2] as product_id, d.case_id is not null as can_backfill
       from public.fake_seller_reported_links_history l
       join public.fake_seller_case_history c on c.case_id = l.case_id
       left join lateral (
@@ -122,7 +143,8 @@ export async function GET(request: Request) {
         and d.shop_id = listing.ids[1] and d.product_id = listing.ids[2]
         and d.region = 'MY' and d.source = 'shopee_case_export'
         and l.evidence_status = 'portal_export_verified'
-      where lower(btrim(l.brand_name)) in (${brands})
+      where ${inSet(sql`lower(btrim(l.brand_name))`,candidateBrands)} or
+        ${inSet(sql`regexp_replace(regexp_replace(lower(btrim(d.portal_brand)), '[[:space:]]*[(](word|figurative) mark[)]$', ''), '[^a-z0-9]', '', 'g')`,marks)}
       order by c.case_creation_date desc nulls last, l.case_id desc, l.brand_name,
         l.reported_date desc nulls last, l.listing_url
       limit ${maxHistoryRows + 1}
@@ -136,35 +158,160 @@ export async function GET(request: Request) {
       registrationsByMark.set(mark,[...(registrationsByMark.get(mark)??[]),
         {mark:entry.trademark,number:entry.trademark_id,expiresOn:entry.expiry_date}]);
     }
-    const auditedAliases = new Set(["drsmilewhitening:drsmile"]);
     const cases = new Map<string, FakeSellerHistoryCase>();
     for (const row of rows) {
       const url = safeFakeSellerLink(row.listing_url);
       if (!url) continue;
       const owner = ownerFor(row.brand_name,url);
       if (owner === null || (owner && requestedStore !== "all" && requestedStore !== owner)) continue;
-      const storeName = owner ? allowed.get(owner) : scope.get(row.brand_name);
+      const portalMark = row.portal_brand && markKey(row.portal_brand);
+      const caseMark = markKey(row.brand_name);
+      const alias = portalMark && auditedAliases.get(portalMark);
+      const knownMark = alias && alias.caseBrand===caseMark ? alias.mark : portalMark;
+      const registrations = (knownMark && registrationsByMark.get(knownMark)) || [];
+      const legacyStore = scope.get(row.brand_name);
+      // Do not let an assignment override an authoritative listing or a legacy canonical store.
+      const mappedStores = !owner && !legacyOwners.get(row.brand_name) && registrations.length===1
+        ? assignmentStores.get(registrations[0].number) : undefined;
+      const mappedStore = mappedStores?.size===1 ? [...mappedStores][0] : undefined;
+      const storeName = owner ? allowed.get(owner)
+        : mappedStore && requestedIds.has(mappedStore) ? allowed.get(mappedStore) : legacyStore;
       if (storeName === undefined) continue;
       const key = JSON.stringify([row.case_id, row.brand_name, storeName]);
       const item = cases.get(key) ?? {
         caseId: row.case_id, brand: row.brand_name, storeName, createdOn: row.case_creation_date,
         status: row.case_status, observedOn: row.status_observed_on, links: [], registrations: [],
       };
-      const portalMark = row.portal_brand && markKey(row.portal_brand);
-      const caseMark = markKey(row.brand_name);
-      const knownMark = portalMark && auditedAliases.has(`${portalMark}:${caseMark}`) ? caseMark : portalMark;
-      for (const registration of knownMark ? registrationsByMark.get(knownMark) ?? [] : [])
+      for (const registration of registrations)
         if (!item.registrations.some(entry => entry.number === registration.number)) item.registrations.push(registration);
       item.links.push({
         url, reportedOn: row.reported_date, pendingDetails: row.evidence_status === "submitted_file_pending_case_detail",
         reviewStatus: row.review_status, listingStatus: row.listing_status,
         shopName:row.shop_name, shopId:row.shop_id, productId:row.product_id,
       });
+      if(row.can_backfill) verified.add(JSON.stringify([row.case_id,url]));
       cases.set(key, item);
     }
-    return Response.json({ cases: Array.from(cases.values()), assignedRegistrations }, { headers });
+    return {db,member,cases:Array.from(cases.values()),assignedRegistrations,verified};
   } catch (error) {
     console.error("Fake Seller history unavailable", error instanceof Error ? error.name : "Unknown error");
     return Response.json({ error: "Fake Seller Reports are temporarily unavailable" }, { status: 503, headers });
+  }
+}
+
+export async function GET(request: Request) {
+  const history=await loadHistory(new URL(request.url).searchParams.get("storeId"));
+  if(history instanceof Response) return history;
+  return Response.json({cases:history.cases.map(item=>({...item,links:item.links.map(link=>({...link,shopName:null}))})),
+    assignedRegistrations:history.assignedRegistrations}, {headers});
+}
+
+type SelectedListing = {caseId:string;link:FakeSellerHistoryLink;id:string};
+type VerifiedName = {name:string;source:"case_export_shop_id"|"shopee_public_shop"};
+
+function selectExportListings(cases:FakeSellerHistoryCase[], ids:Set<string>) {
+  const selected = new Map<string,SelectedListing>();
+  for (const item of cases) for (const link of item.links) {
+    const id=JSON.stringify([item.caseId,link.url]);
+    if(ids.has(id)) selected.set(id,{id,caseId:item.caseId,link});
+  }
+  return [...selected.values()];
+}
+
+const exportError = (error:string,status:number) => Response.json({error},{status,headers});
+
+export async function POST(request: Request) {
+  if(request.headers.get("origin")!==new URL(request.url).origin) return exportError("Invalid request origin.",403);
+  try {
+    const input:unknown=await request.json().catch(()=>null);
+    if(!input || typeof input!=="object" || !("storeId" in input) || typeof input.storeId!=="string" || input.storeId.length>200
+      || !("listings" in input) || !Array.isArray(input.listings) || !input.listings.length || input.listings.length>maxHistoryRows
+      || !input.listings.every((entry:unknown)=>Array.isArray(entry) && entry.length===2 && typeof entry[0]==="string"
+        && /^\d{1,32}$/.test(entry[0]) && typeof entry[1]==="string" && entry[1].length<=1024 && safeFakeSellerLink(entry[1])===entry[1])) {
+      return exportError("Select at least one listing to export.",400);
+    }
+    const ids=new Set<string>(input.listings.map(entry=>JSON.stringify(entry)));
+    const history=await loadHistory(input.storeId);
+    if(history instanceof Response) return history;
+    let selected=selectExportListings(history.cases,ids);
+    if(selected.length!==ids.size) return exportError("Some listings are no longer available. Refresh the report and select them again.",403);
+
+    const missingShopIds=[...new Set(selected.flatMap(({id,link})=>history.verified.has(id)&&!link.shopName&&link.shopId?[link.shopId]:[]))];
+    let restricted=false;
+    if(missingShopIds.length) {
+      const {db,member}=history;
+      const knownRows=await db.execute<{shop_id:string;name:string|null}>(sql`
+        select shop_id,case when count(distinct btrim(shop_name))=1 then min(btrim(shop_name)) end as name
+        from public.fake_seller_case_item_details
+        where region='MY' and source='shopee_case_export' and nullif(btrim(shop_name),'') is not null
+          and shop_id in (${sql.join(missingShopIds.map(id=>sql`${id}`),sql`, `)})
+        group by shop_id
+      `);
+      const names=new Map<string,VerifiedName>();
+      const importedIds=new Set<string>();
+      for(const row of knownRows) {
+        importedIds.add(row.shop_id);
+        if(row.name) names.set(row.shop_id,{name:row.name,source:"case_export_shop_id"});
+      }
+      const publicIds=missingShopIds.filter(id=>!importedIds.has(id));
+      if(publicIds.length) {
+        const lookup=await lookupPublicShopNames(publicIds,AbortSignal.any([request.signal,AbortSignal.timeout(8000)]));
+        restricted=lookup.restricted;
+        for(const [id,name] of lookup.names) names.set(id,{name,source:"shopee_public_shop"});
+      }
+      const current=await loadHistory(input.storeId);
+      if(current instanceof Response) return current;
+      if(current.member.id!==member.id || current.member.permissionsVersion!==member.permissionsVersion) {
+        return exportError("Report access changed. Refresh and try again.",403);
+      }
+      selected=selectExportListings(current.cases,ids);
+      if(selected.length!==ids.size) return exportError("Some listings are no longer available. Refresh the report and select them again.",403);
+      const fillable=selected.flatMap(({id,caseId,link})=>{
+        const value=link.shopId && !link.shopName && current.verified.has(id) && names.get(link.shopId);
+        return value && link.shopId && link.productId
+          ? [{caseId,shopId:link.shopId,productId:link.productId,url:link.url,...value}] : [];
+      });
+      if(fillable.length) {
+        const rows=await db.execute<{case_id:string;shop_id:string;product_id:string;shop_name:string}>(sql`
+          with actor as materialized (
+            select u.id from public.customer_users u join public.tenants t on t.id=u.tenant_id and t.active
+            where u.id=${member.id} and u.tenant_id=${member.tenantId} and u.active
+              and u.permissions_version=${member.permissionsVersion}
+              and 'protection'=any(public.permission_effective_modules(u.tenant_id,u.id))
+            for share of u,t
+          ), selected as (
+            select * from jsonb_to_recordset(${JSON.stringify(fillable)}::jsonb)
+            as x("caseId" text,"shopId" text,"productId" text,url text,name text,source text)
+          )
+          update public.fake_seller_case_item_details d set
+            shop_name=x.name,shop_name_source=x.source,shop_name_verified_at=now()
+          from selected x
+          where d.case_id=x."caseId" and d.shop_id=x."shopId" and d.product_id=x."productId"
+            and exists(select 1 from actor)
+            and d.region='MY' and d.source='shopee_case_export' and nullif(btrim(d.shop_name),'') is null
+            and exists(select 1 from public.fake_seller_reported_links_history l
+              where l.case_id=d.case_id and l.listing_url=x.url and l.evidence_status='portal_export_verified')
+          returning d.case_id,d.shop_id,d.product_id,d.shop_name
+        `);
+        const persisted=new Map(rows.map(row=>[JSON.stringify([row.case_id,row.shop_id,row.product_id]),row.shop_name]));
+        for(const item of selected) {
+          const name=persisted.get(JSON.stringify([item.caseId,item.link.shopId,item.link.productId]));
+          if(name) item.link={...item.link,shopName:name};
+        }
+      }
+    }
+
+    const grouped=new Map<string,FakeSellerHistoryLink[]>();
+    for(const {caseId,link} of selected) {
+      const links=grouped.get(caseId)??[];
+      links.push(link);
+      grouped.set(caseId,links);
+    }
+    const csv=reportedCasesCsv([...grouped].map(([caseId,links])=>({caseId,links})));
+    const missing=selected.filter(item=>!item.link.shopName).length;
+    return Response.json({csv,missing,restricted},{headers});
+  } catch(error) {
+    console.error("Fake Seller export unavailable",error instanceof Error ? error.name : "Unknown error");
+    return exportError("Could not prepare the CSV. Try exporting again.",503);
   }
 }

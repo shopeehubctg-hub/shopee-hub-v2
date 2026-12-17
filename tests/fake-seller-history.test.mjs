@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fakeSellerHistoryScope, fakeSellerOwnerIndex, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
   reportedSellerCount, reportedShop, safeFakeSellerLink, trademarkExpiry } from "../app/fake-seller-history.ts";
+import { lookupPublicShopNames, verifiedPublicShopName } from "../app/fake-seller-shop-lookup.ts";
 
 const smile = "shopee-dr-smile-whitening-by-ctg4u";
 const moesie = "shopee-moesie-malaysia";
@@ -103,4 +104,26 @@ test("cross-case export keeps both case IDs when they reference the same listing
     ['"123"','"Example"','"987"','"654"'],
     ['"456"','"Example"','"987"','"654"'],
   ]);
+});
+
+test("a public shop name must be identified as the exact Shopee MY shop in structured data", () => {
+  const script=entry=>`<script type="application/ld+json">${JSON.stringify(entry)}</script>`;
+  const shop={"@type":"Store",url:"https://shopee.com.my/shop/987",name:"Verified Shop"};
+  assert.equal(verifiedPublicShopName(script(shop),"987"),"Verified Shop");
+  assert.equal(verifiedPublicShopName(script(shop),"986"),null);
+  assert.equal(verifiedPublicShopName(script({...shop,url:"https://other.example/shop/987"}),"987"),null);
+  assert.equal(verifiedPublicShopName(script({...shop,name:"Shopee Malaysia"}),"987"),null);
+  assert.equal(verifiedPublicShopName(script([shop,{...shop,name:"Conflicting Name"}]),"987"),null);
+});
+
+test("a Shopee traffic challenge stops public name lookup without retrying other shops", async t => {
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async (url,options)=>{
+    calls.push([url,options.redirect]);
+    return new Response(null,{status:302,headers:{location:"/verify/traffic/error"}});
+  });
+  const result=await lookupPublicShopNames(["987","986"],new AbortController().signal);
+  assert.equal(result.restricted,true);
+  assert.equal(result.names.size,0);
+  assert.deepEqual(calls,[["https://shopee.com.my/shop/987","manual"]]);
 });

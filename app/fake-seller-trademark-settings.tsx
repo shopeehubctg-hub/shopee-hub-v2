@@ -4,7 +4,7 @@ import {useEffect,useRef,useState} from "react";
 import {trademarkExpiry} from "./fake-seller-history";
 import {marketDate} from "./markets";
 
-type Trademark = {key:string;number:string;mark:string;expiresOn:string|null;storeIds:string[]};
+type Trademark = {key:string;number:string;mark:string;expiresOn:string|null;storeIds:string[];revision:string};
 type Store = {id:string;name:string};
 type Registry = {trademarks:Trademark[];stores:Store[]};
 
@@ -15,7 +15,8 @@ export function FakeSellerTrademarkSettings({allStores,onClose,onSaved}: {allSto
   const [registry,setRegistry]=useState<Registry>();
   const [key,setKey]=useState("");
   const [storeQuery,setStoreQuery]=useState("");
-  const [selected,setSelected]=useState(new Set<string>());
+  const [changes,setChanges]=useState(new Map<string,boolean>());
+  const saveRequest=useRef<{payload:string;id:string}>(null);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -42,20 +43,23 @@ export function FakeSellerTrademarkSettings({allStores,onClose,onSaved}: {allSto
   const expiry=entry?.expiresOn?trademarkExpiry(entry.expiresOn,marketDate("MY")):null;
 
   async function save() {
-    if(!entry||!selected.size||saving)return;
-    const storeIds=[...selected];
+    if(!allStores||!entry||!changes.size||saving)return;
+    const payload={registrationKey:entry.key,expectedRevision:entry.revision,
+      changes:[...changes].map(([storeId,active])=>({storeId,active})).sort((a,b)=>a.storeId.localeCompare(b.storeId))};
+    const serialized=JSON.stringify(payload);
+    if(saveRequest.current?.payload!==serialized) saveRequest.current={payload:serialized,id:crypto.randomUUID()};
     setSaving(true);setError("");setNotice("");
     try {
       const response=await fetch("/api/fake-seller-trademarks",{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({registrationKey:entry.key,storeIds}),
+        body:JSON.stringify({...payload,requestId:saveRequest.current.id}),
       });
       const outcome=await response.json();
       if(!response.ok)throw Error(outcome.error??"Trademark assignment could not be saved.");
       const refresh=await fetch("/api/fake-seller-trademarks",{cache:"no-store"});
       if(!refresh.ok)throw Error("Assignment saved. Reopen Settings to refresh the list.");
       setRegistry(await refresh.json());
-      setSelected(new Set());setNotice("Trademark assignment saved.");onSaved();
+      setChanges(new Map());setNotice("Store mappings saved.");onSaved();
     } catch(error) {
       setError(error instanceof Error?error.message:"Trademark assignment could not be saved.");
     } finally {
@@ -77,7 +81,7 @@ export function FakeSellerTrademarkSettings({allStores,onClose,onSaved}: {allSto
       {entry&&<>
         <label className="trademark-field">Trademark
           <select value={key} disabled={saving} onChange={event=>{
-            setKey(event.target.value);setSelected(new Set());setError("");setNotice("");setStoreQuery("");
+            setKey(event.target.value);setChanges(new Map());setError("");setNotice("");setStoreQuery("");
           }}>
             {registry?.trademarks.map(trademark=><option key={trademark.key} value={trademark.key}>{trademark.mark} · {trademark.number}</option>)}
           </select>
@@ -98,17 +102,19 @@ export function FakeSellerTrademarkSettings({allStores,onClose,onSaved}: {allSto
           {!shops.length&&<p>No Matching Stores.</p>}
           <div className="trademark-store-options">{shops.map(store=>{
             const assigned=entry.storeIds.includes(store.id);
-            return <label key={store.id}><input type="checkbox" disabled={assigned} checked={assigned||selected.has(store.id)}
+            const pending=changes.get(store.id);
+            return <label key={store.id}><input type="checkbox" checked={pending??assigned}
               onChange={event=>{
                 const checked=event.target.checked;
-                setSelected(current=>{
-                  const next=new Set(current);
-                  if(checked)next.add(store.id);else next.delete(store.id);
+                setChanges(current=>{
+                  const next=new Map(current);
+                  if(checked===assigned)next.delete(store.id);else next.set(store.id,checked);
                   return next;
-                });
-              }}/><span>{store.name}</span>{assigned&&<small>Mapped</small>}</label>;
+                });setNotice("");
+              }}/><span>{store.name}</span>{pending===false?<small>Will Unmap</small>:assigned&&<small>Mapped</small>}</label>;
           })}</div>
-          <button type="button" disabled={!selected.size} onClick={()=>void save()}>{saving?"Saving…":"Save Store Mapping"}</button>
+          {[...changes.values()].includes(false)&&<p className="trademark-mapping-note">Unmapping a store removes access to reports shared through this mapping.</p>}
+          <button type="button" disabled={!changes.size} onClick={()=>void save()}>{saving?"Saving…":"Save Store Mapping"}</button>
         </fieldset>}
       </>}
     </div>
