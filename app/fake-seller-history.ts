@@ -4,7 +4,12 @@ export type FakeSellerHistoryLink = {
   pendingDetails: boolean;
   reviewStatus: string | null;
   listingStatus: string | null;
+  shopName: string | null;
+  shopId: string | null;
+  productId: string | null;
 };
+
+export type FakeSellerRegistration = {number: string; mark: string; expiresOn: string | null};
 
 export type FakeSellerHistoryCase = {
   caseId: string;
@@ -13,18 +18,41 @@ export type FakeSellerHistoryCase = {
   createdOn: string | null;
   status: string | null;
   observedOn: string | null;
-  registrationNumbers: string[];
+  registrations: FakeSellerRegistration[];
   links: FakeSellerHistoryLink[];
 };
 
 export function reportedListingApprovals(links: readonly Pick<FakeSellerHistoryLink, "reviewStatus">[]) {
   let approved = 0;
+  let rejected = 0;
   let unknown = 0;
   for (const { reviewStatus } of links) {
     if (reviewStatus === "Approved") approved++;
-    else if (reviewStatus !== "Rejected" && reviewStatus !== "Under Review" && reviewStatus !== "Pending") unknown++;
+    else if (reviewStatus === "Rejected") rejected++;
+    else if (reviewStatus !== "Under Review" && reviewStatus !== "Pending") unknown++;
   }
-  return {approved, unknown};
+  return {approved, rejected, unknown};
+}
+
+export function trademarkExpiry(expiresOn: string, today: string) {
+  const [year,month,day] = expiresOn.split("-").map(Number);
+  const lastDayInPreviousMonth = new Date(Date.UTC(year,month-1,0)).getUTCDate();
+  const warningFrom = new Date(Date.UTC(year,month-2,Math.min(day,lastDayInPreviousMonth))).toISOString().slice(0,10);
+  const days = (Date.parse(expiresOn) - Date.parse(today)) / 86_400_000;
+  return {days, status:days < 0 ? "expired" : days === 0 ? "today" : today >= warningFrom ? "soon" : "scheduled"};
+}
+
+export function reportedListingsCsv(caseId: string, links: readonly FakeSellerHistoryLink[]) {
+  const rows = [["Case ID","Shop Name","Shop ID","Product ID","Listing Link","Shop Link","Review Status"]];
+  for (const link of links) {
+    const shop = reportedShop(link.url);
+    rows.push([caseId,link.shopName ?? "",link.shopId ?? "",link.productId ?? "",
+      safeFakeSellerLink(link.url) ?? "",shop?.href ?? "",link.reviewStatus ?? ""]);
+  }
+  return "\uFEFF" + rows.map(row=>row.map(value=>{
+    const safe = /^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/u.test(value) ? "'" + value : value;
+    return '"' + safe.replaceAll('"','""') + '"';
+  }).join(",")).join("\r\n") + "\r\n";
 }
 
 // The historical import predates tenant and store columns. Scope only these
@@ -106,20 +134,6 @@ export function fakeSellerOwnerIndex(rows: FakeSellerOwnership[]) {
     if (!matches) return undefined;
     return matches.size === 1 ? [...matches][0] : null;
   };
-}
-
-export function reportedShops(links: FakeSellerHistoryLink[]) {
-  const shops = new Map<string, { shop: ReturnType<typeof reportedShop>; count: number; results: Map<string, number> }>();
-  for (const link of links) {
-    const shop = reportedShop(link.url);
-    const key = shop?.id ?? link.url;
-    const group = shops.get(key) ?? {shop, count:0, results:new Map<string,number>()};
-    const status = link.reviewStatus ?? (link.pendingDetails ? "Pending" : "Unavailable");
-    group.count++;
-    group.results.set(status,(group.results.get(status) ?? 0)+1);
-    shops.set(key,group);
-  }
-  return [...shops].map(([key, group]) => ({key,...group}));
 }
 
 export function reportedSellerCount(links: readonly { url: string }[]) {

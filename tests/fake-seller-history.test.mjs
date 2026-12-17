@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fakeSellerHistoryScope, fakeSellerOwnerIndex, reportedListingApprovals, reportedSellerCount, reportedShop, safeFakeSellerLink } from "../app/fake-seller-history.ts";
+import { fakeSellerHistoryScope, fakeSellerOwnerIndex, reportedListingApprovals, reportedListingsCsv,
+  reportedSellerCount, reportedShop, safeFakeSellerLink, trademarkExpiry } from "../app/fake-seller-history.ts";
 
 const smile = "shopee-dr-smile-whitening-by-ctg4u";
 const moesie = "shopee-moesie-malaysia";
@@ -70,9 +71,27 @@ test("exact listing ownership wins over shared brands and ambiguous listings fai
 
 test("approved listings count only verified approvals and keep missing review statuses unknown", () => {
   const mixed = [{reviewStatus:"Approved"}, {reviewStatus:"Approved"}, {reviewStatus:"Rejected"}];
-  assert.deepEqual(reportedListingApprovals(mixed), {approved:2, unknown:0});
+  assert.deepEqual(reportedListingApprovals(mixed), {approved:2, rejected:1, unknown:0});
   assert.deepEqual(reportedListingApprovals([...mixed, {reviewStatus:null}, {reviewStatus:"Unavailable"}]),
-    {approved:2, unknown:2});
-  assert.deepEqual(reportedListingApprovals([{reviewStatus:"Rejected"}]), {approved:0, unknown:0});
-  assert.deepEqual(reportedListingApprovals([{reviewStatus:null}]), {approved:0, unknown:1});
+    {approved:2, rejected:1, unknown:2});
+  assert.deepEqual(reportedListingApprovals([{reviewStatus:"Rejected"}]), {approved:0, rejected:1, unknown:0});
+  assert.deepEqual(reportedListingApprovals([{reviewStatus:null}]), {approved:0, rejected:0, unknown:1});
+});
+
+test("trademark reminders start a calendar month before expiry, clamping the end of February", () => {
+  assert.equal(trademarkExpiry("2027-03-31","2027-02-27").status,"scheduled");
+  assert.deepEqual(trademarkExpiry("2027-03-31","2027-02-28"),{days:31,status:"soon"});
+  assert.equal(trademarkExpiry("2028-03-31","2028-02-29").status,"soon");
+  assert.equal(trademarkExpiry("2027-03-31","2027-03-31").status,"today");
+  assert.equal(trademarkExpiry("2027-03-31","2027-04-01").status,"expired");
+});
+
+test("listing CSV preserves each selected row, quotes names and neutralizes spreadsheet formulas", () => {
+  const csv = reportedListingsCsv("123",[
+    {shopName:'=Test, "Shop"',shopId:"987",productId:"654",url:"https://shopee.com.my/product/987/654",reviewStatus:"Rejected"},
+    {shopName:null,shopId:"987",productId:"321",url:"https://shopee.com.my/product/987/321",reviewStatus:"Approved"},
+  ]);
+  assert.equal(csv.split("\r\n").length,4);
+  assert.match(csv,/"123","'=Test, ""Shop""","987","654","https:\/\/shopee.com.my\/product\/987\/654"/);
+  assert.match(csv,/"123","","987","321"/);
 });

@@ -4,7 +4,7 @@ import { customerUsers, stores, tenants } from "../../../db/schema";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { deploymentTarget } from "../../deployment-isolation";
 import { fakeSellerBrandKey, fakeSellerHistoryScope, fakeSellerHistoryTenant, fakeSellerOwnerIndex, safeFakeSellerLink,
-  type FakeSellerHistoryCase, type FakeSellerOwnership } from "../../fake-seller-history";
+  type FakeSellerHistoryCase, type FakeSellerOwnership, type FakeSellerRegistration } from "../../fake-seller-history";
 import { canAccessModule } from "../../module-access";
 import { dbStoreAccessIds } from "../../store-access";
 
@@ -24,6 +24,9 @@ type HistoryRow = {
   review_status: string | null;
   listing_status: string | null;
   portal_brand: string | null;
+  shop_name: string | null;
+  shop_id: string | null;
+  product_id: string | null;
 };
 
 const markKey = (name: string) => name.trim().toLowerCase().replace(/\s*\((word|figurative) mark\)$/, "").replace(/[^a-z0-9]/g, "");
@@ -68,8 +71,8 @@ export async function GET(request: Request) {
         join public.stores s on s.id=l.store_id and s.tenant_id=l.tenant_id
         where l.tenant_id=${member.tenantId}
       `),
-      db.execute<{trademark: string; trademark_id: string}>(sql`
-        select distinct on (trademark_id_key) trademark, trademark_id
+      db.execute<{trademark: string; trademark_id: string; expiry_date: string | null}>(sql`
+        select distinct on (trademark_id_key) trademark, trademark_id, expiry_date::text
         from private.trademark_registrations where tenant_id=${member.tenantId} and jurisdiction='MY'
         order by trademark_id_key, version desc
       `),
@@ -91,7 +94,8 @@ export async function GET(request: Request) {
     const rows = await db.execute<HistoryRow>(sql`
       select l.case_id, l.brand_name, c.case_creation_date::text, c.case_status,
         c.status_observed_on::text, l.listing_url, l.reported_date::text, l.evidence_status,
-        d.review_status, d.listing_status, d.portal_brand
+        d.review_status, d.listing_status, d.portal_brand, nullif(btrim(d.shop_name),'') as shop_name,
+        listing.ids[1] as shop_id, listing.ids[2] as product_id
       from public.fake_seller_reported_links_history l
       join public.fake_seller_case_history c on c.case_id = l.case_id
       left join lateral (
@@ -114,10 +118,11 @@ export async function GET(request: Request) {
     if (rows.length > maxHistoryRows) {
       return Response.json({ error: "Too many records. Select an individual store." }, { status: 422, headers });
     }
-    const numbersByMark = new Map<string, string[]>();
+    const registrationsByMark = new Map<string, FakeSellerRegistration[]>();
     for (const entry of trademarks) {
       const mark=markKey(entry.trademark);
-      numbersByMark.set(mark,[...(numbersByMark.get(mark)??[]),entry.trademark_id]);
+      registrationsByMark.set(mark,[...(registrationsByMark.get(mark)??[]),
+        {mark:entry.trademark,number:entry.trademark_id,expiresOn:entry.expiry_date}]);
     }
     const auditedAliases = new Set(["drsmilewhitening:drsmile"]);
     const cases = new Map<string, FakeSellerHistoryCase>();
@@ -131,16 +136,17 @@ export async function GET(request: Request) {
       const key = JSON.stringify([row.case_id, row.brand_name, storeName]);
       const item = cases.get(key) ?? {
         caseId: row.case_id, brand: row.brand_name, storeName, createdOn: row.case_creation_date,
-        status: row.case_status, observedOn: row.status_observed_on, links: [], registrationNumbers: [],
+        status: row.case_status, observedOn: row.status_observed_on, links: [], registrations: [],
       };
       const portalMark = row.portal_brand && markKey(row.portal_brand);
       const caseMark = markKey(row.brand_name);
       const knownMark = portalMark && auditedAliases.has(`${portalMark}:${caseMark}`) ? caseMark : portalMark;
-      for (const number of knownMark ? numbersByMark.get(knownMark) ?? [] : [])
-        if (!item.registrationNumbers.includes(number)) item.registrationNumbers.push(number);
+      for (const registration of knownMark ? registrationsByMark.get(knownMark) ?? [] : [])
+        if (!item.registrations.some(entry => entry.number === registration.number)) item.registrations.push(registration);
       item.links.push({
         url, reportedOn: row.reported_date, pendingDetails: row.evidence_status === "submitted_file_pending_case_detail",
         reviewStatus: row.review_status, listingStatus: row.listing_status,
+        shopName:row.shop_name, shopId:row.shop_id, productId:row.product_id,
       });
       cases.set(key, item);
     }
