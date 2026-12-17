@@ -37,7 +37,10 @@ export function calculatorSnapshots(value: unknown): CalculatorSnapshot[] {
 export function publicCalculatorSettings(value: Record<string, unknown> | null) {
   const snapshots = calculatorSnapshots(value);
   const evidence=value?._pricingEvidence;
-  const profile=value?._pricingMode?{_pricingMode:value._pricingMode,_normalMonthlyRule:value._normalMonthlyRule}:{};
+  const profile={
+    ...(value?._pricingMode?{_pricingMode:value._pricingMode,_normalMonthlyRule:value._normalMonthlyRule}:{}),
+    ...(value?._monthlyDDayLeadIns?{_monthlyDDayLeadIns:value._monthlyDDayLeadIns}:{}),
+  };
   if (!snapshots.length) return evidence?{...profile,_pricingEvidence:evidence}:Object.keys(profile).length?profile:null;
   if (Array.isArray(value?.scenarios)) return { ...profile,scenarios: snapshots,...(evidence?{_pricingEvidence:evidence}:{}) };
   const { _packageMetadata, _packageHistorySummary, _packageEnded, _endedAt, _endedDate, _endedBy, ...snapshot } = snapshots[0] as CalculatorSnapshot & Record<string, unknown>;

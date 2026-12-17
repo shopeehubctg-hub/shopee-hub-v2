@@ -1,3 +1,4 @@
+import {monthlyDDayLeadInPrices} from './package-dday';
 import {isMarket, type MarketCode} from './markets';
 import {activeRecurringEvent,readRecurringCampaign} from './recurring-campaign';
 
@@ -33,7 +34,7 @@ export function snapshotPeriod(value:{pricingPeriod?:PricingPeriod;serviceScenar
 }
 export type NormalMonthlyPrice={originalPrice:number;sellingPrice:number};
 export type NormalMonthlyRule={schema:1;prices:Partial<Record<MarketCode,{early:NormalMonthlyPrice;late:NormalMonthlyPrice}>>};
-type Schedule={market:string;priceType:string;originalPrice:number;sellingPrice:number;effectiveFrom:string;effectiveTo:string|null};
+type Schedule={market:string;priceType:string;promotionType?:string;originalPrice:number;sellingPrice:number;effectiveFrom:string;effectiveTo:string|null};
 const validPrice=(v:unknown):v is NormalMonthlyPrice=>!!v&&typeof v==='object'&&['originalPrice','sellingPrice'].every(k=>{
   const n=(v as Record<string,unknown>)[k];return typeof n==='number'&&Number.isFinite(n)&&n>0&&n<=1e7&&Math.abs(n*100-Math.round(n*100))<1e-6;
 })&&(v as NormalMonthlyPrice).sellingPrice<=(v as NormalMonthlyPrice).originalPrice;
@@ -73,7 +74,7 @@ export function effectivePackagePrice<T extends Schedule>(prices:T[],settings:Re
   if(settings?._packageEnded===true)return null;
   const inRange=(p:T)=>p.market===market&&p.effectiveFrom<=date&&(p.effectiveTo===null||p.effectiveTo>=date);
   const normal=prices.find(p=>p.priceType==='non_campaign'&&inRange(p));
-  if(!normal)return null;
+  if(!normal)return monthlyDDayLeadInPrices(prices,settings?._monthlyDDayLeadIns).find(inRange)??null;
   const recurring=readRecurringCampaign(settings?._recurringCampaign,[market]);
   const event=recurring?activeRecurringEvent(recurring,date)?.prices[market]:null;
   if(event){const factor=minorUnits?100:1;return {originalPrice:Math.round(event.originalPrice*100)*factor/100,sellingPrice:Math.round(event.sellingPrice*100)*factor/100};}

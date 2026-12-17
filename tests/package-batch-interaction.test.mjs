@@ -107,17 +107,15 @@ async function addInventory(dom,sku){
 async function completeCurrentForm(dom, index) {
   await act(async () => {
     input(dom, 'input[aria-label="Shopee Listing 1 SKU"]', `QA-SKU-${index}`);
-    const sections = dom.window.document.querySelectorAll(".scenario-editor");
-    assert.equal(sections.length, 2);
-    input(dom, '.scenario-editor.nonCampaign input[type="number"]', "1000");
-    input(dom, '.scenario-editor.campaign input[type="number"]', "1000");
-    input(dom, '.scenario-editor.nonCampaign input[type="month"]', "2026-10");
-    input(dom, '.scenario-editor.campaign input[type="month"]', "2026-10");
-
+    dom.window.document.querySelector('.selling-month-picker button[aria-label="October 2026"]').click();
+  });
+  await act(async () => {
+    assert.equal(dom.window.document.querySelectorAll(".package-price-market").length, 1);
+    input(dom, '[data-price-field="nonCampaignOriginal"]', "1000");
+    const campaignOriginal=dom.window.document.querySelector('[data-price-field="campaignOriginal"]');
+    if(campaignOriginal)input(dom,'[data-price-field="campaignOriginal"]',"1000");
   });
   await addInventory(dom, `QA-ITEM-${index}`);
-  // A month alone does not select a Campaign event. Choose Double Day explicitly.
-  await act(async()=>dom.window.document.querySelector('.campaign-month-card input[type="checkbox"]').click());
 }
 
 test("same pricing hides the Campaign card and copies Non-Campaign dates even after a Campaign month was entered", async () => {
@@ -126,15 +124,17 @@ test("same pricing hides the Campaign card and copies Non-Campaign dates even af
     await harness.render();
     await act(async () => {
       input(harness.dom, 'input[aria-label="Shopee Listing 1 SKU"]', "SAME-PRICE-SKU");
-      input(harness.dom, '.scenario-editor.nonCampaign input[type="number"]', "1000");
-      input(harness.dom, '.scenario-editor.nonCampaign input[type="month"]', "2026-10");
-      input(harness.dom, '.scenario-editor.campaign input[type="month"]', "2026-11");
+      input(harness.dom, '[data-price-field="nonCampaignOriginal"]', "1000");
+      harness.dom.window.document.querySelector('.selling-month-picker button[aria-label="October 2026"]').click();
+    });
+    await act(async () => {
+      harness.dom.window.document.querySelector('.selling-month-picker button[aria-label="November 2026"]').click();
 
     });
     await addInventory(harness.dom, "SAME-PRICE-ITEM");
-    await act(async () => click(harness.dom, 'Same Price All Month'));
-    assert.equal(harness.dom.window.document.querySelector('.scenario-editor.campaign'), null);
-    assert.match(harness.dom.window.document.querySelector('.pricing-section').textContent, /Campaign dates will follow Non-Campaign dates/);
+    await act(async () => click(harness.dom, 'Same Price Every Day'));
+    assert.equal(harness.dom.window.document.querySelector('[data-price-field="campaignSelling"]'), null);
+    assert.ok(harness.dom.window.document.querySelector('[data-price-field="nonCampaignSelling"]'));
     await act(async () => click(harness.dom, "Save Draft"));
     assert.equal(harness.posts.length, 1);
     const schedules=harness.posts[0].priceSchedules;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
-const schema=`const table=name=>new Proxy({_name:name},{get:(t,k)=>k==='_name'?t[k]:{table:name,key:k}});export const customerUsers=table('members'),packages=table('packages'),packageVersions=table('versions'),packagePrices=table('prices'),packagePlatformSkus=table('skus'),packageAuditLog=table('audit'),stores=table('stores'),userStoreAccess=table('access');`;
+const schema=`const table=name=>new Proxy({_name:name},{get:(t,k)=>k==='_name'?t[k]:{table:name,key:k}});export const storeProjects=table('storeProjects');export const customerUsers=table('members'),packages=table('packages'),packageVersions=table('versions'),packagePrices=table('prices'),packagePlatformSkus=table('skus'),packageAuditLog=table('audit'),stores=table('stores'),userStoreAccess=table('access');`;
 const routeBuild={entryPoints:['app/api/packages/route.ts'],bundle:true,write:false,platform:'node',format:'esm',packages:'external',plugins:[{name:'route-fixtures',setup(b){
  b.onResolve({filter:/\/store-access$/},()=>({path:'store-scope',namespace:'fixture'}));
  b.onResolve({filter:/^\.\/image-drive$/},()=>({path:'image-drive',namespace:'fixture'}));
@@ -26,7 +26,7 @@ if(text.startsWith('select id from public.inventory_skus'))return state.inventor
 if(text.startsWith('select id,sku,name')&&text.includes('for update'))return state.inventory.filter(e=>e.id===v[0]&&e.tenant_id===v[1]&&e.store_id===v[2]&&e.active).map(e=>structuredClone(e));
 if(text.startsWith('update public.inventory_skus')){state.inventory.filter(e=>e.id===v[2]&&e.tenant_id===v[3]&&e.store_id===v[4]).forEach(e=>Object.assign(e,{sku:v[0],name:v[1]}));return [];}
 if(text.startsWith('insert into public.inventory_sku_changes')){if(state.failAudit)throw Error('Simulated audit failure');const [id,tenant_id,store_id,catalog_id,actor,request_id,payload_hash,before,after]=v;state.catalogChanges.push({id,tenant_id,store_id,catalog_id,actor,request_id,payload_hash,before_value:JSON.parse(before),after_value:JSON.parse(after)});return [];}
-if(text.startsWith('select sku,name,store_id')){const keys=v[2].values.map(x=>x.values[0]);return state.inventory.filter(p=>p.tenant_id===v[0]&&p.store_id===v[1]&&keys.includes(p.sku.trim().toLowerCase()));}if(text.startsWith('insert into public.inventory_skus')){const [id,tenant_id,store_id,sku,name,source]=v;state.inventory.push({id,tenant_id,store_id,sku,name,source,active:true});return [];}if(text.startsWith('select store_id,id,sku,name from')){const stores=v[1].values.map(x=>x.values[0]);return state.inventory.filter(p=>p.tenant_id===v[0]&&stores.includes(p.store_id)&&p.active);}if(text.startsWith('select id,sku,name from')||text.startsWith('select sku,name from')){return state.inventory.filter(p=>p.tenant_id===v[0]&&p.store_id===v[1]&&p.active).map(({sku,name})=>({sku,name}));}throw Error('Unexpected SQL in fixture');},select(){let table,filter=()=>true,limit=Infinity,orders=[];const q={from(t){table=t._name;return q;},where(f){filter=f;return q;},innerJoin(){return q;},orderBy(...o){orders=o;return q;},for(){return q;},limit(n){limit=n;return q;},then(resolve,reject){let rows=state[table].filter(filter);for(const order of orders.toReversed())rows=rows.toSorted((a,b)=>((a[order.column.key]??'')>(b[order.column.key]??'')?1:(a[order.column.key]??'')<(b[order.column.key]??'')?-1:0)*order.direction);const result=rows.slice(0,limit);if(table==='packages'&&state.afterPackageLookup){const hook=state.afterPackageLookup;state.afterPackageLookup=null;hook();}return Promise.resolve(result).then(resolve,reject);}};return q;},insert(t){if(t._name==='versions'&&state.failVersion)throw Error('Simulated version write failure');return {values(values){const rows=(Array.isArray(values)?values:[values]).map(row=>({createdAt:new Date().toISOString(),...(t._name==='packages'?{deletedAt:null}:{}),...structuredClone(row)}));let applied=false;const apply=()=>{if(!applied){state[t._name].push(...rows);applied=true;}return rows;};return {returning:()=>Promise.resolve(apply()),then:(yes,no)=>Promise.resolve(apply()).then(yes,no)};}};},update(t){return {set(values){return {where(filter){state[t._name].filter(filter).forEach(row=>Object.assign(row,structuredClone(values)));return Promise.resolve([]);}};}};},async transaction(fn){const wait=queue;let release;queue=new Promise(r=>release=r);await wait;const before=structuredClone({...state,db:undefined,syncGate:undefined});try{return await fn(db);}catch(error){Object.assign(state,before);state.db=db;throw error;}finally{release();}}};state.db=db;globalThis.marketFixture=state;return state;
+if(text.startsWith('select sku,name,store_id')){const keys=v[2].values.map(x=>x.values[0]);return state.inventory.filter(p=>p.tenant_id===v[0]&&p.store_id===v[1]&&keys.includes(p.sku.trim().toLowerCase()));}if(text.startsWith('insert into public.inventory_skus')){const [id,tenant_id,store_id,sku,name,source]=v;state.inventory.push({id,tenant_id,store_id,sku,name,source,active:true});return [];}if(text.startsWith('select store_id,id,sku,name from')){const stores=v[1].values.map(x=>x.values[0]);return state.inventory.filter(p=>p.tenant_id===v[0]&&stores.includes(p.store_id)&&p.active);}if(text.startsWith('select id,sku,name from')||text.startsWith('select sku,name from')){return state.inventory.filter(p=>p.tenant_id===v[0]&&p.store_id===v[1]&&p.active).map(({sku,name})=>({sku,name}));}throw Error('Unexpected SQL in fixture');},select(){let table,filter=()=>true,limit=Infinity,orders=[];const q={from(t){table=t._name;return q;},where(f){filter=f;return q;},innerJoin(){return q;},leftJoin(){return q;},orderBy(...o){orders=o;return q;},for(){return q;},limit(n){limit=n;return q;},then(resolve,reject){let rows=state[table].filter(filter);for(const order of orders.toReversed())rows=rows.toSorted((a,b)=>((a[order.column.key]??'')>(b[order.column.key]??'')?1:(a[order.column.key]??'')<(b[order.column.key]??'')?-1:0)*order.direction);const result=rows.slice(0,limit);if(table==='packages'&&state.afterPackageLookup){const hook=state.afterPackageLookup;state.afterPackageLookup=null;hook();}return Promise.resolve(result).then(resolve,reject);}};return q;},insert(t){if(t._name==='versions'&&state.failVersion)throw Error('Simulated version write failure');return {values(values){const rows=(Array.isArray(values)?values:[values]).map(row=>({createdAt:new Date().toISOString(),...(t._name==='packages'?{deletedAt:null}:{}),...structuredClone(row)}));let applied=false;const apply=()=>{if(!applied){state[t._name].push(...rows);applied=true;}return rows;};return {returning:()=>Promise.resolve(apply()),then:(yes,no)=>Promise.resolve(apply()).then(yes,no)};}};},update(t){return {set(values){return {where(filter){state[t._name].filter(filter).forEach(row=>Object.assign(row,structuredClone(values)));return Promise.resolve([]);}};}};},async transaction(fn){const wait=queue;let release;queue=new Promise(r=>release=r);await wait;const before=structuredClone({...state,db:undefined,syncGate:undefined});try{return await fn(db);}catch(error){Object.assign(state,before);state.db=db;throw error;}finally{release();}}};state.db=db;globalThis.marketFixture=state;return state;
 }
 const payload=(markets=['TH'])=>({mode:'draft',storeId:'store',name:'TH/PH test',markets,platforms:[{platform:'Shopee',packageSku:'TEST-SKU'}],components:[{inventorySku:'ITEM',name:'Item',quantity:1,kind:'product'}],priceSchedules:markets.flatMap(market=>['non_campaign','campaign'].map(priceType=>({market,priceType,promotionType:'custom',originalPrice:'123.45',sellingPrice:'99.99',effectiveFrom:'2026-01-01',effectiveTo:'2030-12-31'})))});
 const request=body=>new Request('https://test.local/api/packages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -210,6 +210,72 @@ test('published packages keep Original Price while accepting a discount, invento
  assert(updated.every(line=>line.effectiveTo==='2031-01-31'));
 });
 
+test('splitting a future Early Bird Campaign retains the started origin, each market price and historical version',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-16T04:00:00Z')});
+ const s=fixture('MY');
+ const original={...payload(['MY','SG']),mode:'publish',pricingMode:'normal_campaign',
+  priceSchedules:payload(['MY','SG']).priceSchedules.map(line=>({...line,effectiveFrom:'2026-12-01',
+   effectiveTo:line.priceType==='campaign'?'2027-01-15':'2027-01-20',
+   originalPrice:line.market==='MY'?500:250,
+   sellingPrice:line.priceType==='campaign'?(line.market==='MY'?205:130):(line.market==='MY'?180:140),
+  })),
+ };
+ const created=await POST(request(original));
+ assert.equal(created.status,201,await created.clone().text());
+ const {packageId}=await created.json();
+ const before=structuredClone([s.versions[0],...s.prices]);
+ const edit={...original,packageId,expectedVersion:1,priceSchedules:original.priceSchedules.flatMap(line=>
+  line.priceType==='campaign'?[{...line,effectiveTo:'2026-12-23'},{...line,effectiveFrom:'2026-12-26'}]:[line])};
+ const changedStart={...edit,priceSchedules:edit.priceSchedules.map(line=>line.priceType==='campaign'&&line.effectiveFrom==='2026-12-01'?
+  {...line,effectiveFrom:'2026-12-02'}:line)};
+ const rejected=await POST(request(changedStart));
+ assert.equal(rejected.status,409);
+ assert.equal((await rejected.json()).code,'PACKAGE_START_LOCKED');
+ const updated=await POST(request(edit));
+ assert.equal(updated.status,201,await updated.clone().text());
+ assert.deepEqual([s.versions[0],...s.prices.filter(line=>line.versionId===s.versions[0].id)],before);
+ const newRows=s.prices.filter(line=>line.versionId===s.versions[1].id&&line.priceType==='campaign');
+ assert.deepEqual(newRows.map(line=>[line.market,line.originalPrice,line.sellingPrice,line.effectiveFrom,line.effectiveTo]),[
+  ['MY',50000,20500,'2026-12-01','2026-12-23'],['MY',50000,20500,'2026-12-26','2027-01-15'],
+  ['SG',25000,13000,'2026-12-01','2026-12-23'],['SG',25000,13000,'2026-12-26','2027-01-15'],
+ ]);
+});
+
+test('a published split package can save one discounted price while keeping dates, originals and prior versions',async()=>{
+ const s=fixture('MY');
+ const body={...payload(['MY']),mode:'publish',pricingMode:'split_normal',
+  priceSchedules:[
+   {market:'MY',priceType:'non_campaign',promotionType:'monthly',effectiveFrom:'2030-01-01',effectiveTo:'2030-01-31',originalPrice:125,sellingPrice:100},
+   {market:'MY',priceType:'campaign',promotionType:'custom',effectiveFrom:'2030-01-01',effectiveTo:'2030-01-01',originalPrice:120,sellingPrice:90},
+  ],
+  normalMonthlyRule:{schema:1,prices:{MY:{early:{originalPrice:125,sellingPrice:100},late:{originalPrice:125,sellingPrice:95}}}},
+ };
+ const created=await POST(request(body));
+ assert.equal(created.status,201,await created.clone().text());
+ const {packageId}=await created.json();
+ const prior=structuredClone([s.versions[0],...s.prices]);
+ const edit={...body,packageId,expectedVersion:1,pricingMode:'uniform',samePricing:true,normalMonthlyRule:null,
+  priceSchedules:body.priceSchedules.map(line=>({...line,sellingPrice:98,
+   ...(line.priceType==='campaign'?{effectiveFrom:'2029-12-29'}:{}),
+  })),monthlyDDayLeadIns:['2030-01'],
+ };
+ const invalid=await POST(request({...edit,priceSchedules:edit.priceSchedules.map(line=>({...line,originalPrice:125}))}));
+ assert.equal(invalid.status,409,await invalid.clone().text());
+ assert.equal((await invalid.json()).code,'PACKAGE_ORIGINAL_PRICE_LOCKED');
+ const updated=await POST(request(edit));
+ assert.equal(updated.status,201,await updated.clone().text());
+ assert.deepEqual([s.versions[0],...s.prices.filter(line=>line.versionId===s.versions[0].id)],prior);
+ assert.deepEqual(s.versions[1].calculatorSettings._monthlyDDayLeadIns,['2030-01']);
+ assert.deepEqual(s.prices.filter(line=>line.versionId===s.versions[1].id).map(line=>[line.originalPrice,line.sellingPrice,line.effectiveFrom]),
+  [[12500,9800,'2030-01-01'],[12000,9800,'2029-12-29']]);
+ const read=await GET(new Request('https://test.local/api/packages?storeId=store&packageId='+packageId));
+ const current=(await read.json()).packages[0];
+ assert.equal(current.samePricing,true);
+ assert.equal(current.calculatorSettings._pricingMode,'uniform');
+ assert.equal(current.history[1].calculatorSettings._pricingMode,'split_normal');
+ assert.equal((await POST(request(edit))).status,409,'a stale save cannot append another version');
+});
+
 test('a published package can add markets with local prices while keeping previously published markets locked',async()=>{
  const s=fixture('MY');
  const original={...payload(['MY']),mode:'publish'};
@@ -372,4 +438,29 @@ test('an expired or ended package cannot be edited, republished, revived by retr
   assert.equal(create.status,201,JSON.stringify(await create.clone().json()));
   assert.equal((await create.json()).status,'active');
  }
+});
+
+test('normal-only monthly packages keep two Normal prices and have no Campaign period on reload',async()=>{
+ const state=fixture('MY');
+ const body=payload(['MY']);
+ body.campaignDisabled=true;
+ body.pricingMode='split_normal';
+ const original=body.priceSchedules[0].originalPrice;
+ const selling=body.priceSchedules[0].sellingPrice;
+ body.normalMonthlyRule={schema:1,prices:{MY:{
+  early:{originalPrice:Number(original),sellingPrice:Number(selling)},
+  late:{originalPrice:Number(original),sellingPrice:Number(selling)-1},
+ }}};
+ let response=await POST(request(body));
+ assert.equal(response.status,400,'an explicit opt-out must reject contradictory Campaign rows');
+ assert.equal(state.packages.length,0);
+
+ body.priceSchedules=body.priceSchedules.filter(line=>line.priceType==='non_campaign');
+ response=await POST(request(body));
+ assert.equal(response.status,201,await response.clone().text());
+ assert.equal(state.prices.length,1);
+ assert.equal(state.prices[0].priceType,'non_campaign');
+ const [saved]=await read();
+ assert.ok(saved.priceSchedules.every(line=>line.priceType==='non_campaign'));
+ assert.equal(saved.calculatorSettings._normalMonthlyRule.prices.MY.late.sellingPrice,Number(selling)-1);
 });

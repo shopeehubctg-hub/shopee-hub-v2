@@ -35,6 +35,7 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
   const [sgOnly, setSgOnly] = useState(false);
   const [selections, setSelections] = useState<Selection[]>([]);
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [issues, setIssues] = useState<string[]>([]);
   const [done, setDone] = useState(0);
   const saving = useRef(false);
@@ -165,8 +166,23 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
   }
 
   return <fieldset className="bulk-images" disabled={disabled || busy}>
-    <legend>Bulk Upload Images</legend>
-    <div className="bulk-images-start">
+    <legend>{uploadImmediately ? "Bulk Upload Images" : "Upload images"}</legend>
+    <div className={`bulk-images-start${uploadImmediately ? "" : " bulk-images-drop"}${dragging ? " is-dragging" : ""}`}
+      onDragOver={event => {
+        if (uploadImmediately || !event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = disabled || busy ? "none" : "copy";
+        setDragging(!disabled && !busy);
+      }}
+      onDragLeave={event => {
+        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);
+      }}
+      onDrop={event => {
+        if (uploadImmediately || !event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        setDragging(false);
+        if (!disabled && !busy) void addFiles(Array.from(event.dataTransfer.files));
+      }}>
       <label className="bulk-images-pick">
         {selections.length ? "Choose more images" : "Choose images"}
         <input type="file" multiple accept={packageImageAccept} onChange={event => {
@@ -176,7 +192,7 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
         }} />
       </label>
       <div className="bulk-images-help">
-        <p>Select several photos at once. Use the package SKU as the filename, e.g. <b>SS01.jpg</b>.</p>
+        <p>{uploadImmediately ? "Choose several photos at once." : "Drop photos here or choose files."} Match by Listing SKU, e.g. <b>SS01.jpg</b>.</p>
         <small>JPG or PNG · Square (1:1) · Under 2 MB each</small>
       </div>
     </div>

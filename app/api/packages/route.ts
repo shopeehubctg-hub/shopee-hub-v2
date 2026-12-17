@@ -1,3 +1,4 @@
+import {crossMonthDDay, crossMonthDDayAnchor, monthlyDDayLeadInPrices, readMonthlyDDayLeadIns, savedMonthlyDDayAnchor} from "../../package-dday";
 import {dbStoreAccessIds} from "../../store-access";
 import {canOpenDashboardUpload} from "../../package-folder-shortcut";
 import {packageImageDestinations} from "../../package-image-destination";
@@ -17,6 +18,7 @@ import {
   packagePrices,
   packages,
   packageVersions,
+  storeProjects,
   stores,
 } from "../../../db/schema";
 import { getChatGPTUser } from "../../chatgpt-auth";
@@ -32,6 +34,7 @@ import { versionChangeSummary } from "./version-change-summary";
 import { syncHistoryToGoogleSheet } from "./history-sync";
 import { endPackage } from "./end-package";
 import { packageHistoryAction } from "../../package-ending";
+import { canUsePackageUpdates } from "../../package-updates-model";
 import { boundCampaignPeriods } from "../../package-period-bounds";
 import { readCompactPackageRows } from "./compact-read";
 import { duplicateInventory, MAX_INVENTORY_ITEMS, inventoryLinesUnchanged, newInventoryMappings } from "../../inventory-items";
@@ -205,7 +208,11 @@ export async function GET(request: Request) {
   if (!storeId) {
     return Response.json({ packages:[], source:"store-selection-required", canCreate:false, canDelete:false }, { headers:{ "Cache-Control":"private, no-store" } });
   }
-  const tenantStores = await db.select({ id:stores.id, name:stores.name, displayName:stores.displayName,platform:stores.platform }).from(stores)
+  const tenantStores = await db.select({
+    id:stores.id, name:stores.name, displayName:stores.displayName, platform:stores.platform,
+    projectId:storeProjects.id, projectName:storeProjects.name,
+  }).from(stores)
+    .leftJoin(storeProjects,and(eq(storeProjects.id,stores.projectId),eq(storeProjects.tenantId,stores.tenantId)))
     .where(eq(stores.tenantId, membership.tenantId));
   const allowedStoreIds=await dbStoreAccessIds(db,membership);
   const accessibleStores = tenantStores.filter(store=>allowedStoreIds.has(store.id));
@@ -224,7 +231,9 @@ export async function GET(request: Request) {
     }))
     : [];
   const scopedStoreIds = scopedStores.map(store => store.id);
-  const storeNames = new Map(scopedStores.map(store => [store.id, store.displayName ?? store.name]));
+  const canExportKits=canUsePackageUpdates(membership.role);
+  const storesById = new Map(scopedStores.map(store => [store.id, store]));
+  const storeDisplayName=(id:string)=>storesById.get(id)?.displayName ?? storesById.get(id)?.name ?? "Accessible Store";
   const storeMarkets=new Map(scopedStores.map(store=>[store.id,marketFromPlatform(store.platform)]));
   const packageScope=and(eq(packages.tenantId,membership.tenantId),inArray(packages.storeId,scopedStoreIds));
   const allRows = await db.select().from(packages)
@@ -235,11 +244,11 @@ export async function GET(request: Request) {
   if (!rows.length) {
     if(packageId)return Response.json({error:"Package not found"},{status:404,headers:{"Cache-Control":"private, no-store"}});
     if(calculatorReprice)return Response.json({packages:[]},{headers:{"Cache-Control":"private, no-store"}});
-    if(deploymentTarget()==="staging")return Response.json({packages:[],source:"database",environment:"staging",uploadFolderShortcuts,canCreate:storeId!=="all",canDelete:membership.role==="superadmin",canExportKits:membership.role!=="customer"&&storeId!=="all"},{headers:{"Cache-Control":"private, no-store"}});
-    if(allRows.length)return Response.json({packages:[],source:"database",uploadFolderShortcuts,canCreate:storeId!=="all",canDelete:membership.role==="superadmin",canExportKits:membership.role!=="customer"&&storeId!=="all"},{headers:{"Cache-Control":"private, no-store"}});
+    if(deploymentTarget()==="staging")return Response.json({packages:[],source:"database",environment:"staging",uploadFolderShortcuts,canCreate:storeId!=="all",canDelete:membership.role==="superadmin",canExportKits},{headers:{"Cache-Control":"private, no-store"}});
+    if(allRows.length)return Response.json({packages:[],source:"database",uploadFolderShortcuts,canCreate:storeId!=="all",canDelete:membership.role==="superadmin",canExportKits},{headers:{"Cache-Control":"private, no-store"}});
     const sample = seedPackages
       .filter(item => scopedStoreIds.includes(item.storeId))
-      .map(item => ({ ...item, storeName:storeNames.get(item.storeId) ?? "Accessible Store" }));
+      .map(item => ({ ...item, storeName:storeDisplayName(item.storeId) }));
     return Response.json({ packages:sample, source:"sheet-migration-preview", uploadFolderShortcuts, canCreate:storeId !== "all", canDelete:false }, { headers:{ "Cache-Control":"private, no-store" } });
   }
   const ids = rows.map(row => row.id);
@@ -283,7 +292,7 @@ export async function GET(request: Request) {
       const eventPrice=displayMarket?currentEvent?.prices[displayMarket]:null;
       const normalPrice=versionPrices.find(item=>item.priceType==="non_campaign"&&priceMarket(item.market,item.currency)===displayMarket);
       const legacyDisplayPrice=recurringCampaign ? eventPrice?{originalPrice:Math.round(eventPrice.originalPrice*100),sellingPrice:Math.round(eventPrice.sellingPrice*100)}:normalPrice??price : price;
-      const displayPrice=version?.calculatorSettings?._pricingMode==='split_normal'?effectivePackagePrice(versionPrices,version.calculatorSettings,today,displayMarket,true)??legacyDisplayPrice:legacyDisplayPrice;
+      const displayPrice=(version?.calculatorSettings?._pricingMode==='split_normal'||readMonthlyDDayLeadIns(version?.calculatorSettings?._monthlyDDayLeadIns).length>0)?effectivePackagePrice(versionPrices,version?.calculatorSettings,today,displayMarket,true)??legacyDisplayPrice:legacyDisplayPrice;
       const primarySku = (version && versionMetadata(version.calculatorSettings)?.packageSku) ?? row.packageSku;
       const currentPlatforms = version ? (platformsByVersion.get(version.id)??[]).map(({ platform, packageSku }) => ({ platform, packageSku })) : [];
       currentPlatforms.sort((a,b)=>Number(b.packageSku===primarySku)-Number(a.packageSku===primarySku));
@@ -293,8 +302,10 @@ export async function GET(request: Request) {
           ? packageLifecycleStatus(versionPrices,version?.calculatorSettings,today)
           : row.status,
         ...(calculatorReprice&&endedVersion ? {ended:true} : {}),
-        storeName:storeNames.get(row.storeId) ?? "Accessible Store",
-        storePlatform:scopedStores.find(store=>store.id===row.storeId)?.platform,
+        storeName:storeDisplayName(row.storeId),
+        storePlatform:storesById.get(row.storeId)?.platform,
+        storeProjectId:storesById.get(row.storeId)?.projectId ?? null,
+        storeProjectName:storesById.get(row.storeId)?.projectName ?? null,
         packageSku:currentPlatforms[0]?.packageSku ?? row.packageSku,
         platforms:currentPlatforms,
         version:version?.version ?? 1,
@@ -362,7 +373,7 @@ export async function GET(request: Request) {
     source:"database",
     canCreate:storeId !== "all",
     canDelete:membership.role === "superadmin",
-    canExportKits:membership.role !== "customer" && storeId !== "all",
+    canExportKits,
   });
 }
 
@@ -400,6 +411,8 @@ async function savePackage(request: Request) {
     calculatorSettings?: Record<string, unknown> | null;
     priceSchedules?: PriceScheduleInput[];
     samePricing?: boolean;
+    campaignDisabled?: boolean;
+    monthlyDDayLeadIns?: string[];
     longTerm?: boolean;
     campaignLongTerm?: boolean;
     recurringCampaign?: unknown;
@@ -429,6 +442,10 @@ async function savePackage(request: Request) {
   if (markets.some(market=>!isMarket(market)) || schedules.some(item=>!markets.includes(item.market))) {
     return packageError("Pricing & Promotion","The selected markets do not match the price cards. Select MY, SG, TH or PH again.");
   }
+  const campaignDisabled=body.campaignDisabled===true;
+  if(campaignDisabled&&(body.campaignLongTerm||body.recurringCampaign!=null||schedules.some(item=>item.priceType==="campaign"))) {
+    return packageError("Pricing & Promotion","A package without Campaign events cannot have Campaign pricing or dates.");
+  }
   let recurringCampaign:RecurringCampaignRule|null=null;
   if(body.recurringCampaign!=null){
     try { recurringCampaign=validateRecurringCampaign(body.recurringCampaign,markets as RecurringMarket[]); }
@@ -440,7 +457,7 @@ async function savePackage(request: Request) {
       return !first||!current||first.originalPrice!==current.originalPrice||first.sellingPrice!==current.sellingPrice;
     }))) return packageError("Pricing & Promotion","Use one shared Campaign price for Double Day, Mid Month Madness and Payday.");
   }
-  if (!markets.length || markets.some(market=>!schedules.some(item=>item.market===market&&item.priceType==="non_campaign")||!schedules.some(item=>item.market===market&&item.priceType==="campaign"))) {
+  if (!markets.length || markets.some(market=>!schedules.some(item=>item.market===market&&item.priceType==="non_campaign")||!campaignDisabled&&!schedules.some(item=>item.market===market&&item.priceType==="campaign"))) {
     return packageError("Pricing & Promotion","Select at least one market and complete its Non-Campaign and Campaign pricing.");
   }
   if(markets.some(market=>{
@@ -504,8 +521,12 @@ async function savePackage(request: Request) {
     return packageError("Pricing & Promotion","Enter positive Original and Selling prices. Selling Price cannot be higher than Original Price.");
   }
 
+  const requestedLeadIns=readMonthlyDDayLeadIns(body.monthlyDDayLeadIns);
+  if(body.monthlyDDayLeadIns!==undefined&&(!Array.isArray(body.monthlyDDayLeadIns)||
+    requestedLeadIns.length!==body.monthlyDDayLeadIns.length))return packageError("Pricing & Promotion","Check the selected four-day D-Day periods.");
+
   const verifyCaptureRequest=!body.packageId&&(body.captureInventory===true||body.batchUpload===true);
-  const captureFingerprint=verifyCaptureRequest?inventoryFingerprint({storeId:body.storeId,name:body.name.trim(),mode,components,platforms,markets,schedules,exportId:body.exportId??null,priceAdjustmentReason:body.priceAdjustmentReason??null,priceApplication:body.priceApplication??null,samePricing:!!body.samePricing,longTerm:!!body.longTerm,campaignLongTerm:!!body.campaignLongTerm,recurringCampaign,pricingMode:selectedPricingMode,normalMonthlyRule,changeNote:body.changeNote?.trim()??'',calculatorSettings:body.calculatorSettings??null}):null;
+  const captureFingerprint=verifyCaptureRequest?inventoryFingerprint({storeId:body.storeId,name:body.name.trim(),mode,components,platforms,markets,schedules,...(requestedLeadIns.length?{monthlyDDayLeadIns:requestedLeadIns}:{}),exportId:body.exportId??null,priceAdjustmentReason:body.priceAdjustmentReason??null,priceApplication:body.priceApplication??null,samePricing:!!body.samePricing,longTerm:!!body.longTerm,campaignLongTerm:!!body.campaignLongTerm,recurringCampaign,pricingMode:selectedPricingMode,normalMonthlyRule,changeNote:body.changeNote?.trim()??'',calculatorSettings:body.calculatorSettings??null}):null;
   if(verifyCaptureRequest){catalogProducts(components);if(!body.clientRequestId)return packageError("Saving","A stable package request ID is required. Refresh and retry.");}
   const db = await getDb();
   const requestedPackageId = body.packageId ? String(body.packageId) : null;
@@ -572,11 +593,21 @@ async function savePackage(request: Request) {
     db.select().from(packagePlatformSkus).where(eq(packagePlatformSkus.versionId,previousVersion.id)),
   ]) : [[], []];
   const longTermLifecycle=Boolean(body.longTerm||body.campaignLongTerm||recurringCampaign||previousVersion?.calculatorSettings?._longTermLifecycle===true);
-  if(!body.longTerm&&!body.campaignLongTerm){
+  if(!body.longTerm&&!body.campaignLongTerm&&!campaignDisabled){
     const bounded=boundCampaignPeriods(schedules);
     schedules.splice(0,schedules.length,...bounded);
   }
-  const primaryPeriod=schedules.find(item=>item.effectiveTo===null)??schedules.find(item=>item.priceType==="campaign")!;
+  const savedLeadIns=readMonthlyDDayLeadIns(previousVersion?.calculatorSettings?._monthlyDDayLeadIns);
+  const eligibleLeadIns=monthlyDDayLeadInPrices(schedules,[...savedLeadIns,...requestedLeadIns]);
+  const monthlyDDayLeadIns=[...new Set(eligibleLeadIns.map(savedMonthlyDDayAnchor).filter((month):month is string=>month!==null))];
+  if(requestedLeadIns.some(month=>{
+    const anchor=savedLeadIns.includes(month)?savedMonthlyDDayAnchor:crossMonthDDayAnchor;
+    const validForEveryMarket=markets.every(market=>eligibleLeadIns.some(line=>line.market===market&&anchor(line)===month));
+    const startsInPast=!savedLeadIns.includes(month)&&crossMonthDDay(month)!.from<marketToday(storeMarket);
+    return !validForEveryMarket||startsInPast;
+  }))return packageError("Pricing & Promotion","Full D-Day needs four dates and a matching Normal month in each market. Campaign dates that have passed cannot be added.");
+  const lifecycleSettings={_longTermLifecycle:longTermLifecycle,_monthlyDDayLeadIns:monthlyDDayLeadIns};
+  const primaryPeriod=schedules.find(item=>item.effectiveTo===null)??schedules.find(item=>item.priceType==="campaign")??schedules[0];
   const changeSummary = nextVersion === 1 ? (normalMonthlyRule?"Created · "+Object.entries(normalMonthlyRule.prices).map(([m,p])=>`${m}: Normal 1st–15th ${p!.early.sellingPrice.toFixed(2)}, 16th–End ${p!.late.sellingPrice.toFixed(2)}`).join(" | "):"新开配套") : previousVersion
     ? emailChangeSummary({components,calculatorSettings:{_packageMetadata:metadata,_recurringCampaign:recurringCampaign,_pricingMode:selectedPricingMode,_normalMonthlyRule:normalMonthlyRule}},previousVersion,schedules,oldPrices,platforms,oldSkus)
     : "配套资料修改（历史比较资料不足）";
@@ -594,7 +625,7 @@ async function savePackage(request: Request) {
       }
       const message=changedPackageStart(persisted,schedules,locked.status,today);
       if(message)throw Object.assign(new Error(message),{code:'PACKAGE_START_LOCKED'});
-      if(originalPriceLocked(locked.status)&&changedOriginalPrices(persisted,schedules,latest.calculatorSettings,normalMonthlyRule,recurringCampaign)){
+      if(originalPriceLocked(locked.status)&&changedOriginalPrices(persisted,schedules,latest.calculatorSettings,normalMonthlyRule,recurringCampaign,selectedPricingMode)){
         throw Object.assign(new Error(originalPriceLockedMessage),{code:'PACKAGE_ORIGINAL_PRICE_LOCKED'});
       }
     }
@@ -612,7 +643,7 @@ async function savePackage(request: Request) {
     if(catalogEnabled&&mappingsToCapture.length)await captureInventoryProducts(tx,membership.tenantId,body.storeId!,versionId,mappingsToCapture);
     let pricingEvidence=null;
     {
-      try{pricingEvidence=await resolvePricingEvidence(tx,{tenantId:membership.tenantId,storeId:body.storeId!,actor:user.email},{...body,pricingMode:selectedPricingMode,normalMonthlyRule},schedules,previousVersion?.calculatorSettings);}
+      try{pricingEvidence=await resolvePricingEvidence(tx,{tenantId:membership.tenantId,storeId:body.storeId!,actor:user.email},{...body,pricingMode:selectedPricingMode,normalMonthlyRule,monthlyDDayLeadIns},schedules,previousVersion?.calculatorSettings);}
       catch(error){throw Object.assign(error instanceof Error?error:Error('Check Calculator pricing evidence.'),{code:'PRICING_EVIDENCE'});}
     }
     if (!requestedPackageId) {
@@ -624,7 +655,7 @@ async function savePackage(request: Request) {
         name:body.name!.trim(),
         channel,
         market:markets.join(","),
-        status:localReceipt&&mode==="publish"?packageLifecycleStatus(schedules,{_longTermLifecycle:longTermLifecycle},marketToday(storeMarket)):"draft",
+        status:localReceipt&&mode==="publish"?packageLifecycleStatus(schedules,lifecycleSettings,marketToday(storeMarket)):"draft",
         createdBy:user.email,
         updatedAt:now,
       });
@@ -636,11 +667,11 @@ async function savePackage(request: Request) {
       packageId,
       version:nextVersion,
       components,
-      promotionType:schedules.find(item=>item.priceType==="campaign")?.promotionType ?? "monthly",
+      promotionType:schedules.find(item=>item.priceType==="campaign")?.promotionType ?? primaryPeriod.promotionType,
       addedComponents:diff.added,
       removedComponents:diff.removed,
       sheetSyncStatus:mode==="draft"?"not_sent":localReceipt?"synced":"pending",
-      calculatorSettings:{...Object.fromEntries(Object.entries(body.calculatorSettings ?? {}).filter(([key])=>!key.startsWith("_"))),...(pricingEvidence?{scenarios:pricingEvidence.scenarios,_pricingEvidence:pricingEvidence}:{}),...(captureFingerprint?{_inventoryCaptureFingerprint:captureFingerprint}:{}),_pricingMode:selectedPricingMode,_normalMonthlyRule:normalMonthlyRule,_packageEnded:false,_samePricing:body.samePricing===true,_longTermLifecycle:longTermLifecycle,_recurringCampaign:recurringCampaign,_packageMetadata:metadata,_packageHistorySummary:{schema:1,summary:changeSummary}},
+      calculatorSettings:{...Object.fromEntries(Object.entries(body.calculatorSettings ?? {}).filter(([key])=>!key.startsWith("_"))),...(pricingEvidence?{scenarios:pricingEvidence.scenarios,_pricingEvidence:pricingEvidence}:{}),...(captureFingerprint?{_inventoryCaptureFingerprint:captureFingerprint}:{}),...(monthlyDDayLeadIns.length?{_monthlyDDayLeadIns:monthlyDDayLeadIns}:{}),_pricingMode:selectedPricingMode,_normalMonthlyRule:normalMonthlyRule,_packageEnded:false,_samePricing:body.samePricing===true,_longTermLifecycle:longTermLifecycle,_recurringCampaign:recurringCampaign,_packageMetadata:metadata,_packageHistorySummary:{schema:1,summary:changeSummary}},
       changeNote:body.changeNote?.trim() || (nextVersion === 1 ? "Initial version" : `Version ${nextVersion}`),
       effectiveFrom:primaryPeriod.effectiveFrom,
       effectiveTo:primaryPeriod.effectiveTo,
@@ -666,7 +697,7 @@ async function savePackage(request: Request) {
     if(mode==="draft"||captureReplay.sheetSyncStatus==="synced")return Response.json({ok:true,...captureReplay});
     return Response.json({ok:false,savedAsDraft:true,...captureReplay,error:"The package is saved, but Google Sheet sync is not confirmed. Refresh the list and retry sync from its card."},{status:503});
   }
-  if(localReceipt&&mode==="publish")return Response.json({ok:true,packageId,version:nextVersion,status:packageLifecycleStatus(schedules,{_longTermLifecycle:longTermLifecycle},marketToday(storeMarket)),sheetSyncStatus:"synced",added:diff.added,removed:diff.removed},{status:201});
+  if(localReceipt&&mode==="publish")return Response.json({ok:true,packageId,version:nextVersion,status:packageLifecycleStatus(schedules,lifecycleSettings,marketToday(storeMarket)),sheetSyncStatus:"synced",added:diff.added,removed:diff.removed},{status:201});
   if (mode==="draft") return Response.json({ok:true,packageId,version:nextVersion,status:"draft",sheetSyncStatus:"not_sent",added:diff.added,removed:diff.removed},{status:201});
 
   const platformMap = Object.fromEntries(["Shopee","Lazada","TikTok Shop"].map(platform=>[platform,platforms.filter(item=>item.platform===platform).map(item=>item.packageSku).join(" | ")]));
@@ -699,7 +730,7 @@ async function savePackage(request: Request) {
       ? `Package saved as a draft because Google Sheet sync failed: ${sync.reason}. Retry Create from the draft card.`
       : `Google Sheet sync failed: ${sync.reason}. The previous published version remains visible. Retry after the Sheet connection is restored.`},{status:503});
   }
-  const status=packageLifecycleStatus(schedules,{_longTermLifecycle:longTermLifecycle},marketToday(storeMarket));
+  const status=packageLifecycleStatus(schedules,lifecycleSettings,marketToday(storeMarket));
   await db.transaction(async tx=>{
     await tx.update(packageVersions).set({sheetSyncStatus:"synced"}).where(eq(packageVersions.id,versionId));
     await tx.update(packages).set({...metadata,status,updatedAt:new Date().toISOString()}).where(and(eq(packages.id,packageId),isNull(packages.deletedAt)));

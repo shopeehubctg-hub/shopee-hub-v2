@@ -4,16 +4,17 @@ import type { BatchSaveJournal } from './package-batch-save';
 import type { GridMode, GridRow } from './package-grid-model';
 import type { PackageImageSelection } from './package-image-fields';
 import type { PackageImageSlot } from './package-image-markets';
-import type { PriceSourcePeriod } from './pricing-periods';
+import type { PricingMode, PriceSourcePeriod } from './pricing-periods';
 
 export type CreateDraftSource = 'packages' | 'calculator';
 export type CreateDraftGrid = { rows: GridRow[]; choice: MarketChoice; mode: GridMode; slots: number };
-export type CreateDraftSchedule = { dates: BatchDates; mode: 'uniform' | 'split_normal'; source: PriceSourcePeriod | '' };
+export type CreateDraftSchedule = { dates: BatchDates; mode: PricingMode; source: PriceSourcePeriod | '' };
 export type CreateDraftMedia = Record<string, { project: string; images: PackageImageSelection; skus?: Partial<Record<PackageImageSlot, string>> }>;
 export type CreateDraftData = {
   grid: CreateDraftGrid;
   shared: CreateDraftSchedule;
   overrides: Record<string, CreateDraftSchedule>;
+  separateSchedules?: boolean;
   media: CreateDraftMedia;
   calculator?: CalculatorBatch;
   journal?: BatchSaveJournal;

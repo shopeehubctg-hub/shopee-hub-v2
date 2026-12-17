@@ -20,3 +20,141 @@ test('each listing is saved separately with one shared set of inventory and pric
   assert.deepEqual(result.priceSchedules,original.priceSchedules);
   assert.throws(()=>batchCreatePayload({...multi,skus:{...multi.skus,Lazada:'sp-b'}},'store','Store',id),/duplicated/);
 });
+
+test('compact Monthly clips an in-progress campaign and omits campaigns after opting out',()=>{
+  const monthly=structuredClone(row);
+  monthly.pricingMode='split_normal';
+  for(const price of Object.values(monthly.prices))price.normalLate=price.normal;
+  monthly.dates={
+    compact:true,
+    normal:{mode:'months',months:['2027-01'],start:'2027-01-01',end:''},
+    campaign:{mode:'months',months:{'2027-01':['mid_month','payday']},start:'',events:['mid_month','payday']},
+  };
+  let payload=batchCreatePayload(monthly,'store','Store',id);
+  assert.deepEqual(payload.priceSchedules.filter(line=>line.market==='MY').map(line=>[line.priceType,line.effectiveFrom,line.effectiveTo]),[
+    ['non_campaign','2027-01-01','2027-01-31'],
+    ['campaign','2027-01-14','2027-01-15'],
+    ['campaign','2027-01-24','2027-01-25'],
+  ]);
+
+  monthly.dates.normal.start='2027-01-15';
+  payload=batchCreatePayload(monthly,'store','Store',id);
+  assert.equal(payload.priceSchedules.find(line=>line.market==='MY'&&line.priceType==='campaign').effectiveFrom,'2027-01-15');
+
+  monthly.dates.campaign.months={};
+  monthly.dates.campaign.events=[];
+  monthly.prices.MY.campaign=monthly.prices.SG.campaign='';
+  payload=batchCreatePayload(monthly,'store','Store',id);
+  assert.equal(payload.campaignDisabled,true);
+  assert.equal(payload.campaignLongTerm,false);
+  assert.ok(payload.priceSchedules.every(line=>line.priceType==='non_campaign'));
+  assert.equal(payload.normalMonthlyRule.prices.MY.late.sellingPrice,100);
+});
+
+test('compact Long-term uses one start and Early Bird uses a single price',()=>{
+  const schedule=structuredClone(row);
+  schedule.pricingMode='split_normal';
+  for(const price of Object.values(schedule.prices))price.normalLate=price.normal;
+  schedule.dates={
+    compact:true,
+    normal:{mode:'long',months:[],start:'2027-02-04',end:''},
+    campaign:{mode:'long',months:{},events:['payday'],start:'2027-02-04'},
+  };
+  let payload=batchCreatePayload(schedule,'store','Store',id);
+  assert.equal(payload.recurringCampaign.startDate,'2027-02-04');
+  assert.deepEqual(payload.recurringCampaign.events.map(event=>event.id),['payday']);
+  assert.ok(payload.priceSchedules.every(line=>line.effectiveFrom==='2027-02-04'&&line.effectiveTo===null));
+
+  schedule.pricingMode='uniform';
+  schedule.dates.normal={mode:'custom',months:[],start:'2027-02-04',end:'2027-02-06'};
+  schedule.dates.campaign={mode:'months',months:{},events:[],start:''};
+  for(const price of Object.values(schedule.prices))price.campaign=price.normal;
+  payload=batchCreatePayload(schedule,'store','Store',id);
+  assert.equal(payload.pricingMode,'uniform');
+  assert.equal(payload.recurringCampaign,null);
+  assert.deepEqual(payload.priceSchedules.filter(line=>line.market==='MY').map(line=>[line.sellingPrice,line.effectiveFrom,line.effectiveTo]),[
+    [100,'2027-02-04','2027-02-06'], [100,'2027-02-04','2027-02-06'],
+  ]);
+});
+
+test('compact Monthly keeps gaps, preserves month-specific opt-outs and clips only the first month',()=>{
+ const schedule=structuredClone(row);
+ schedule.pricingMode='split_normal';
+ for(const price of Object.values(schedule.prices))price.normalLate=price.normal;
+ schedule.dates={
+  compact:true,
+  normal:{mode:'months',months:['2027-03','2027-01','2028-02'],start:'2027-01-15',end:''},
+  campaign:{mode:'months',months:{'2027-01':['mid_month'],'2027-03':[],'2028-02':['payday']},start:'',events:[]},
+ };
+ const payload=batchCreatePayload(schedule,'store','Store',id);
+ assert.deepEqual(payload.priceSchedules.filter(line=>line.market==='MY').map(line=>[line.priceType,line.effectiveFrom,line.effectiveTo]),[
+  ['non_campaign','2027-01-15','2027-01-31'],
+  ['non_campaign','2027-03-01','2027-03-31'],
+  ['non_campaign','2028-02-01','2028-02-29'],
+  ['campaign','2027-01-15','2027-01-15'],
+  ['campaign','2028-02-24','2028-02-25'],
+ ]);
+ schedule.dates.campaign.months['2027-02']=['dday'];
+ assert.throws(()=>batchCreatePayload(schedule,'store','Store',id),/check the events for 2027-02/);
+});
+
+test('Early Bird uses one Normal price and clips selected Campaign dates across month boundaries',()=>{
+ const schedule=structuredClone(row);
+ schedule.pricingMode='normal_campaign';
+ schedule.dates={
+  compact:true,
+  normal:{mode:'custom',months:[],start:'2026-12-15',end:'2026-12-31'},
+  campaign:{mode:'months',months:{},events:['dday','mid_month'],start:''},
+ };
+ const payload=batchCreatePayload(schedule,'store','Store',id);
+ const windows=market=>payload.priceSchedules.filter(line=>line.market===market)
+  .map(line=>[line.priceType,line.effectiveFrom,line.effectiveTo]);
+ assert.deepEqual(windows('MY'),[
+  ['non_campaign','2026-12-15','2026-12-31'],
+  ['campaign','2026-12-15','2026-12-15'],
+  ['campaign','2026-12-29','2026-12-31'],
+ ]);
+ assert.deepEqual(windows('SG'),windows('MY'));
+ assert.equal(payload.normalMonthlyRule,null);
+ assert.equal(payload.recurringCampaign,null);
+ assert.equal(payload.samePricing,false);
+ schedule.dates.campaign.events=[];
+ assert.equal(batchCreatePayload(schedule,'store','Store',id).campaignDisabled,true);
+ schedule.dates.campaign.events=['mid_month'];
+ schedule.dates.normal.start='2026-12-16';
+ const noEvent=batchCreatePayload(schedule,'store','Store',id);
+ assert.equal(noEvent.campaignDisabled,true);
+ assert.ok(noEvent.priceSchedules.every(line=>line.priceType==='non_campaign'));
+});
+
+test('new four-day D-Day may use an adjacent selected Normal month, never an unselected one',()=>{
+ const schedule=structuredClone(row);
+ schedule.pricingMode='split_normal';
+ for(const price of Object.values(schedule.prices))price.normalLate=price.normal;
+ schedule.dates={
+  compact:true,
+  normal:{mode:'months',months:['2026-12','2027-01','2027-03'],start:'2026-12-01',end:''},
+  campaign:{mode:'months',months:{'2026-12':['dday'],'2027-01':['dday'],'2027-03':['dday']},start:'',events:['dday']},
+ };
+ const result=batchCreatePayload(schedule,'store','Store',id);
+ assert.deepEqual(result.priceSchedules.filter(price=>price.market==='MY'&&price.priceType==='campaign').map(({effectiveFrom,effectiveTo})=>[effectiveFrom,effectiveTo]),[
+  ['2026-12-09','2026-12-12'],
+  ['2026-12-29','2027-01-01'],
+  ['2027-03-01','2027-03-03'],
+ ]);
+});
+
+test('monthly create saves explicit January D-Day lead-in without a December Normal interval',()=>{
+ const january=structuredClone(row);
+ january.pricingMode='split_normal';
+ for(const price of Object.values(january.prices))price.normalLate=price.normal;
+ january.dates={compact:true,fullDDayMonths:['2027-01'],
+  normal:{mode:'months',months:['2027-01'],start:'2027-01-01',end:''},
+  campaign:{mode:'months',months:{'2027-01':['dday']},start:'',events:['dday']},
+ };
+ const result=batchCreatePayload(january,'store','Store',id);
+ assert.deepEqual(result.monthlyDDayLeadIns,['2027-01']);
+ assert.deepEqual(result.priceSchedules.filter(price=>price.market==='MY').map(row=>[row.priceType,row.effectiveFrom,row.effectiveTo]),[
+  ['non_campaign','2027-01-01','2027-01-31'],['campaign','2026-12-29','2027-01-01'],
+ ]);
+});
