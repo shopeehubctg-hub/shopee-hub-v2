@@ -103,6 +103,7 @@
 }
 .voucher-preview-table thead th { background: #f3f6f8; text-transform: none; }
 .voucher-preview-table tr > :first-child { width: 46%; text-align: left; padding-inline-start: 15px; }
+.voucher-preview-table tr > :not(:first-child) { white-space: nowrap; }
 
 .voucher-preview-table tr > :last-child { padding-inline-end: 15px; }
 .voucher-preview-table tbody small { display: block; color: #536779; font-size: 11px; font-weight: 500; margin-top: 2px; }
@@ -114,12 +115,16 @@
   .voucher-preview { gap: 12px; }
   .voucher-preview-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .voucher-preview-filters label:first-child { grid-column: 1 / -1; }
-  .voucher-preview-total { grid-template-columns: repeat(auto-fit, minmax(min(90px, 100%), 1fr)); }
+  .voucher-preview-total { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .voucher-preview-total > div { padding: 8px 9px; }
   .voucher-preview-total dt { font-size: 11px; }
   .voucher-preview-total dd { font-size: clamp(16px, 4.1vw, 21px); }
-  .voucher-preview-table :is(th, td) { padding-inline: 5px; font-size: 12px; }
-  .voucher-preview-table tr > :first-child { width: 43%; padding-inline-start: 9px; }
+  .voucher-preview-table :is(th, td) { padding-inline: 4px; font-size: 11px; }
+  .voucher-preview-table tr > :first-child { width: 32%; padding-inline-start: 9px; }
+  .voucher-preview-table thead th:nth-child(2) { width: 12%; }
+  .voucher-preview-table thead th:nth-child(3) { width: 15%; }
+  .voucher-preview-table thead th:nth-child(4) { width: 13%; }
+  .voucher-preview-table thead th:nth-child(5) { width: 28%; }
 
   .voucher-preview-table tr > :last-child { padding-inline-end: 9px; }
   .voucher-preview-detail-head { padding-inline: 9px; }
