@@ -182,7 +182,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
       </section>}
       <section className="metric-grid protection-metrics" aria-label="Report summary">
         <article className="metric"><span>Cases submitted</span><strong>{filtered.length}</strong><em>Selected period</em></article>
-        <article className="metric"><span>Fake sellers reported</span><strong>{reportedSellerCount(links) ?? "—"}</strong>
+        <article className="metric"><span>No of Fake Sellers</span><strong>{reportedSellerCount(links) ?? "—"}</strong>
           <em>Unique Shopee shops</em></article>
         <article className="metric"><span>Reported Listings</span><strong>{links.length}</strong><em>Selected period</em></article>
         <article className="metric protection-success"><span>Success Reported Listings</span><strong>{successfulListings}</strong>
