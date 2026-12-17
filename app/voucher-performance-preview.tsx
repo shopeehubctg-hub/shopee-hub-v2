@@ -1,24 +1,28 @@
 "use client";
 
 import {useEffect, useState} from "react";
-import {voucherPreviewPeriods, voucherTypes, type VoucherPreviewResponse, type VoucherStore} from "./voucher-preview-data";
+import {knownTotal, voucherTypes, type VoucherReport, type VoucherStore} from "./voucher-performance-data";
 import "./voucher-performance-preview.css";
 
 const monthFormatter = new Intl.DateTimeFormat("en-MY", {month: "short", year: "numeric", timeZone: "UTC"});
-const monthShortFormatter = new Intl.DateTimeFormat("en-MY", {month: "short", timeZone: "UTC"});
+const captureFormatter = new Intl.DateTimeFormat("en-MY", {day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kuala_Lumpur"});
 const rebateFormatter = new Intl.NumberFormat("en-MY", {style: "currency", currency: "MYR", currencyDisplay: "narrowSymbol"});
 const dateFor = (month: string) => new Date(month + "-01T00:00:00Z");
 const monthName = (month: string) => monthFormatter.format(dateFor(month));
-const rebate = (cents: number) => rebateFormatter.format(cents / 100);
-const count = (orders: number) => orders.toLocaleString("en-MY");
+const savings = (halfCents: number | null) => halfCents === null ? "—" : rebateFormatter.format(Math.round(halfCents / 2) / 100);
+const count = (value: number | null) => value === null ? "—" : value.toLocaleString("en-MY");
+const typeLabels = {fixed: "Fixed amount", percentage: "Percentage", unknown: "Amount not recorded"};
+const pageSize = 12;
 
 export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
-  const [period, setPeriod] = useState("last-three");
+  const [period, setPeriod] = useState("all");
   const [store, setStore] = useState("all");
   const [type, setType] = useState("all");
   const [retry, setRetry] = useState(0);
+  const [visibleRows, setVisibleRows] = useState<Record<string, number>>({});
+  const [months, setMonths] = useState<string[]>([]);
   const [stores, setStores] = useState<VoucherStore[]>([]);
-  const [result, setResult] = useState<{key: string; report?: VoucherPreviewResponse; error?: string}>();
+  const [result, setResult] = useState<{key: string; report?: VoucherReport; error?: string}>();
   const key = JSON.stringify([period, store, type, refreshKey, retry]);
 
   useEffect(() => {
@@ -32,6 +36,8 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
         if (response.status === 403) setStores([]);
         if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : "Could not load voucher performance.");
         setStores(data.stores);
+        if (period === "all") setMonths(data.months);
+        setVisibleRows({});
         setResult({key, report: data});
       } catch (error) {
         if (!controller.signal.aborted) setResult({key, error: error instanceof Error ? error.message : "Could not load voucher performance."});
@@ -44,28 +50,25 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
   const current = result?.key === key ? result : undefined;
   const comparison = current?.report?.comparison ?? [];
   const vouchers = current?.report?.vouchers ?? [];
-  const reporting = comparison.filter(month => month.storesReported > 0);
-  const totalOrders = reporting.reduce((total, month) => total + month.orders, 0);
-  const showCoFundAmounts = type === "all" || type === "Co-Fund";
-  const totalUsed = reporting.reduce((total, month) => total + month.usedCents, 0);
-  const totalRebate = reporting.reduce((total, month) => total + month.rebateCents, 0);
-  const partial = comparison.some(month => month.storesReported < month.storesExpected);
-  const totals = reporting.length > 0;
-  const numberOfMetrics = showCoFundAmounts ? 3 : 1;
+  const total = (read: (month: typeof comparison[number]) => number | null) =>
+    comparison.length ? knownTotal(comparison.map(read)) : null;
+  const partial = comparison.some(month => month.storesVerified < month.storesExpected
+    || month.missingIssued > 0 || month.missingUsed > 0 || month.missingSavings > 0);
 
   return <section className="voucher-preview" aria-labelledby="voucher-preview-title" aria-busy={!current}>
     <header className="voucher-preview-heading">
       <div className="voucher-preview-title-row">
         <h1 id="voucher-preview-title">Voucher Performance</h1>
-        <span className="voucher-preview-label">Staging · Sample data</span>
+        <span className="voucher-preview-label">Staging</span>
       </div>
-      <p>Shopee Malaysia</p>
+      <p>Shopee Malaysia · Co-Fund vouchers</p>
     </header>
 
     <div className="voucher-preview-filters" aria-label="Report filters">
-      <label>Period<select value={period} onChange={event => setPeriod(event.target.value)}>
-        <option value="last-three">Last 3 complete months</option>
-        {voucherPreviewPeriods.slice(1).reverse().map(month => <option key={month} value={month}>{monthName(month)}</option>)}
+      <label>Issued in<select value={period} onChange={event => setPeriod(event.target.value)}>
+        <option value="all">All imported months</option>
+        {[...new Set([...months,...(period === "all" ? [] : [period])])].sort().reverse().map(month =>
+          <option key={month} value={month}>{monthName(month)}</option>)}
       </select></label>
       <label>Store<select value={store} onChange={event => setStore(event.target.value)}>
         <option value="all">All authorized stores</option>
@@ -73,59 +76,74 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
       </select></label>
       <label>Voucher type<select value={type} onChange={event => setType(event.target.value)}>
         <option value="all">All voucher types</option>
-        {voucherTypes.map(name => <option key={name}>{name}</option>)}
+        {voucherTypes.map(value => <option key={value} value={value}>{typeLabels[value]}</option>)}
       </select></label>
     </div>
 
     {!current ? <p className="voucher-preview-state" role="status">Loading voucher report…</p>
       : current.error ? <div className="voucher-preview-state" role="alert">
         <p>{current.error}</p><button type="button" onClick={() => setRetry(value => value + 1)}>Retry</button>
-      </div> : !stores.length ? <p className="voucher-preview-state" role="status">No authorized Shopee Malaysia stores.</p> : <>
+      </div> : !stores.length ? <p className="voucher-preview-state" role="status">No authorized Shopee Malaysia stores.</p>
+      : !comparison.length ? <p className="voucher-preview-state" role="status">No voucher records imported for this store.</p> : <>
       <dl className="voucher-preview-total" aria-label="Selected period totals" aria-live="polite">
-        <div><dt>Orders using vouchers</dt><dd>{totals ? count(totalOrders) : "—"}</dd></div>
-        {showCoFundAmounts && <>
-          <div><dt>Total Co-Fund Used</dt><dd>{totals ? rebate(totalUsed) : "—"}</dd></div>
-          <div><dt>Total Shopee Rebate <small>50%</small></dt><dd>{totals ? rebate(totalRebate) : "—"}</dd></div>
-        </>}
+        <div><dt>Voucher offers</dt><dd>{count(total(month => month.voucherTypes))}</dd></div>
+        <div><dt>Shopee issued</dt><dd>{count(total(month => month.issued))}</dd></div>
+        <div><dt>Customer used</dt><dd>{count(total(month => month.used))}</dd></div>
+        <div><dt>Estimated savings <small>50%</small></dt><dd>{savings(total(month => month.savingsHalfCents))}</dd></div>
       </dl>
 
       <section className="voucher-preview-detail" aria-labelledby="voucher-preview-detail-title">
         <header className="voucher-preview-detail-head">
-          <h2 id="voucher-preview-detail-title">Voucher details by month</h2>
-          {partial && totals && <p>Totals cover imported reports</p>}
+          <h2 id="voucher-preview-detail-title">Vouchers by issuance month</h2>
+          {partial && <p>Totals use available records. A dash means the value is unavailable.</p>}
         </header>
+        <p className="voucher-preview-method">Each offer is a distinct voucher code per store. Customer usage is cumulative, including uses in later months. Estimated savings = customer used × voucher cost ÷ 2. Percentage vouchers need the actual discount amount.</p>
         <table className="voucher-preview-table" aria-labelledby="voucher-preview-detail-title">
           <thead><tr>
-            <th scope="col">Voucher</th>
-            <th scope="col" className="voucher-preview-orders">Orders</th>
-            {showCoFundAmounts && <><th scope="col">Co-Fund Used</th><th scope="col">Shopee Rebate</th></>}
+            <th scope="col">Month / voucher</th>
+            <th scope="col">Offers</th>
+            <th scope="col">Issued</th>
+            <th scope="col">Used</th>
+            <th scope="col">Savings</th>
           </tr></thead>
-          {comparison.map(month => {
+          {comparison.map((month,index) => {
             const monthVouchers = vouchers.filter(voucher => voucher.month === month.month);
-            const imported = month.storesReported > 0;
+            const shown = visibleRows[month.month] ?? (index === 0 ? pageSize : 0);
+            const missing = [
+              month.missingIssued && `${month.missingIssued} missing issued`,
+              month.missingUsed && `${month.missingUsed} missing usage`,
+              month.missingSavings && `${month.missingSavings} missing savings`,
+            ].filter(Boolean);
             return <tbody key={month.month}>
               <tr className="voucher-preview-table-month">
                 <th scope="rowgroup">
-                  {monthName(month.month)}
-                  {imported && <small>{month.storesReported}/{month.storesExpected} stores reporting</small>}
+                  {monthVouchers.length ? <button className="voucher-preview-expand" type="button" aria-expanded={shown > 0}
+                    onClick={() => setVisibleRows(rows => ({...rows,[month.month]: shown ? 0 : pageSize}))}>
+                      <span aria-hidden="true">{shown ? "▾" : "▸"}</span> {monthName(month.month)}
+                    </button> : monthName(month.month)}
+                  {month.available ? <small>{month.storesReported}/{month.storesExpected} stores with data
+                    {month.storesVerified < month.storesExpected && ` · ${month.storesVerified} fully verified`}
+                  </small> : <small>No source records</small>}
+                  {missing.length > 0 && <small>{missing.join(" · ")}</small>}
                 </th>
-                {imported ? <>
-                  <td>{count(month.orders)}</td>
-                  {showCoFundAmounts && <><td>{rebate(month.usedCents)}</td><td>{rebate(month.rebateCents)}</td></>}
-                </> : <td colSpan={numberOfMetrics} className="voucher-preview-missing">Not imported</td>}
+                <td>{count(month.voucherTypes)}</td><td>{count(month.issued)}</td>
+                <td>{count(month.used)}</td><td>{savings(month.savingsHalfCents)}</td>
               </tr>
-              {monthVouchers.map(voucher => <tr key={voucher.storeId + "-" + voucher.code}>
-                <th scope="row">
+              {monthVouchers.slice(0,shown).map(voucher => <tr key={voucher.storeId + "-" + voucher.code}>
+                <th scope="row" colSpan={2}>
                   <span>{voucher.name}</span>
                   <small>{voucher.store} · {voucher.code}</small>
-                  <small>{voucher.type}{voucher.amountCents === null ? "" : " · " + rebate(voucher.amountCents) + " per order"} · {voucher.from}–{voucher.to} {monthShortFormatter.format(dateFor(month.month))}</small>
+                  <small>{voucher.faceValue || typeLabels[voucher.type]} · As of {captureFormatter.format(new Date(voucher.observedAt))}</small>
                 </th>
-                <td>{count(voucher.orders)}</td>
-                {showCoFundAmounts && <>
-                  <td>{voucher.usedCents === null ? "—" : rebate(voucher.usedCents)}</td>
-                  <td>{voucher.rebateCents === null ? "—" : rebate(voucher.rebateCents)}</td>
-                </>}
+                <td>{count(voucher.issued)}</td><td>{count(voucher.used)}</td>
+                <td>{savings(voucher.savingsHalfCents)}</td>
               </tr>)}
+              {shown > 0 && shown < monthVouchers.length && <tr><td colSpan={5}>
+                <button className="voucher-preview-expand" type="button"
+                  onClick={() => setVisibleRows(rows => ({...rows,[month.month]: shown + pageSize}))}>
+                  Show more · {shown} of {monthVouchers.length}
+                </button>
+              </td></tr>}
             </tbody>;
           })}
         </table>

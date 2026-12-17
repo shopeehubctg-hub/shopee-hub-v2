@@ -154,8 +154,8 @@ export default function Home() {
     requestedSection === "live_sales_monitor",
   );
   const allowedSections = shellData?.access?.enabledModules ?? [];
-  const canViewVoucherPreview = shellData?.environment === "staging" && Boolean(shellData.access);
   const canOpenOverview = allowedSections.includes("overview");
+  const canViewVoucherPreview = shellData?.environment === "staging" && canOpenOverview;
   const fallbackSection = allowedSections[0];
   const canViewRequestedSection = requestedSection === VOUCHER_PREVIEW_SECTION ? canViewVoucherPreview
     : requestedSection === "live_sales_monitor" ? castEnvironment

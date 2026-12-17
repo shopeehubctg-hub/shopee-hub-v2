@@ -15,7 +15,8 @@ const bundle = await build({
     plugin.onResolve({filter: /\/(chatgpt-auth|deployment-isolation|store-access|supabase-rest)$/}, args => ({
       path: args.path.split("/").at(-1), namespace: "voucher-test",
     }));
-    plugin.onLoad({filter: /.*/, namespace: "voucher-test"}, args => ({loader: "js", contents: stubs[args.path]}));
+    plugin.onResolve({filter: /^server-only$/}, () => ({path: "server-only", namespace: "voucher-test"}));
+    plugin.onLoad({filter: /.*/, namespace: "voucher-test"}, args => ({loader: "js", contents: stubs[args.path] ?? ""}));
   }}],
 });
 const {GET} = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64"));
@@ -27,7 +28,7 @@ beforeEach(() => {
   fixture = globalThis.voucherTest = {
     actor: {email: "tester@example.test"},
     target: "staging",
-    membership: {id: 88, tenant_id: "test-tenant", role: "manager", active: true},
+    membership: {id: 88, tenant_id: "test-tenant", role: "manager", active: true, module_access_mode: "custom"},
     activeTenant: true,
     effective: ["shop-a", "shop-b", "shop-c", "shop-d"],
     stores: [
@@ -36,6 +37,12 @@ beforeEach(() => {
       store("shop-c", "Stale Assignment", 1),
       store("shop-d", "Another Authorized Store", 0),
       store("shop-e", "Outside Effective Scope", 0),
+    ],
+    moduleAccess: true,
+    observations: [
+      {store_id: "shop-a", cohort_month: "2026-10-01", voucher_code: "FIXED", voucher_name: "Fixed Co-Fund", face_value: "RM15.01", fixed_amount_cents: 1501, issued: 10, used: 2, observed_at: "2026-11-01T00:00:00+00:00"},
+      {store_id: "shop-a", cohort_month: "2026-10-01", voucher_code: "FIXED", voucher_name: "Fixed Co-Fund", face_value: "RM15.01", fixed_amount_cents: 1501, issued: 10, used: 3, observed_at: "2026-12-01T00:00:00+00:00"},
+      {store_id: "shop-a", cohort_month: "2026-10-01", voucher_code: "PCT", voucher_name: "25% Co-Fund", face_value: "25%OFF", fixed_amount_cents: null, issued: null, used: 1, observed_at: "2026-11-01T00:00:00+00:00"},
     ],
     grants: [
       {store_id: "shop-a", service_access_version: 2},
@@ -53,7 +60,7 @@ beforeEach(() => {
       }
       if (url.pathname === "/stores") {
         assert.equal(params.get("tenant_id"), "eq.test-tenant");
-        assert.equal(params.get("platform"), "eq.Shopee MY");
+        assert.equal(params.get("platform"), 'in.(Shopee,"Shopee MY")');
         assert.equal(params.get("service_status"), "eq.active");
         return this.stores;
       }
@@ -61,6 +68,17 @@ beforeEach(() => {
         assert.equal(params.get("user_id"), "eq.88");
         assert.equal(params.get("enabled"), "eq.true");
         return this.grants;
+      }
+      if (url.pathname === "/tenant_module_permissions") return [];
+      if (url.pathname === "/user_module_permissions") return this.moduleAccess ? [{module_id: "overview", enabled: true}] : [];
+      if (url.pathname.startsWith("/voucher_performance_")) {
+        assert.equal(params.get("tenant_id"), "eq.test-tenant");
+        const storeIds = JSON.parse("[" + params.get("store_id").slice(4,-1) + "]");
+        assert.ok(storeIds.every(id => ["shop-a", "shop-d"].includes(id)));
+        if (url.pathname.endsWith("_coverage")) return [
+          {store_id:"shop-a",cohort_month:"2026-09-01",coverage:"complete",observed_at:"2026-12-01T00:00:00+00:00"},
+        ].filter(row => storeIds.includes(row.store_id));
+        return this.observations.filter(row => storeIds.includes(row.store_id));
       }
       assert.fail("Unexpected read " + path);
     },
@@ -84,30 +102,34 @@ test("All Stores and its coverage include only current, effective and explicit s
   assert.equal((await request("store=shop-a")).status, 403);
 });
 
-test("voucher order counts are distinct in the monthly total and Shopee rebates reconcile", async () => {
+test("only the latest cumulative usage is counted in the original issuance month", async () => {
   const month = await (await request("store=shop-a&period=2026-10")).json();
   const [summary] = month.comparison;
   assert.equal(summary.storesReported, 1);
-  assert.ok(month.vouchers.every(voucher => voucher.storeId === "shop-a"));
-  assert.ok(month.vouchers.reduce((total, voucher) => total + voucher.orders, 0) > summary.orders);
-  const coFund = month.vouchers.find(voucher => voucher.type === "Co-Fund");
-  assert.equal(coFund.amountCents, 1500);
-  assert.equal(coFund.usedCents, coFund.amountCents * coFund.orders);
-  assert.equal(coFund.rebateCents, coFund.usedCents / 2);
-  assert.equal(summary.usedCents, coFund.usedCents);
-  assert.equal(summary.rebateCents, summary.usedCents / 2);
-  assert.ok(month.vouchers.filter(voucher => voucher.type !== "Co-Fund")
-    .every(voucher => voucher.usedCents === null && voucher.rebateCents === null));
-  const shop = await (await request("store=shop-a&period=2026-10&type=Shop+voucher")).json();
-  assert.ok(shop.comparison[0].orders > 0);
-  assert.equal(shop.comparison[0].usedCents, 0);
-  assert.equal(shop.comparison[0].rebateCents, 0);
+  assert.equal(summary.voucherTypes, 2);
+  assert.equal(summary.issued, 10);
+  assert.equal(summary.used, 4);
+  assert.equal(summary.savingsHalfCents, 4503);
+  assert.equal(summary.missingIssued, 1);
+  assert.equal(summary.missingSavings, 1);
+  const pct = await (await request("store=shop-a&period=2026-10&type=percentage")).json();
+  assert.equal(pct.comparison[0].issued, null);
+  assert.equal(pct.comparison[0].savingsHalfCents, null);
+  assert.equal(pct.vouchers.length, 1);
+  const zero = await (await request("store=shop-a&period=2026-09")).json();
+  assert.equal(zero.comparison[0].issued, 0);
   const missing = await (await request("store=shop-a&period=2026-12")).json();
   assert.equal(missing.comparison[0].storesReported, 0);
+  assert.equal(missing.comparison[0].issued, null);
   assert.deepEqual(missing.vouchers, []);
 });
 
-test("Production, inactive tenants and unsigned requests cannot access the sample", async () => {
+test("an active store grant still requires module access", async () => {
+  fixture.moduleAccess = false;
+  assert.equal((await request("store=shop-a")).status, 403);
+});
+
+test("Production, inactive tenants and unsigned requests cannot access the report", async () => {
   assert.equal((await request("period=bad")).status, 400);
   fixture.activeTenant = false;
   assert.equal((await request()).status, 403);
