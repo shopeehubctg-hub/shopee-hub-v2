@@ -1,6 +1,10 @@
 import {marketDate,type MarketCode} from './markets';
+import {monthlyDDayLeadInPrices} from './package-dday';
 type PricePeriod = {
   priceType: string;
+  market?: string | null;
+  currency?: string | null;
+  promotionType?: string | null;
   effectiveFrom: string;
   effectiveTo: string | null;
 };
@@ -13,11 +17,11 @@ export function packageLifecycleStatus(
   // A manual stop takes effect immediately, even though its displayed end date
   // includes today. Normal date-based expiry still runs through the end date.
   if (settings?._packageEnded === true) return "expired" as const;
-  // Normal Day defines when the package is available. A Campaign price can
-  // never keep an otherwise ended package active. Older campaign-only packages
-  // still use their saved price periods.
+  // A confirmed D-Day can start the package early. The Normal end still owns expiry.
   const normalPeriods = prices.filter(price => price.priceType === "non_campaign");
-  const periods = normalPeriods.length ? normalPeriods : prices;
+  const periods = normalPeriods.length
+    ? [...normalPeriods,...monthlyDDayLeadInPrices(prices,settings?._monthlyDDayLeadIns)]
+    : prices;
   const isLongTerm = settings?._longTermLifecycle === true;
   const end = (period: PricePeriod) => period.effectiveTo ?? (isLongTerm ? null : period.effectiveFrom);
   if (periods.some(period => period.effectiveFrom <= today && (end(period) === null || end(period)! >= today))) return "active" as const;

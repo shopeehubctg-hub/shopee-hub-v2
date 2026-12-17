@@ -9,8 +9,9 @@ export type { PackageImageKind } from "./package-image-markets";
 export type PackageImageSelection = Partial<Record<PackageImageSlot, File>>;
 export type PackageImageValidation = "checking" | "rejected" | undefined;
 
-function ImageField({ label, file, disabled, onChange, onValidationChange }: {
+function ImageField({ label, file, disabled, compact = false, onChange, onValidationChange }: {
   label: string;
+  compact?: boolean;
   file?: File;
   disabled: boolean;
   onChange: (file?: File) => void;
@@ -25,6 +26,7 @@ function ImageField({ label, file, disabled, onChange, onValidationChange }: {
   useEffect(() => () => { selection.current++; }, []);
   useEffect(() => {
     if (!file) { setPreview(""); return; }
+    setIssue("");
     const url = URL.createObjectURL(file);
     setPreview(url);
     return () => URL.revokeObjectURL(url);
@@ -42,10 +44,13 @@ function ImageField({ label, file, disabled, onChange, onValidationChange }: {
     onValidationChange?.(undefined);
   }
 
-  return <div style={{ display: "grid", gap: 6, alignContent: "start" }}>
-    <label style={{ display: "grid", gap: 6 }}>
-      <span>{label}</span>
-      <input ref={inputRef} type="file" accept={packageImageAccept} aria-invalid={!!issue} disabled={disabled}
+  return <div className={compact ? "package-image-quick" : undefined} style={compact ? undefined : { display: "grid", gap: 6, alignContent: "start" }}>
+    {compact && preview && <img src={preview} alt={label + " preview"} width={48} height={48} />}
+    <label className={compact ? "package-image-pick" : undefined} style={compact ? undefined : { display: "grid", gap: 6 }}>
+      <span>{compact ? (file ? "Replace image" : "Upload") : label}</span>
+      <input ref={inputRef} type="file" accept={packageImageAccept}
+        aria-label={compact ? `${file ? "Replace" : "Upload"} ${label}` : undefined}
+        aria-invalid={!!issue} disabled={disabled}
         onChange={async event => {
           const candidate = event.currentTarget.files?.[0];
           if (!candidate) return;
@@ -67,16 +72,16 @@ function ImageField({ label, file, disabled, onChange, onValidationChange }: {
         }} />
     </label>
     {checking && <small role="status">Checking image…</small>}
-    {file && <small style={{ overflowWrap: "anywhere" }}>Ready to upload: {file.name}</small>}
+    {file && <small style={{ overflowWrap: "anywhere" }}>{compact ? file.name : `Ready to upload: ${file.name}`}</small>}
     {issue && <p className="package-image-error" role="alert"><strong>Image rejected.</strong> {issue}</p>}
-    {preview && <img src={preview} alt={label + " preview"} width={80} height={80} style={{ objectFit: "contain" }} />}
+    {!compact && preview && <img src={preview} alt={label + " preview"} width={80} height={80} style={{ objectFit: "contain" }} />}
     {(file || issue || checking) && <button className="secondary" type="button" disabled={disabled}
       aria-label={`Clear ${label.toLowerCase()} selection`} onClick={clearSelection}>Clear selection</button>}
   </div>;
 }
 
 export function PackageImageFields({ images, onChange, onValidationChange, markets, pending = [],
-  mizino, project, onProjectChange, disabled, projectLocked = false, packageRequired = false }: {
+  mizino, project, onProjectChange, disabled, projectLocked = false, packageRequired = false, compact = false }: {
   images: PackageImageSelection;
   onChange: (slot: PackageImageSlot, file?: File) => void;
   onValidationChange?: (slot: PackageImageSlot, state: PackageImageValidation) => void;
@@ -87,19 +92,19 @@ export function PackageImageFields({ images, onChange, onValidationChange, marke
   onProjectChange: (project: string) => void;
   projectLocked?: boolean;
   packageRequired?: boolean;
+  compact?: boolean;
   disabled: boolean;
 }) {
   const [separateSG, setSeparateSG] = useState(false);
   const both = markets.length === 2;
   const pendingSG = pending.includes("sg-main") || pending.includes("sg-package");
   const split = both && (separateSG || pendingSG || Boolean(images["sg-main"] || images["sg-package"]));
-  const imageField = (slot: PackageImageSlot, label: string) => (
-    <ImageField label={label} file={images[slot]} disabled={disabled}
+  const imageField = (slot: PackageImageSlot, label: string, quick = false) => (
+    <ImageField label={label} file={images[slot]} disabled={disabled} compact={quick}
       onChange={file => onChange(slot, file)} onValidationChange={state => onValidationChange?.(slot, state)} />
   );
 
-  return <fieldset disabled={disabled}>
-    <legend>Package Images</legend>
+  const options = <>
     <p><small>JPG or PNG · Square (1:1) · Under 2 MB each · <a href="/drive-privacy.html" target="_blank" rel="noopener noreferrer">Drive privacy notice</a></small></p>
     {mizino && <label>Project
       <select disabled={projectLocked} value={project} onChange={event => onProjectChange(event.currentTarget.value)}>
@@ -126,11 +131,18 @@ export function PackageImageFields({ images, onChange, onValidationChange, marke
     </div>}
     <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
       {imageField("main", split ? "MY main image (optional)" : "Main image (optional)")}
-      {imageField("package", (split ? "MY package image" : "Package image") + (packageRequired ? " (required)" : ""))}
+      {!compact && imageField("package", (split ? "MY package image" : "Package image") + (packageRequired ? " (required)" : ""))}
     </div>
     {split && <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 14 }}>
       {imageField("sg-main", "SG main image")}
       {imageField("sg-package", "SG package image")}
     </div>}
+  </>;
+  return <fieldset className={compact ? "package-image-quick-fields" : undefined} disabled={disabled}>
+    {!compact&&<legend>Package Images</legend>}
+    {compact&&imageField("package","package image",true)}
+    {compact&&!mizino?<details className="package-image-options" open={pendingSG||undefined}>
+      <summary>Optional images{images.main||images["sg-main"]||images["sg-package"]?" · Added":""}</summary>{options}
+    </details>:options}
   </fieldset>;
 }

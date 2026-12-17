@@ -1,3 +1,4 @@
+import {monthlyDDayLeadInPrices, savedMonthlyDDayAnchor} from '../../../package-dday';
 import {eq} from 'drizzle-orm';
 import type {getDb} from '../../../../db';
 import {packages,packageVersions,packagePrices,packagePlatformSkus,packageAuditLog} from '../../../../db/schema';
@@ -58,11 +59,13 @@ export async function replaceActivePackage(
   const evidence = replacementEvidence({...state.splitSettings,scenarios},scenarios,[...threeRepriceTypes],{...reference,...state.amounts},state.prices,actor);
   const metadata = {name:item.name,market:item.market,channel:item.channel,packageSku:primary.packageSku};
   const summary = `Replaces ${item.packageSku} · Calculator prices for all three periods`;
+  const leadIns=[...new Set(monthlyDDayLeadInPrices(state.prices,sourceSettings?._monthlyDDayLeadIns).map(savedMonthlyDDayAnchor))];
   const settings = {
     ...Object.fromEntries(Object.entries(state.splitSettings).filter(([key])=>!key.startsWith('_'))),
     _packageMetadata:metadata,_pricingMode:'split_normal',_samePricing:false,_packageEnded:false,
     _normalMonthlyRule:state.normalRule,_recurringCampaign:newRecurring,
     _longTermLifecycle:sourceSettings?._longTermLifecycle===true,
+    ...(leadIns.length?{_monthlyDDayLeadIns:leadIns}:{}),
     scenarios:evidence.scenarios,_pricingEvidence:{...evidence,recommendations:scenarios},
     _packageHistorySummary:{schema:1,summary},
   };

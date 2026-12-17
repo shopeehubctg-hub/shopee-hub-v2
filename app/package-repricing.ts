@@ -49,7 +49,9 @@ export function repriceAllThree<T extends SavedPrice>(prices:T[], settings:Recor
     monthly.prices[market]={early:{...saved},late:{...saved}};
   }
   const splitSettings={...settings,_pricingMode:'split_normal',_normalMonthlyRule:monthly,_samePricing:false};
-  const state=repricedState(prices,splitSettings,[...threeRepriceTypes],amounts);
+  const hasCampaign=prices.some(price=>price.priceType==='campaign'&&priceMarket(price.market,price.currency)==='MY');
+  const types=threeRepriceTypes.filter(type=>type!=='campaign'||hasCampaign);
+  const state=repricedState(prices,splitSettings,types,amounts);
   return {...state,amounts,splitSettings};
 }
 export function replacementListings<T extends {platform:string;packageSku:string}>(listings:T[]) {

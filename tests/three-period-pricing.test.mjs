@@ -6,8 +6,9 @@ import ExcelJS from 'exceljs';
 
 const dir='node_modules/.three-period-tests';
 await mkdir(dir,{recursive:true});
-await build({entryPoints:['app/pricing-periods.ts','app/pricing-evidence.ts','app/package-repricing.ts','app/package-batch-excel.ts','app/package-batch-save.ts','app/package-history.ts','app/api/packages/pricing-evidence.ts'],outdir:dir,bundle:true,platform:'node',format:'esm',packages:'external',logLevel:'silent'});
+await build({entryPoints:['app/package-lifecycle.ts','app/pricing-periods.ts','app/pricing-evidence.ts','app/package-repricing.ts','app/package-batch-excel.ts','app/package-batch-save.ts','app/package-history.ts','app/api/packages/pricing-evidence.ts'],outdir:dir,bundle:true,platform:'node',format:'esm',packages:'external',logLevel:'silent'});
 const periods=await import('../'+dir+'/pricing-periods.js');
+const lifecycle=await import('../'+dir+'/package-lifecycle.js');
 const evidence=await import('../'+dir+'/pricing-evidence.js');
 const reprice=await import('../'+dir+'/package-repricing.js');
 const excel=await import('../'+dir+'/package-batch-excel.js');
@@ -118,6 +119,25 @@ test('fixed-three capture can apply one chosen price without replacing the three
  await assert.rejects(()=>resolve.resolvePricingEvidence({}, {tenantId:'tenant',storeId:'test',actor:'qa'},{pricingMode:'uniform',calculatorSettings:{scenarios:source}},schedules),/source|application/);
  await assert.rejects(()=>resolve.resolvePricingEvidence({}, {tenantId:'tenant',storeId:'test',actor:'qa'},{pricingMode:'uniform',priceApplication:{mode:'uniform',sourcePeriod:'invalid'},calculatorSettings:{scenarios:source}},schedules));
 });
+test('a finite Early Bird Calculator handoff keeps the two applied prices and all recommendations',async()=>{
+ const exportId=crypto.randomUUID(), requestId=crypto.randomUUID();
+ const source=scenarios().map(s=>({...s,calculationKind:'three_period_recommendations'}));
+ const db={execute:async()=>[{id:exportId,request_id:requestId,created_at:'now',actor:'qa',payload:{...evidence.snapshotAmounts(source),scenarios:source}}]};
+ const context={tenantId:'tenant',storeId:'test',actor:'qa'};
+ const schedules=[
+  price({promotionType:'custom',originalPrice:30000,sellingPrice:21000,effectiveFrom:'2027-01-10',effectiveTo:'2027-01-16'}),
+  price({promotionType:'custom',priceType:'campaign',originalPrice:30000,sellingPrice:22000,effectiveFrom:'2027-01-14',effectiveTo:'2027-01-15'}),
+ ];
+ const input={exportId,calculatorEntryId:requestId,batchUpload:true,pricingMode:'normal_campaign'};
+ const saved=await resolve.resolvePricingEvidence(db,context,input,schedules);
+ assert.deepEqual(saved.finalPrices.map(p=>p.sellingPrice),[210,220]);
+ assert.equal(saved.scenarios.length,3);
+ assert.equal(saved.originalPrices.MY.normalLate,230);
+ const previous={_pricingMode:'normal_campaign',_pricingEvidence:saved};
+ await resolve.resolvePricingEvidence(db,context,{pricingMode:'normal_campaign'},schedules,previous);
+ await assert.rejects(()=>resolve.resolvePricingEvidence(db,context,input,
+  [{...schedules[0],promotionType:'monthly'},schedules[1]]),/differs from its Calculator record/);
+});
 test('every requested market combination uses the same four-price layout, regardless of old mode option',async()=>{
  for(const choice of ['MY','MY+SG','MY+TH','MY+PH','MY+SG+TH','MY+SG+TH+PH']){
   const b=new ExcelJS.Workbook();await b.xlsx.load(await excel.downloadBatch([] ,choice,{pricingMode:'uniform'}));
@@ -133,4 +153,44 @@ test('mapped legacy repricing evidence survives ordinary date/inventory edits wi
  const db={execute:async()=>[{id:old._pricingEvidence.exportId,actor:'qa',created_at:'now',payload:{normal:210,campaign:220,normalLate:230,pricingMode:'split_normal',scenarios:rec}}]};
  const saved=await resolve.resolvePricingEvidence(db,{tenantId:'tenant',storeId:'test',actor:'qa'},{pricingMode:'normal_campaign'},[price({originalPrice:30000,sellingPrice:23000}),price({priceType:'campaign',originalPrice:30000,sellingPrice:22000})],old);
  assert.equal(saved.originalPrices.MY.normal,230);assert.equal(saved.recommendations.length,3);assert.equal(saved.priceSelection.normalSourcePeriod,'normal_16_end');
+});
+
+test('confirmed January D-Day activates only its four dates and leaves January Normal halves intact',()=>{
+ const january=price({promotionType:'monthly',effectiveFrom:'2027-01-01',effectiveTo:'2027-01-31'});
+ const dday=price({priceType:'campaign',promotionType:'custom',sellingPrice:199,effectiveFrom:'2026-12-29',effectiveTo:'2027-01-01'});
+ const rows=[january,dday],enabled={...settings,_monthlyDDayLeadIns:['2027-01']};
+ assert.equal(periods.effectivePackagePrice(rows,settings,'2026-12-29','MY'),null,'legacy windows are unchanged');
+ assert.equal(lifecycle.packageLifecycleStatus(rows,settings,'2026-12-29'),'scheduled');
+ assert.equal(lifecycle.packageLifecycleStatus(rows,enabled,'2026-12-28'),'scheduled');
+ assert.equal(periods.effectivePackagePrice(rows,enabled,'2026-12-28','MY'),null);
+ for(const date of ['2026-12-29','2026-12-30','2026-12-31','2027-01-01']){
+  assert.equal(lifecycle.packageLifecycleStatus(rows,enabled,date),'active');
+  assert.equal(periods.effectivePackagePrice(rows,enabled,date,'MY').sellingPrice,199);
+ }
+ assert.equal(periods.effectivePackagePrice(rows,enabled,'2027-01-02','MY').sellingPrice,210);
+ assert.equal(periods.effectivePackagePrice(rows,enabled,'2027-01-16','MY').sellingPrice,230);
+ assert.equal(lifecycle.packageLifecycleStatus(rows,enabled,'2027-02-01'),'expired');
+ assert.equal(lifecycle.packageLifecycleStatus(rows,{...enabled,_packageEnded:true},'2026-12-29'),'expired');
+ assert.equal(periods.effectivePackagePrice([january,{...dday,effectiveFrom:'2026-12-28'}],enabled,'2026-12-29','MY'),null);
+ const replacement=[january,{...dday,effectiveFrom:'2026-12-30'}];
+ assert.equal(periods.effectivePackagePrice(replacement,enabled,'2026-12-29','MY'),null);
+ assert.equal(periods.effectivePackagePrice(replacement,enabled,'2026-12-30','MY').sellingPrice,199);
+});
+
+test('unchanged Campaign fragments retain their accepted Calculator amounts while new amounts still require a reason',async()=>{
+ const id='11111111-1111-4111-8111-111111111111';
+ const exportState={id,actor:'qa',created_at:'now',payload:{normal:210,campaign:220,pricingMode:'normal_campaign',scenarios:[]}};
+ const prior={_pricingMode:'normal_campaign',_pricingEvidence:{source:'Calculator',exportId:id,scenarios:[],adjustmentReason:'',
+  finalPrices:[
+   {market:'MY',priceType:'campaign',effectiveFrom:'2026-12-01',effectiveTo:'2027-01-15',sellingPrice:240},
+   {market:'MY',priceType:'campaign',effectiveFrom:'2027-01-16',effectiveTo:'2027-01-20',sellingPrice:250},
+  ]}};
+ const db={execute:async()=>[exportState]};
+ const context={tenantId:'tenant',storeId:'test',actor:'qa'};
+ const input={pricingMode:'normal_campaign'};
+ const fragment=price({priceType:'campaign',promotionType:'custom',effectiveFrom:'2026-12-26',effectiveTo:'2027-01-15',originalPrice:30000,sellingPrice:24000});
+ const saved=await resolve.resolvePricingEvidence(db,context,input,[fragment],prior);
+ assert.equal(saved.finalPrices[0].sellingPrice,240);
+ await assert.rejects(resolve.resolvePricingEvidence(db,context,input,[{...fragment,sellingPrice:25000}],prior),/price.*reason|reason.*Calculator price/i);
+ await assert.rejects(resolve.resolvePricingEvidence(db,context,input,[{...fragment,effectiveTo:'2027-01-16'}],prior),/price.*reason|reason.*Calculator price/i);
 });

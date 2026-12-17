@@ -9,7 +9,7 @@ import {useInventoryMenuStyle} from './use-inventory-menu-style';
 import type { InventoryProduct } from './inventory-catalog-model';
 import { inventoryKey, MAX_INVENTORY_ITEMS } from './inventory-items';
 import { batchMarkets, originalPriceWarning, gridMarketChoices, marketChoices, marketChoiceLabel, type BatchPackage, type MarketChoice } from './package-batch-model';
-import { DEFAULT_GRID_ITEM_SLOTS, editGridCells, indexGridProducts, gridMarketPrices, roundMYPrices, gridColumns, gridReview, MAX_GRID_ROWS, pasteGrid, type GridMode, type GridRow } from './package-grid-model';
+import { DEFAULT_GRID_ITEM_SLOTS, editGridCells, indexGridProducts, gridDiscountedPrice, gridMarketPrices, roundMYPrices, gridColumns, gridReview, MAX_GRID_ROWS, pasteGrid, type GridMode, type GridRow, type GridPriceUse } from './package-grid-model';
 
 import {calculatorCells,readBatchSession,writeBatchSession,type CalculatorBatch} from './calculator-batch-entry';
 import {isMarket} from './markets';
@@ -19,12 +19,16 @@ type Lookup = {input:HTMLInputElement;row:number;slot:string;query:string};
 
 const pageSize = 12;
 export type PackageGridPreview = ReturnType<typeof gridReview> | null;
-export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, showErrors, submitRef, calculatorBatch, defaultMarket, initialDraft, draftRef}: {
+export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, showErrors, submitRef, calculatorBatch, defaultMarket, initialDraft, draftRef, prepareRow, singlePrice=false, twoPrices=false, priceUse}: {
   defaultMarket:MarketChoice; calculatorBatch?:CalculatorBatch; storeId: string; busy: boolean; onEdit: () => void; onReview?: (rows: BatchPackage[]) => void;
   onPreview?: (preview: PackageGridPreview) => void;
   showErrors?: boolean;
   submitRef?: React.RefObject<HTMLButtonElement | null>;
   initialDraft?: CreateDraftGrid;
+  prepareRow?: (row:BatchPackage)=>BatchPackage;
+  singlePrice?: boolean;
+  twoPrices?: boolean;
+  priceUse?: (id:string)=>GridPriceUse;
   draftRef?: React.Ref<CreateDraftGrid>;
 }) {
   const draftKey=calculatorBatch && 'calculator-grid:'+calculatorBatch.id;
@@ -91,8 +95,11 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
     setRows(current=>current.map((row,i)=>i===target.row?{...row,[target.slot+'.name']:product.name,[target.slot+'.sku']:product.sku}:row));
     setLookup(null);setMessage('');onEdit();
   }
-  const columns = gridColumns(choice, slots, mode);
-  const roundedRows = useMemo(() => calculatorBatch ? rows.map(roundMYPrices) : rows, [rows,calculatorBatch]);
+  const columns = gridColumns(choice, slots, mode, singlePrice, twoPrices);
+  const rowPriceUse = useMemo(() => (index:number)=>priceUse?.(calculatorBatch?.entries[index]?.requestId??'grid-'+index), [priceUse,calculatorBatch]);
+  const roundedRows = useMemo(() => calculatorBatch
+    ? rows.map((row,index)=>roundMYPrices(row,rowPriceUse(index)?.discountedFrom))
+    : rows, [rows,calculatorBatch,rowPriceUse]);
   const canRound = roundedRows.some((row,i) => row !== rows[i]);
   const groups: {label:string; width:number; firstKey:string}[] = [];
   for (const col of columns) {
@@ -106,12 +113,12 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
     if (!/[\r\n\t]/.test(raw)) return;
     event.preventDefault(); setLookup(null);
     try {
-      const next=pasteGrid(rows,choice,mode,slots,row,col,raw,library);
+      const next=pasteGrid(rows,choice,mode,slots,row,col,raw,library,singlePrice,twoPrices,rowPriceUse);
       if(calculatorBatch && next.rows.length>rows.length) throw Error('Paste within the selected Calculator rows.');
       setRows(next.rows); setSlots(next.slots); setMessage(''); onEdit();
     } catch(err) {setMessage((err as Error).message);}
   }
-  const preview = useMemo(() => products ? gridReview(rows, choice, slots, products, calculatorBatch?.entries) : null, [rows, choice, slots, products, calculatorBatch]);
+  const preview = useMemo(() => products ? gridReview(rows, choice, slots, products, calculatorBatch?.entries, prepareRow, rowPriceUse) : null, [rows, choice, slots, products, calculatorBatch, prepareRow,rowPriceUse]);
   useEffect(() => { onPreview?.(preview); }, [onPreview, preview]);
   const issues = validate || showErrors ? preview?.issues ?? [] : [];
   const goToCell = (row:number, col:number) => {
@@ -137,7 +144,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
   }
   function review() {
     if (!products) return;
-    const result = gridReview(rows, choice, slots, products, calculatorBatch?.entries);
+    const result = gridReview(rows, choice, slots, products, calculatorBatch?.entries, prepareRow, rowPriceUse);
     setValidate(true);
     if (!result.rows.length) { setMessage('Enter at least one package.'); return; }
     if (result.issues.length) {
@@ -177,7 +184,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
         <span>{slots} / {MAX_INVENTORY_ITEMS}</span>
       </div>
     </div>
-    <p id="batch-grid-help">{calculatorBatch ? 'Your three Calculator prices are filled in. Add original prices, platform SKUs and products for the selected packages.' : 'One package per row.'} Paste multiple rows, or use Tab to move across and Enter to move down. In a platform SKU cell, paste one listing SKU per line for the same package.</p>
+    <p id="batch-grid-help">{calculatorBatch ? 'Add prices, platform SKUs and products for the selected packages.' : 'One package per row.'} Paste multiple rows, or use Tab to move across and Enter to move down. In a platform SKU cell, paste one listing SKU per line for the same package.</p>
     {catalogError && <p role="alert" className="batch-error">{catalogError} <button type="button" className="batch-text-button" onClick={()=>setAttempt(attempt+1)}>Retry product library</button></p>}
     {!catalogError && !products && <p role="status">Loading product library…</p>}
     {products && !products.length && <p className="batch-muted">Your product library is empty. Open an inventory item and choose + Add New Product.</p>}
@@ -187,13 +194,14 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
       <table ref={table} className="batch-entry-table" aria-label="Batch package entry" aria-describedby="batch-grid-help">
         <thead><tr><th scope="col" rowSpan={2}>Row</th>{groups.map(g=><th key={g.label} scope="colgroup" colSpan={g.width}>{g.label}
           {calculatorBatch && g.firstKey === 'MY.original' && <button type="button" className="batch-secondary batch-round-price"
-            title="Round all three MY selling prices in every row to the nearest RM (50 sen rounds up)" disabled={busy || !canRound}
+            title="Round MY prices to the nearest RM (50 sen rounds up)" disabled={busy || !canRound}
             onClick={()=>{setRows(roundedRows);setMessage('');onEdit();}}>Round to nearest RM</button>}
         </th>)}{!calculatorBatch&&<th rowSpan={2} scope="col">Action</th>}</tr>
         <tr>{columns.map(col=><th key={col.key} scope="col">{col.label}</th>)}</tr></thead>
         <tbody>{rows.slice(start,start+pageSize).map((draft, offset) => {
           const index = start + offset;
           const rowIssues = issues.filter(issue=>issue.row===index);
+          const usage=rowPriceUse(index);
           return <Fragment key={index}><tr><th scope="row">{index+1}</th>{columns.map((col,c)=>{
             const slot = col.key.split('.')[0];
             const other=col.lookup==='name'?'sku':'name';
@@ -201,29 +209,41 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
             const partner=inventoryKey(draft[partnerKey]??'');
             const hint=col.lookup && partner ? library[other].get(partner)?.[col.lookup] : '';
             const menuOpen=!!col.lookup && lookup?.row===index && lookup.input.dataset.col===String(c);
-            const warning = col.key === slot+'.original' && isMarket(slot)
-              ? originalPriceWarning(slot,gridMarketPrices(draft,slot),true) : '';
+            const columnLabel=col.key.endsWith('.normal')?usage?.normalLabel??col.label:col.label;
+            const discountSource=col.key.endsWith('.normal')&&usage?.discountedFrom;
+            const cellKey=discountSource?slot+'.discounted':col.key;
+            const cellValue=discountSource&&isMarket(slot)?gridDiscountedPrice(draft,slot,discountSource):draft[cellKey]??'';
+            if(usage&&((!usage.campaign&&col.key.endsWith('.campaign'))||(!usage.late&&col.key.endsWith('.normalLate')))){
+              return <td key={col.key}><span className="batch-unused-price" title="Not used for this schedule">—</span></td>;
+            }
+            let warning='';
+            if(col.key===slot+'.original'&&isMarket(slot)){
+              const prices=usage?.discountedFrom
+                ? {original:draft[slot+'.original']??'',normal:gridDiscountedPrice(draft,slot,usage.discountedFrom),campaign:''}
+                : gridMarketPrices(draft,slot);
+              warning=originalPriceWarning(slot,{...prices,campaign:usage?.campaign===false?'':prices.campaign},usage?.late!==false);
+            }
             const warningId = 'grid-original-' + index + '-' + slot;
             const invalid = rowIssues.some(issue=>issue.fields.includes(col.key));
             const platform = listingPlatforms.find(name=>name===col.key);
             if (platform) return <td key={col.key} className="platform-listing-cell"><PlatformListingInputs
-              platform={platform} value={draft[platform] ?? ''} label={`Row ${index+1} · ${col.group} · ${col.label}`}
+              platform={platform} value={draft[platform] ?? ''} label={`Row ${index+1} · ${col.group} · ${columnLabel}`}
               row={index} col={c} disabled={busy} invalid={invalid && !draft[platform]?.trim()}
               describedBy={invalid ? 'grid-errors-'+index : undefined}
               conflict={sku=>listingConflict(listingIndex,String(index),platform,sku)}
               onChange={value=>{setRows(current=>current.map((r,i)=>i===index?{...r,[platform]:value}:r));setMessage('');onEdit();}}
               onEnter={backward=>goToCell(index+(backward?-1:1),c)} onGridPaste={e=>pasteCells(e,index,c)}/></td>;
-            return <td key={col.key}><input data-row={index} data-col={c} aria-label={`Row ${index+1} · ${col.group} · ${col.label}`} aria-invalid={!!warning || invalid || undefined} aria-describedby={warning ? warningId : invalid ? 'grid-errors-'+index : undefined}
+            return <td key={col.key}><input data-row={index} data-col={c} aria-label={`Row ${index+1} · ${col.group} · ${columnLabel}`} aria-invalid={!!warning || invalid || undefined} aria-describedby={warning ? warningId : invalid ? 'grid-errors-'+index : undefined}
               disabled={busy} role={col.lookup?'combobox':undefined} aria-expanded={col.lookup?menuOpen:undefined} aria-controls={menuOpen?listId:undefined} aria-autocomplete={col.lookup?'list':undefined}
               aria-activedescendant={menuOpen&&highlight>=0?listId+'-'+highlight:undefined} autoComplete="off"
-              placeholder={hint || (col.lookup?'Search name or SKU':'')} value={draft[col.key] ?? ''}
+              placeholder={hint || (col.lookup?'Search name or SKU':'')} value={cellValue}
               onFocus={col.lookup?e=>openLibrary(e.currentTarget,index,slot):undefined}
               onClick={col.lookup?e=>{if(!menuOpen)openLibrary(e.currentTarget,index,slot);}:undefined}
               onBlur={col.lookup?e=>{if (!e.relatedTarget || e.relatedTarget !== addProductButton.current) setLookup(null);}:undefined}
               onChange={e=>{
                 const value=e.target.value, field=col.lookup;
                 if(field)openLibrary(e.currentTarget,index,slot,value);
-                setRows(current=>current.map((row,i)=>i===index ? editGridCells(row,{[col.key]:value},library) : row));
+                setRows(current=>current.map((row,i)=>i===index ? editGridCells(row,{[cellKey]:value},library) : row));
                 setMessage('');onEdit();
               }}
               onKeyDown={e=>{
