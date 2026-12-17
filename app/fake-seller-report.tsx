@@ -149,6 +149,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
   const expiring = datedRegistrations.filter(reg => reg.status !== "scheduled");
   const nextExpiry = datedRegistrations.find(reg => reg.status === "scheduled");
   const successfulCases = outcomeCounts[0].count + outcomeCounts[1].count;
+  const {approved: successfulListings} = reportedListingApprovals(links);
   const successRate = filtered.length && outcomeCounts.reduce((sum, item) => sum + item.count, 0) === filtered.length
     ? `${Math.round(successfulCases / filtered.length * 100)}%` : "—";
 
@@ -184,8 +185,8 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
         <article className="metric"><span>Fake sellers reported</span><strong>{reportedSellerCount(links) ?? "—"}</strong>
           <em>Unique Shopee shops</em></article>
         <article className="metric"><span>Reported Listings</span><strong>{links.length}</strong><em>Selected period</em></article>
-        <article className="metric protection-success"><span>Successful cases</span><strong>{successfulCases}</strong>
-          <em>Approved or partially approved</em></article>
+        <article className="metric protection-success"><span>Success Reported Listings</span><strong>{successfulListings}</strong>
+          <em>Confirmed approvals</em></article>
         <article className="metric"><span>Success rate</span><strong>{successRate}</strong><em>Case outcomes</em></article>
       </section>
       <section className="protection-breakdown card">
