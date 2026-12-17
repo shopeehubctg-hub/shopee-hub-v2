@@ -70,14 +70,19 @@ export function safeFakeSellerLink(value: string) {
   return shopeeListingUrl(value)?.href ?? null;
 }
 
+export function reportedShop(value: string) {
+  const path = shopeeListingUrl(value)?.pathname;
+  const id = path?.match(/-i\.(\d+)\.\d+\/?$/)?.[1]
+    ?? path?.match(/^\/product\/(\d+)\/\d+\/?$/)?.[1];
+  return id ? { id, href: `https://shopee.com.my/shop/${id}` } : null;
+}
+
 export function reportedSellerCount(links: readonly { url: string }[]) {
   const shops = new Set<string>();
   for (const { url } of links) {
-    const path = shopeeListingUrl(url)?.pathname;
-    const id = path?.match(/-i\.(\d+)\.\d+\/?$/)?.[1]
-      ?? path?.match(/^\/product\/(\d+)\/\d+\/?$/)?.[1];
-    if (!id) return null;
-    shops.add(id);
+    const shop = reportedShop(url);
+    if (!shop) return null;
+    shops.add(shop.id);
   }
   return shops.size;
 }

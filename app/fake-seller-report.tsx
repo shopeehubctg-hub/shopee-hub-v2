@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { reportedListingApprovals, reportedSellerCount, type FakeSellerHistoryCase } from "./fake-seller-history";
+import { reportedListingApprovals, reportedSellerCount, reportedShop, type FakeSellerHistoryCase } from "./fake-seller-history";
 import "./fake-seller-report.css";
 
 const statusTone: Record<string, string> = {
@@ -139,17 +139,22 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
                 <td>{ipIds.length ? ipIds.join(" · ") : "—"}</td>
               </tr>
               <tr id={`fake-seller-listings-${index}`} hidden={!open}><td colSpan={8}>
-                {open && <ul className="protection-link-list" aria-label={`Case ${item.caseId} listing records`}>
-                  {item.links.map(link => <li key={link.url}>
-                    <a href={link.url} target="_blank" rel="noopener noreferrer">{link.url}</a>
-                    {link.reviewStatus && <span aria-label={`Review status ${link.reviewStatus}`}
-                      className={`case-status ${statusTone[link.reviewStatus] ?? "review"}`}>{link.reviewStatus}</span>}
-                    {link.listingStatus && <span>Listing · {link.listingStatus}</span>}
-                    <span>{link.reportedOn ? dateLabel(link.reportedOn) : "Report date unavailable"}</span>
-                    {link.pendingDetails && <span>Case details pending</span>}
-                    {!link.pendingDetails && !link.reviewStatus && <span>Review status unavailable</span>}
-                  </li>)}
-                </ul>}
+                {open && <div className="protection-listing-panel">
+                  <div className="protection-listing-head" aria-hidden="true"><span>Shop ID</span><span>Review status</span><span>Shop link</span></div>
+                  <ul className="protection-link-list" aria-label={`Case ${item.caseId} listing records`}>
+                    {item.links.map(link => {
+                      const shop = reportedShop(link.url);
+                      const review = link.reviewStatus ?? (link.pendingDetails ? "Pending" : "Unavailable");
+                      return <li key={link.url}>
+                        <strong>{shop?.id ?? "—"}</strong>
+                        <span aria-label={`Review status ${review}`}
+                          className={`case-status ${statusTone[review] ?? "review"}`}>{review}</span>
+                        {shop && <a href={shop.href} target="_blank" rel="noopener noreferrer"
+                          aria-label={`Open Shopee shop ${shop.id} in a new tab`}>Open shop <span aria-hidden="true">↗</span></a>}
+                      </li>;
+                    })}
+                  </ul>
+                </div>}
               </td></tr>
             </tbody>;
           })}

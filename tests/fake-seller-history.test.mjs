@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fakeSellerHistoryScope, reportedListingApprovals, reportedSellerCount, safeFakeSellerLink } from "../app/fake-seller-history.ts";
+import { fakeSellerHistoryScope, reportedListingApprovals, reportedSellerCount, reportedShop, safeFakeSellerLink } from "../app/fake-seller-history.ts";
 
 const smile = "shopee-dr-smile-whitening-by-ctg4u";
 const moesie = "shopee-moesie-malaysia";
@@ -43,6 +43,14 @@ test("reported sellers deduplicate shop IDs across cases and retain unknown cove
   assert.equal(reportedSellerCount(links), 2);
   assert.equal(reportedSellerCount([]), 0);
   assert.equal(reportedSellerCount([...links, { url: "https://shopee.com.my/?url=-i.456.999" }]), null);
+});
+
+test("shop links use the listing's numeric Shopee Malaysia shop ID", () => {
+  assert.deepEqual(reportedShop("https://shopee.com.my/product-i.1373074571.57752811131?campaign=1"),
+    {id:"1373074571", href:"https://shopee.com.my/shop/1373074571"});
+  assert.equal(reportedShop("https://shopee.com.my/product/123/456")?.href, "https://shopee.com.my/shop/123");
+  assert.equal(reportedShop("https://example.com/product/123/456"), null);
+  assert.equal(reportedShop("https://shopee.com.my/?url=-i.123.456"), null);
 });
 
 test("approved listings count only verified approvals and keep missing review statuses unknown", () => {

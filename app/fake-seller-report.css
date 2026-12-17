@@ -16,24 +16,32 @@
 }
 .protection-link-list {
   margin: 0;
-  padding: 5px 0;
+  padding: 0;
   list-style: none;
 }
-.protection-link-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  padding: 5px 6px;
+.protection-listing-panel {
+  max-width: min(540px, calc(100vw - 56px));
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
 }
+.protection-listing-head,
+.protection-link-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(78px, .9fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+}
+.protection-listing-head { background: var(--bg); color: var(--muted); font-size: 11px; border-radius: 9px 9px 0 0; }
 .protection-link-list li + li { border-top: 1px solid var(--line); }
-.protection-link-list a { color: var(--navy); overflow-wrap: anywhere; }
-.protection-link-list span:not(.case-status),
+.protection-link-list strong { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.protection-link-list a { color: var(--navy); white-space: nowrap; text-underline-offset: 2px; }
 .protection-listing-unknown { color: var(--muted); }
 .protection-listing-unknown { display: block; }
 
 @media (max-width: 520px) {
   .fake-seller-module .protection-metrics { gap: 6px; }
   .fake-seller-module .protection-metrics .metric { padding: 9px; }
-  .protection-link-list li { max-width: calc(100vw - 60px); }
+  .protection-listing-head, .protection-link-list li { padding-inline: 8px; }
 }
