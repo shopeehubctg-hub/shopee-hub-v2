@@ -9,7 +9,7 @@ const captureFormatter = new Intl.DateTimeFormat("en-MY", {day: "numeric", month
 const moneyFormatter = new Intl.NumberFormat("en-MY", {style: "currency", currency: "MYR", currencyDisplay: "narrowSymbol"});
 const dateFor = (month: string) => new Date(month + "-01T00:00:00Z");
 const monthName = (month: string) => monthFormatter.format(dateFor(month));
-const money = (cents: number | null) => cents === null ? "—" : moneyFormatter.format(cents / 100);
+const money = (cents: number | null) => cents === null ? "—" : moneyFormatter.format(cents / 100).replace(/\u00a0/g, " ");
 const savings = (halfCents: number | null) => money(halfCents === null ? null : Math.round(halfCents / 2));
 const count = (value: number | null) => value === null ? "—" : value.toLocaleString("en-MY");
 const typeLabels = {fixed: "Fixed amount", percentage: "Percentage", unknown: "Amount not recorded"};

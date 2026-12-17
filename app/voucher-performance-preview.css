@@ -136,6 +136,12 @@
   .voucher-preview-table tr > :not(:first-child) { font-size: 10px; }
 }
 
+@media (max-width: 340px) {
+  .voucher-preview-table tr > :not(:first-child) { padding-inline: 2px; }
+  .voucher-preview-table thead th:nth-child(3) { white-space: normal; }
+  .voucher-preview-table tbody td:last-child { white-space: normal; overflow-wrap: normal; }
+}
+
 .voucher-preview-method { margin: 0; padding: 0 15px 10px; color: #536779; font-size: 12px; }
 .voucher-preview-expand { padding: 2px 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .voucher-preview-expand:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
