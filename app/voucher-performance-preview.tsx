@@ -78,18 +78,32 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
   const matchingVouchers = monthVouchers.filter(voucher => `${voucher.name} ${voucher.code} ${voucher.store}`.toLowerCase().includes(search));
 
   return <section className="voucher-preview" aria-labelledby="voucher-preview-title" aria-busy={!current}>
-    <header className="voucher-preview-header">
-      <div>
+    <header className="voucher-preview-header dashboard-brand-banner">
+      <div className="voucher-title-block">
         <h1 id="voucher-preview-title">Voucher Performance</h1>
-        <p>Shopee Malaysia · Co-Fund vouchers</p>
-        <button type="button" className="voucher-upcoming-button" aria-controls="voucher-detail"
-          onClick={() => {
-            setUpcomingOnly(value => !value);
-            setVoucherQuery("");
-            setVisibleRows(pageSize);
-          }}>{upcomingOnly ? "Back to Monthly Performance" : "Upcoming Vouchers"}
-          {!upcomingOnly && current?.report && <span>{count(upcoming.length)}</span>}
-        </button>
+        <p>Shopee Malaysia · Co-Fund Vouchers</p>
+      </div>
+      {current?.report && stores.length > 0 && (upcomingOnly ?
+        <dl className="voucher-preview-total voucher-upcoming-total" aria-label="Upcoming voucher totals">
+          <div><dt>Upcoming Offers</dt><dd>{count(upcoming.length)}</dd></div>
+          <div><dt>Allocated Quantity</dt><dd>{count(knownTotal(upcoming.map(voucher=>voucher.issued)))}</dd></div>
+        </dl> : comparison.length > 0 &&
+        <dl className="voucher-preview-total" aria-label="Selected period totals" aria-live="polite">
+          <div><dt>Estimated Savings</dt><dd>{savings(total(month=>month.savingsHalfCents))}</dd><small>50% of known redeemed value</small></div>
+          <div><dt>Total Voucher Value</dt><dd>{money(total(month=>month.issuedValueCents))}</dd><small>Issued × fixed voucher value</small></div>
+          <div><dt>Voucher Offers</dt><dd>{count(total(month=>month.voucherTypes))}</dd><small>Distinct voucher codes per store</small></div>
+        </dl>)}
+    </header>
+    <div className="voucher-workspace-controls">
+      <div className="voucher-view-toggle" role="group" aria-label="Voucher View">
+        <button type="button" aria-pressed={!upcomingOnly} onClick={()=>{
+          if(!upcomingOnly)return;
+          setUpcomingOnly(false);setVoucherQuery("");setVisibleRows(pageSize);
+        }}>Monthly Performance</button>
+        <button type="button" aria-pressed={upcomingOnly} onClick={()=>{
+          if(upcomingOnly)return;
+          setUpcomingOnly(true);setVoucherQuery("");setVisibleRows(pageSize);
+        }}>Upcoming Vouchers{current?.report && <span>{count(upcoming.length)}</span>}</button>
       </div>
       <div className="voucher-preview-filters" aria-label="Report filters">
         {!upcomingOnly && <label>Issued In<select value={period} onChange={event => setPeriod(event.target.value)}>
@@ -107,7 +121,7 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
           <option value="percentage">Percentage</option>
         </select></label>
       </div>
-    </header>
+    </div>
 
     {!current ? <p className="voucher-preview-state" role="status">Loading voucher report…</p>
       : current.error ? <div className="voucher-preview-state" role="alert">
@@ -115,12 +129,6 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
       </div> : !stores.length ? <p className="voucher-preview-state" role="status">No authorized Shopee Malaysia stores.</p>
       : !upcomingOnly && !selectedMonth ? <p className="voucher-preview-state" role="status">No voucher records imported for this store.</p> : <>
       {!upcomingOnly && <>
-      <dl className="voucher-preview-total" aria-label="Selected period totals" aria-live="polite">
-        <div className="voucher-preview-savings"><dt>Estimated savings</dt><dd>{savings(total(month => month.savingsHalfCents))}</dd><small>50% of known redeemed value</small></div>
-        <div><dt>Total Voucher Value</dt><dd>{money(total(month => month.issuedValueCents))}</dd><small>Issued × fixed voucher value</small></div>
-        <div><dt>Voucher offers</dt><dd>{count(total(month => month.voucherTypes))}</dd><small>Distinct voucher codes per store</small></div>
-      </dl>
-
       <section className="voucher-preview-panel" aria-labelledby="voucher-monthly-title">
         <header className="voucher-preview-panel-head">
           <div><h2 id="voucher-monthly-title">Monthly Performance</h2><p>Choose a month to see its voucher details.</p></div>

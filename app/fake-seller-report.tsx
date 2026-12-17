@@ -111,7 +111,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
     ? `${Math.round(successfulCases / filtered.length * 100)}%` : "—";
 
   return <div className="fake-seller-module">
-    <section className="fake-seller-hero">
+    <section className="fake-seller-hero dashboard-brand-banner">
       <div><p className="kicker">BRAND PROTECTION</p><h2>Fake Seller Reporting</h2><p>{storeName} · Shopee Malaysia</p></div>
       {canManageTrademarks&&<button type="button" className="trademark-settings-trigger"
         onClick={()=>setShowTrademarkSettings(true)}>Trademark Settings</button>}
@@ -148,12 +148,18 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
       </section>
       <section className="protection-breakdown card">
         <div><p className="kicker">CASE OUTCOME</p><h3>Enforcement Result</h3></div>
-        {outcomeCounts.map(({ label, count }) => <div className="outcome" key={label}>
-          <div className="protection-outcomes-inline"><span className={`case-status ${statusTone[label]}`}>{label}</span>
-            {label === "Partially Approved" && count > 0 && <span className="case-status rejected">{partialRejected} Rejected Listings</span>}</div>
-          <b>{count}</b><small>{count === 1 ? "case" : "cases"}</small>
-          <i aria-hidden="true"><span style={{ width: filtered.length ? `${count / filtered.length * 100}%` : "0%" }}/></i>
-        </div>)}
+        {outcomeCounts.map(({ label, count }) => <Fragment key={label}>
+          <div className={`outcome ${label === "Approved" ? "outcome-approved" : ""}`}>
+            <span className={`case-status ${statusTone[label]}`}>{label}</span>
+            <b>{count}</b><small>{count === 1 ? "case" : "cases"}</small>
+            <i aria-hidden="true"><span style={{ width: filtered.length ? `${count / filtered.length * 100}%` : "0%" }}/></i>
+          </div>
+          {label === "Partially Approved" && <div className="outcome outcome-rejected-listings">
+            <span className="case-status rejected">Rejected Listings</span>
+            <b>{partialRejected}</b><small>In partially approved cases</small>
+            <i aria-hidden="true"><span style={{ width: links.length ? `${partialRejected / links.length * 100}%` : "0%" }}/></i>
+          </div>}
+        </Fragment>)}
       </section>
       <section className="protection-list">
         <div className="protection-list-head">

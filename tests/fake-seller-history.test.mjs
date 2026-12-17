@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fakeSellerHistoryScope, fakeSellerOwnerIndex, reportedListingApprovals, reportedListingsCsv,
+import { fakeSellerHistoryScope, fakeSellerOwnerIndex, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
   reportedSellerCount, reportedShop, safeFakeSellerLink, trademarkExpiry } from "../app/fake-seller-history.ts";
 
 const smile = "shopee-dr-smile-whitening-by-ctg4u";
@@ -94,4 +94,13 @@ test("listing CSV preserves each selected row, quotes names and neutralizes spre
   assert.equal(csv.split("\r\n").length,4);
   assert.match(csv,/"123","'=Test, ""Shop""","987","654","https:\/\/shopee.com.my\/product\/987\/654"/);
   assert.match(csv,/"123","","987","321"/);
+});
+
+test("cross-case export keeps both case IDs when they reference the same listing", () => {
+  const link = {shopName:"Example",shopId:"987",productId:"654",url:"https://shopee.com.my/product/987/654",reviewStatus:"Approved"};
+  const csv = reportedCasesCsv([{caseId:"123",links:[link]},{caseId:"456",links:[link]}]);
+  assert.deepEqual(csv.split("\r\n").slice(1,-1).map(row=>row.split(",").slice(0,4)),[
+    ['"123"','"Example"','"987"','"654"'],
+    ['"456"','"Example"','"987"','"654"'],
+  ]);
 });

@@ -574,3 +574,8 @@ body{background:var(--paper);color:var(--ink)}
 .app-shell .workspace :is(.page-title,.protection-breakdown,.protection-list-head,.ad-total-heading,.ad-topup-heading,.campaign-heading,.directory-heading) :is(h3,h4) {
   text-transform: capitalize;
 }
+
+.app-shell .dashboard-brand-banner {
+  background: linear-gradient(115deg,#0b5677,#073d58);
+  color: #fff;
+}

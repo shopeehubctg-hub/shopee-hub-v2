@@ -1745,7 +1745,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   if(canCreate&&hasSelectedStore&&!sampleMode&&(batchStore===storeId||activeCalculator?.storeId===storeId||selectedDraft))return <PackageBatchPreview calculatorBatch={activeCalculator??undefined} draftOwner={draftOwner} initialDraft={selectedDraft??undefined} staging={staging} key={JSON.stringify([draftOwner,storeId,activeCalculator?.id,selectedDraft?.revision])} storeId={storeId} storeName={storeName} defaultMarket={marketFromPlatform(storePlatform)} onExit={(notice)=>{if(calculatorBatch)onCalculatorExit?.();setBatchStore(null);setResumeDraft(null);if(notice){setBatchListView(true);setShowCreate(false);setMessage(notice);setMessageType("success");setFilter("all");setSearch("");}void load();}}/>;
   return <div className={`package-control package-workspace${standaloneCreate?" standalone-create":""}`}>
     <section className="package-workspace-frame" aria-label="Package workspace">
-      <header className="package-workspace-header">
+      <header className="package-workspace-header dashboard-brand-banner">
         <div className="package-workspace-title">
           <h2>Packages &amp; Pricing</h2>
           <p className="package-summary-scope">

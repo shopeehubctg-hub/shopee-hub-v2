@@ -30,27 +30,6 @@
   font-size: 12px;
 }
 
-.voucher-upcoming-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 9px;
-  padding: 6px 10px;
-  border: 1px solid #c9d6df;
-  border-radius: 8px;
-  background: var(--card);
-  color: var(--voucher-accent);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.voucher-upcoming-button span {
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--voucher-soft);
-  font-variant-numeric: tabular-nums;
-}
-
 .voucher-preview-filters {
   display: grid;
   grid-template-columns: minmax(128px, .85fr) minmax(180px, 1.4fr) minmax(128px, .85fr);
@@ -105,11 +84,6 @@
   background: var(--card);
 }
 
-.voucher-preview-total > .voucher-preview-savings {
-  border-color: #c9dfd5;
-  background: #edf7f2;
-}
-
 .voucher-preview-total dt { font-size: 12px; font-weight: 700; }
 .voucher-preview-total dd {
   margin: 0;
@@ -120,7 +94,7 @@
   letter-spacing: -.025em;
   overflow-wrap: anywhere;
 }
-.voucher-preview-savings dd, .voucher-preview-money { color: #1a7553; }
+.voucher-preview-money { color: #1a7553; }
 .voucher-preview-total small { color: var(--voucher-muted); font-size: 11px; }
 
 .voucher-preview-panel,
@@ -209,7 +183,6 @@
   .voucher-preview { gap: 12px; }
   .voucher-preview-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .voucher-preview-total { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .voucher-preview-total > .voucher-preview-savings { grid-column: 1 / -1; }
   .voucher-preview-total > div, .voucher-preview-panel-head { padding: 10px 12px; }
   .voucher-preview-panel-head { align-items: start; }
   .voucher-preview-table, .voucher-preview-table tbody { display: block; }
@@ -248,4 +221,75 @@
     font-weight: 600;
     content: attr(data-label);
   }
+}
+
+.voucher-preview-header {
+  display: grid;
+  grid-template-columns: minmax(190px, .8fr) minmax(0, 1.7fr);
+  align-items: center;
+  padding: 22px 24px;
+  border-radius: 14px;
+}
+.voucher-preview-header h1 { color: inherit; font-size: clamp(24px,3vw,34px); }
+.voucher-preview-header p { color: #e0eff5; font-size: 13px; }
+.voucher-preview-header .voucher-preview-total { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.voucher-preview-header .voucher-upcoming-total { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.voucher-preview-header .voucher-preview-total > div {
+  padding: 10px 12px;
+  border-color: #ffffff45;
+  background: #ffffff12;
+}
+.voucher-preview-header .voucher-preview-total :is(dd,dt) { color: #fff; }
+.voucher-preview-header .voucher-preview-total dd { font-size: clamp(17px,2vw,25px); }
+.voucher-preview-header .voucher-preview-total small { color: #e0eff5; }
+.voucher-workspace-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+}
+.voucher-view-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 8px;
+  background: #eef4f6;
+}
+.voucher-view-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #344f61;
+  font-size: 12px;
+  font-weight: 720;
+  cursor: pointer;
+}
+.voucher-view-toggle button[aria-pressed="true"] { border-color: #cbdfe7; background: #fff; color: var(--navy); }
+.voucher-view-toggle span {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #e0edf2;
+  color: var(--navy);
+  font-variant-numeric: tabular-nums;
+}
+.voucher-workspace-controls .voucher-preview-filters { width: min(100%,530px); }
+
+@media (max-width: 900px) {
+  .voucher-preview-header { grid-template-columns: minmax(0,1fr); padding: 16px; }
+}
+@media (max-width: 520px) {
+  .voucher-preview-header { padding: 12px; }
+  .voucher-preview-header .voucher-preview-total:not(.voucher-upcoming-total) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .voucher-preview-header .voucher-preview-total:not(.voucher-upcoming-total) > div:first-child { grid-column: 1 / -1; }
 }
