@@ -33,7 +33,7 @@
   gap: 8px;
   padding: 7px 12px;
 }
-.protection-listing-head { background: var(--bg); color: var(--muted); font-size: 11px; border-radius: 9px 9px 0 0; }
+.protection-listing-head { background: var(--paper); color: var(--muted); font-size: 11px; border-radius: 9px 9px 0 0; }
 .protection-link-list li + li { border-top: 1px solid var(--line); }
 .protection-link-list strong { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .protection-link-list a { color: var(--navy); white-space: nowrap; text-underline-offset: 2px; }
