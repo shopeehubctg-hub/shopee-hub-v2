@@ -1571,13 +1571,11 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     return countryFilter==="all"?markets[0]:countryFilter;
   }
 
-  function renderStatus(item:PackageItem, showPeriod=false){
-    const period=showPeriod?catalogPackagePeriod(item):null;
+  function renderStatus(item:PackageItem){
     return <div className="package-catalog-status">
       <div className="package-catalog-status-badges">
         <span className={`package-status ${item.status}`}>{item.status}</span>
         <PackageChangeBadge update={packageUpdates.entries.get(item.id)}/>
-        {period&&<span className={`package-period-badge ${period.key}`}>{period.label}</span>}
       </div>
       {(item.pendingVersion||item.sheetSyncStatus==="failed")&&<span className="package-catalog-sync">Needs sync</span>}
     </div>;
@@ -1654,7 +1652,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
           </div>)}
         </div>)}
         {recurring.length>0&&<ul className="package-grid-campaign-events" aria-label="Monthly Campaign days">
-          {recurring.map(event=><li key={event.id} className={event.selected?"":"not-selected"}>
+          {recurring.map(event=><li key={event.id}>
             <strong>{sellingCampaignLabels[event.id]}</strong> {event.label}
           </li>)}
         </ul>}
@@ -1873,15 +1871,23 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     {listFailed&&<div className="package-message error" role="alert">{listState.error} <button type="button" onClick={()=>void load()}>Retry</button></div>}
     {listReady&&visible.length>0&&(view==="grid"?
       <div className="package-list package-catalog-grid">
-        {displayed.map(item=><article key={item.id} className={`package-card package-catalog-card${highlightedIds.includes(item.id)?" package-reprice-highlight":""}`} data-package-id={item.id}>
+        {displayed.map(item=>{
+          const period=catalogPackagePeriod(item);
+          return <article key={item.id} className={`package-card package-catalog-card${highlightedIds.includes(item.id)?" package-reprice-highlight":""}`} data-package-id={item.id}>
           <div className="package-catalog-card-top">
             <PackageCatalogThumb packageId={!sampleMode&&source==="database"&&imageUploadsEnabled?item.id:undefined} version={item.version} market={selectedMarket(item)}/>
             <div className="package-catalog-card-identification">
               <h3>{item.name}</h3>
-              <span className="package-catalog-secondary">{[allStoresSelected&&(item.storeName??item.storeId),`v${item.version}`].filter(Boolean).join(" · ")}</span>
+              <div className="package-catalog-card-meta package-catalog-secondary">
+                {allStoresSelected&&<span>{item.storeName??item.storeId}</span>}
+                <span className="package-catalog-card-version">
+                  <span>v{item.version}</span>
+                  {period&&<span className={`package-period-badge ${period.key}`}>{period.label}</span>}
+                </span>
+              </div>
             </div>
             <div className="package-catalog-card-labels">
-              {renderStatus(item,true)}
+              {renderStatus(item)}
               {renderSelection(item)}
             </div>
           </div>
@@ -1890,7 +1896,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
           {renderInventory(item)}
           {renderActions(item)}
           {renderHistory(item)}
-        </article>)}
+        </article>})}
       </div>
       :<div className="package-catalog-table-frame" ref={setCatalogFrame}>
         <table className={`package-sheet package-catalog-table${compactList?" compact-prices":""}`}>

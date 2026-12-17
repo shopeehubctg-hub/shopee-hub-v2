@@ -18,15 +18,15 @@ export function catalogRecurringCampaigns(item: PackageItem, markets: MarketCode
   const rule = item.recurringCampaign;
   if (!rule) return [];
   const date = rule.endDate && rule.endDate < today ? rule.endDate : today;
-  return recurringEventIds.map(id => {
+  const start = date < rule.startDate ? rule.startDate : date;
+  return recurringEventIds.flatMap(id => {
     const event = rule.events.find(entry => entry.id === id);
-    if (!event) return {id, label:"Not selected"};
+    if (!event) return [];
     const scope = markets.filter(market => event.prices[market]);
-    if (!scope.length) return {id, label:"No price in selected market"};
-    const start = date < rule.startDate ? rule.startDate : date;
+    if (!scope.length) return [];
     const [window] = upcomingRecurringEvents({...rule, events:[event]},start,1);
     const label = window ? catalogDateRange(window.from,window.to) : "Outside selling dates";
-    return {id, label: scope.length === markets.length ? label : `${label} · ${scope.join(" / ")}`, selected: true};
+    return [{id, label: scope.length === markets.length ? label : `${label} · ${scope.join(" / ")}`}];
   });
 }
 
