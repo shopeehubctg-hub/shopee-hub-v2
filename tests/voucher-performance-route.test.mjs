@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, {beforeEach} from "node:test";
 import {build} from "esbuild";
+import {buildVoucherReport} from "../app/voucher-performance-data.ts";
 
 const stubs = {
   "chatgpt-auth": "export const getChatGPTUser = async () => globalThis.voucherTest.actor;",
@@ -131,6 +132,18 @@ test("only the latest cumulative usage is counted in the original issuance month
 test("an active store grant still requires module access", async () => {
   fixture.moduleAccess = false;
   assert.equal((await request("store=shop-a")).status, 403);
+});
+
+test("upcoming vouchers use the latest claim start independently of issuance month", () => {
+  const row = fixture.observations[1];
+  const start = "2026-12-24T20:00:00+08:00";
+  const buildReport = now => buildVoucherReport([{id:"shop-a",name:"Authorized Store"}], [
+    {...row,claim_starts_at:start,claim_ends_at:"2027-01-15T23:59:00+08:00",
+      use_starts_at:"2026-12-25T00:00:00+08:00"},
+  ], [], "2026-11", "all", Date.parse(now));
+  assert.equal(buildReport("2026-12-17T14:00:00+08:00").vouchers.length,0);
+  assert.equal(buildReport("2026-12-17T14:00:00+08:00").upcoming[0].claimFrom,start);
+  assert.equal(buildReport(start).upcoming.length,0);
 });
 
 test("Production, inactive tenants and unsigned requests cannot access the report", async () => {

@@ -77,7 +77,7 @@ export async function GET(request: Request) {
     const filters = new URLSearchParams({tenant_id: tenant, store_id: "in.(" + scope.map(store => JSON.stringify(store.id)).join(",") + ")"});
     const [observations, coverage] = scope.length ? await Promise.all([
       scopedRows<VoucherObservation>("voucher_performance_observations",filters,
-        "store_id,cohort_month,voucher_code,voucher_name,face_value,fixed_amount_cents,issued,used,observed_at",
+        "store_id,cohort_month,voucher_code,voucher_name,face_value,fixed_amount_cents,issued,used,observed_at,claim_starts_at,claim_ends_at,use_starts_at,use_ends_at",
         "store_id,cohort_month,voucher_code,observed_at"),
       scopedRows<VoucherCoverage>("voucher_performance_coverage",filters,
         "store_id,cohort_month,coverage,observed_at","store_id,cohort_month,observed_at"),

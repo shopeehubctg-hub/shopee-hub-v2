@@ -30,6 +30,27 @@
   font-size: 12px;
 }
 
+.voucher-upcoming-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 9px;
+  padding: 6px 10px;
+  border: 1px solid #c9d6df;
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--voucher-accent);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.voucher-upcoming-button span {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--voucher-soft);
+  font-variant-numeric: tabular-nums;
+}
+
 .voucher-preview-filters {
   display: grid;
   grid-template-columns: minmax(128px, .85fr) minmax(180px, 1.4fr) minmax(128px, .85fr);

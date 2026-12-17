@@ -9,6 +9,10 @@ export type VoucherObservation = {
   issued: number | null;
   used: number | null;
   observed_at: string;
+  claim_starts_at: string | null;
+  claim_ends_at: string | null;
+  use_starts_at: string | null;
+  use_ends_at: string | null;
 };
 export type VoucherCoverage = Pick<VoucherObservation, "store_id" | "cohort_month" | "observed_at"> & {
   coverage: "complete" | "partial" | "unavailable" | "pending";
@@ -36,22 +40,28 @@ export function knownTotal(amounts: (number | null)[]) {
 }
 
 export function buildVoucherReport(stores: VoucherStore[], observations: VoucherObservation[], coverage: VoucherCoverage[],
-  period: string, type: "all" | VoucherType) {
+  period: string, type: "all" | VoucherType, now = Date.now()) {
   const names = new Map(stores.map(store => [store.id, store.name]));
   const latest = latestBy(observations.filter(row => names.has(row.store_id)), row => JSON.stringify([storeMonth(row),row.voucher_code]));
   const verification = latestBy(coverage.filter(row => names.has(row.store_id)), storeMonth);
   const months = [...new Set([...latest,...verification].map(row => row.cohort_month.slice(0,7)))].sort().reverse();
   const periods = period === "all" ? months : period === "last-three" ? months.slice(0,3) : [period];
-  const vouchers = latest.filter(row => periods.includes(row.cohort_month.slice(0,7)) && (type === "all" || voucherType(row) === type))
+  const eligible = latest.filter(row => type === "all" || voucherType(row) === type)
     .map(row => ({
       storeId: row.store_id, store: names.get(row.store_id)!, month: row.cohort_month.slice(0,7), code: row.voucher_code,
       name: row.voucher_name, faceValue: row.face_value, type: voucherType(row), issued: row.issued, used: row.used,
       observedAt: row.observed_at,
+      claimFrom: row.claim_starts_at ?? null, claimTo: row.claim_ends_at ?? null,
+      useFrom: row.use_starts_at ?? null, useTo: row.use_ends_at ?? null,
+      availableFrom: row.claim_starts_at ?? row.use_starts_at ?? null,
       issuedValueCents: row.issued === 0 ? 0 :
         row.issued === null || row.fixed_amount_cents === null ? null : row.issued * row.fixed_amount_cents,
       savingsHalfCents: row.used === 0 ? 0 :
         row.used === null || row.fixed_amount_cents === null ? null : row.used * row.fixed_amount_cents,
     })).sort((a,b) => a.store.localeCompare(b.store) || a.name.localeCompare(b.name) || a.code.localeCompare(b.code));
+  const vouchers = eligible.filter(row => periods.includes(row.month));
+  const upcoming = eligible.filter(row => row.availableFrom && Date.parse(row.availableFrom) > now)
+    .sort((a,b) => Date.parse(a.availableFrom!) - Date.parse(b.availableFrom!));
 
   const comparison = periods.map(month => {
     const rows = vouchers.filter(row => row.month === month);
@@ -73,7 +83,7 @@ export function buildVoucherReport(stores: VoucherStore[], observations: Voucher
       missingSavings: rows.filter(row => row.savingsHalfCents === null).length,
     };
   });
-  return {months, comparison, vouchers};
+  return {months, comparison, vouchers, upcoming};
 }
 
 export type VoucherReport = ReturnType<typeof buildVoucherReport> & {stores: VoucherStore[]};
