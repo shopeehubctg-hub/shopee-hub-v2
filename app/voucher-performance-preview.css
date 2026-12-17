@@ -120,11 +120,12 @@
   .voucher-preview-total dt { font-size: 11px; }
   .voucher-preview-total dd { font-size: clamp(16px, 4.1vw, 21px); }
   .voucher-preview-table :is(th, td) { padding-inline: 4px; font-size: 11px; }
-  .voucher-preview-table tr > :first-child { width: 32%; padding-inline-start: 9px; }
-  .voucher-preview-table thead th:nth-child(2) { width: 12%; }
-  .voucher-preview-table thead th:nth-child(3) { width: 15%; }
-  .voucher-preview-table thead th:nth-child(4) { width: 13%; }
-  .voucher-preview-table thead th:nth-child(5) { width: 28%; }
+  .voucher-preview-value-total { grid-column: 1 / -1; }
+  .voucher-preview-table tr > :first-child { width: 29%; padding-inline-start: 9px; }
+  .voucher-preview-table thead th:nth-child(2) { width: 24%; white-space: normal; }
+  .voucher-preview-table thead th:nth-child(3) { width: 12%; }
+  .voucher-preview-table thead th:nth-child(4) { width: 10%; }
+  .voucher-preview-table thead th:nth-child(5) { width: 25%; }
 
   .voucher-preview-table tr > :last-child { padding-inline-end: 9px; }
   .voucher-preview-detail-head { padding-inline: 9px; }

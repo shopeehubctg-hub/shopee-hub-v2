@@ -109,11 +109,15 @@ test("only the latest cumulative usage is counted in the original issuance month
   assert.equal(summary.voucherTypes, 2);
   assert.equal(summary.issued, 10);
   assert.equal(summary.used, 4);
+  assert.equal(summary.issuedValueCents, 15010);
+  assert.equal(summary.missingIssuedValue, 1);
   assert.equal(summary.savingsHalfCents, 4503);
   assert.equal(summary.missingIssued, 1);
   assert.equal(summary.missingSavings, 1);
   const pct = await (await request("store=shop-a&period=2026-10&type=percentage")).json();
   assert.equal(pct.comparison[0].issued, null);
+  assert.equal(pct.comparison[0].issuedValueCents, null);
+  assert.equal(pct.vouchers[0].faceValue, "25%OFF");
   assert.equal(pct.comparison[0].savingsHalfCents, null);
   assert.equal(pct.vouchers.length, 1);
   const zero = await (await request("store=shop-a&period=2026-09")).json();

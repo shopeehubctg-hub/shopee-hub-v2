@@ -46,7 +46,10 @@ export function buildVoucherReport(stores: VoucherStore[], observations: Voucher
     .map(row => ({
       storeId: row.store_id, store: names.get(row.store_id)!, month: row.cohort_month.slice(0,7), code: row.voucher_code,
       name: row.voucher_name, faceValue: row.face_value, type: voucherType(row), issued: row.issued, used: row.used,
-      observedAt: row.observed_at, savingsHalfCents: row.used === 0 ? 0 :
+      observedAt: row.observed_at,
+      issuedValueCents: row.issued === 0 ? 0 :
+        row.issued === null || row.fixed_amount_cents === null ? null : row.issued * row.fixed_amount_cents,
+      savingsHalfCents: row.used === 0 ? 0 :
         row.used === null || row.fixed_amount_cents === null ? null : row.used * row.fixed_amount_cents,
     })).sort((a,b) => a.store.localeCompare(b.store) || a.name.localeCompare(b.name) || a.code.localeCompare(b.code));
 
@@ -62,9 +65,11 @@ export function buildVoucherReport(stores: VoucherStore[], observations: Voucher
       month, available, voucherTypes: rows.length || emptyVerified ? rows.length : null,
       storesReported: knownStores.size, storesVerified: complete.length, storesExpected: stores.length,
       issued: sum(rows.map(row => row.issued)), used: sum(rows.map(row => row.used)),
+      issuedValueCents: sum(rows.map(row => row.issuedValueCents)),
       savingsHalfCents: sum(rows.map(row => row.savingsHalfCents)),
       missingIssued: rows.filter(row => row.issued === null).length,
       missingUsed: rows.filter(row => row.used === null).length,
+      missingIssuedValue: rows.filter(row => row.issuedValueCents === null).length,
       missingSavings: rows.filter(row => row.savingsHalfCents === null).length,
     };
   });

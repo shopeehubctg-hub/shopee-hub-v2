@@ -6,10 +6,11 @@ import "./voucher-performance-preview.css";
 
 const monthFormatter = new Intl.DateTimeFormat("en-MY", {month: "short", year: "numeric", timeZone: "UTC"});
 const captureFormatter = new Intl.DateTimeFormat("en-MY", {day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kuala_Lumpur"});
-const rebateFormatter = new Intl.NumberFormat("en-MY", {style: "currency", currency: "MYR", currencyDisplay: "narrowSymbol"});
+const moneyFormatter = new Intl.NumberFormat("en-MY", {style: "currency", currency: "MYR", currencyDisplay: "narrowSymbol"});
 const dateFor = (month: string) => new Date(month + "-01T00:00:00Z");
 const monthName = (month: string) => monthFormatter.format(dateFor(month));
-const savings = (halfCents: number | null) => halfCents === null ? "—" : rebateFormatter.format(Math.round(halfCents / 2) / 100);
+const money = (cents: number | null) => cents === null ? "—" : moneyFormatter.format(cents / 100);
+const savings = (halfCents: number | null) => money(halfCents === null ? null : Math.round(halfCents / 2));
 const count = (value: number | null) => value === null ? "—" : value.toLocaleString("en-MY");
 const typeLabels = {fixed: "Fixed amount", percentage: "Percentage", unknown: "Amount not recorded"};
 const pageSize = 12;
@@ -53,7 +54,7 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
   const total = (read: (month: typeof comparison[number]) => number | null) =>
     comparison.length ? knownTotal(comparison.map(read)) : null;
   const partial = comparison.some(month => month.storesVerified < month.storesExpected
-    || month.missingIssued > 0 || month.missingUsed > 0 || month.missingSavings > 0);
+    || month.missingIssued > 0 || month.missingUsed > 0 || month.missingIssuedValue > 0 || month.missingSavings > 0);
 
   return <section className="voucher-preview" aria-labelledby="voucher-preview-title" aria-busy={!current}>
     <header className="voucher-preview-heading">
@@ -86,9 +87,8 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
       </div> : !stores.length ? <p className="voucher-preview-state" role="status">No authorized Shopee Malaysia stores.</p>
       : !comparison.length ? <p className="voucher-preview-state" role="status">No voucher records imported for this store.</p> : <>
       <dl className="voucher-preview-total" aria-label="Selected period totals" aria-live="polite">
+        <div className="voucher-preview-value-total"><dt>Total Voucher Value</dt><dd>{money(total(month => month.issuedValueCents))}</dd></div>
         <div><dt>Voucher offers</dt><dd>{count(total(month => month.voucherTypes))}</dd></div>
-        <div><dt>Shopee issued</dt><dd>{count(total(month => month.issued))}</dd></div>
-        <div><dt>Customer used</dt><dd>{count(total(month => month.used))}</dd></div>
         <div><dt>Estimated savings <small>50%</small></dt><dd>{savings(total(month => month.savingsHalfCents))}</dd></div>
       </dl>
 
@@ -97,11 +97,11 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
           <h2 id="voucher-preview-detail-title">Vouchers by issuance month</h2>
           {partial && <p>Totals use available records. A dash means the value is unavailable.</p>}
         </header>
-        <p className="voucher-preview-method">Each offer is a distinct voucher code per store. Customer usage is cumulative, including uses in later months. Estimated savings = customer used × voucher cost ÷ 2. Percentage vouchers need the actual discount amount.</p>
+        <p className="voucher-preview-method">Total Voucher Value = issued × fixed voucher value. Estimated savings = customer used × voucher value ÷ 2. Usage is cumulative across months. Percentage vouchers need the actual discount amount to calculate savings.</p>
         <table className="voucher-preview-table" aria-labelledby="voucher-preview-detail-title">
           <thead><tr>
             <th scope="col">Month / voucher</th>
-            <th scope="col">Offers</th>
+            <th scope="col">Voucher Value</th>
             <th scope="col">Issued</th>
             <th scope="col">Used</th>
             <th scope="col">Savings</th>
@@ -112,6 +112,7 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
             const missing = [
               month.missingIssued && `${month.missingIssued} missing issued`,
               month.missingUsed && `${month.missingUsed} missing usage`,
+              month.missingIssuedValue && `${month.missingIssuedValue} missing total value`,
               month.missingSavings && `${month.missingSavings} missing savings`,
             ].filter(Boolean);
             return <tbody key={month.month}>
@@ -121,20 +122,21 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
                     onClick={() => setVisibleRows(rows => ({...rows,[month.month]: shown ? 0 : pageSize}))}>
                       <span aria-hidden="true">{shown ? "▾" : "▸"}</span> {monthName(month.month)}
                     </button> : monthName(month.month)}
-                  {month.available ? <small>{month.storesReported}/{month.storesExpected} stores with data
+                  {month.available ? <small>{month.voucherTypes !== null && `${count(month.voucherTypes)} offers · `}{month.storesReported}/{month.storesExpected} stores with data
                     {month.storesVerified < month.storesExpected && ` · ${month.storesVerified} fully verified`}
                   </small> : <small>No source records</small>}
                   {missing.length > 0 && <small>{missing.join(" · ")}</small>}
                 </th>
-                <td>{count(month.voucherTypes)}</td><td>{count(month.issued)}</td>
+                <td>{money(month.issuedValueCents)}</td><td>{count(month.issued)}</td>
                 <td>{count(month.used)}</td><td>{savings(month.savingsHalfCents)}</td>
               </tr>
               {monthVouchers.slice(0,shown).map(voucher => <tr key={voucher.storeId + "-" + voucher.code}>
-                <th scope="row" colSpan={2}>
+                <th scope="row">
                   <span>{voucher.name}</span>
                   <small>{voucher.store} · {voucher.code}</small>
-                  <small>{voucher.faceValue || typeLabels[voucher.type]} · As of {captureFormatter.format(new Date(voucher.observedAt))}</small>
+                  <small>As of {captureFormatter.format(new Date(voucher.observedAt))}</small>
                 </th>
+                <td>{voucher.faceValue || "—"}</td>
                 <td>{count(voucher.issued)}</td><td>{count(voucher.used)}</td>
                 <td>{savings(voucher.savingsHalfCents)}</td>
               </tr>)}
