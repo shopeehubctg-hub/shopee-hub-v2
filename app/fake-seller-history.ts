@@ -1,3 +1,12 @@
+export type FakeSellerHistoryLink = {
+  url: string;
+  reportedOn: string | null;
+  pendingDetails: boolean;
+  reviewStatus: string | null;
+  listingStatus: string | null;
+  portalIpId: string | null;
+};
+
 export type FakeSellerHistoryCase = {
   caseId: string;
   brand: string;
@@ -5,8 +14,18 @@ export type FakeSellerHistoryCase = {
   createdOn: string | null;
   status: string | null;
   observedOn: string | null;
-  links: { url: string; reportedOn: string | null; pendingDetails: boolean }[];
+  links: FakeSellerHistoryLink[];
 };
+
+export function reportedListingApprovals(links: readonly Pick<FakeSellerHistoryLink, "reviewStatus">[]) {
+  let approved = 0;
+  let unknown = 0;
+  for (const { reviewStatus } of links) {
+    if (reviewStatus === "Approved") approved++;
+    else if (reviewStatus !== "Rejected" && reviewStatus !== "Under Review" && reviewStatus !== "Pending") unknown++;
+  }
+  return {approved, unknown};
+}
 
 // The historical import predates tenant and store columns. Scope only these
 // audited brands to the owning tenant and use exact canonical store IDs.

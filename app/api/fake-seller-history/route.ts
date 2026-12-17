@@ -20,6 +20,9 @@ type HistoryRow = {
   listing_url: string;
   reported_date: string | null;
   evidence_status: string;
+  review_status: string | null;
+  listing_status: string | null;
+  brand_ip_id: string | null;
 };
 
 export async function GET(request: Request) {
@@ -61,9 +64,22 @@ export async function GET(request: Request) {
     const brands = sql.join([...scope.keys()].map(brand => sql`${brand}`), sql`, `);
     const rows = await db.execute<HistoryRow>(sql`
       select l.case_id, l.brand_name, c.case_creation_date::text, c.case_status,
-        c.status_observed_on::text, l.listing_url, l.reported_date::text, l.evidence_status
+        c.status_observed_on::text, l.listing_url, l.reported_date::text, l.evidence_status,
+        d.review_status, d.listing_status, d.brand_ip_id
       from public.fake_seller_reported_links_history l
       join public.fake_seller_case_history c on c.case_id = l.case_id
+      left join lateral (
+        select coalesce(
+          regexp_match(split_part(split_part(l.listing_url, '?', 1), '#', 1),
+            '^https://shopee[.]com[.]my/product/([0-9]+)/([0-9]+)/?$'),
+          regexp_match(split_part(split_part(l.listing_url, '?', 1), '#', 1),
+            '^https://shopee[.]com[.]my/[^/]+-i[.]([0-9]+)[.]([0-9]+)/?$')
+        ) as ids
+      ) listing on true
+      left join public.fake_seller_case_item_details d on d.case_id = l.case_id
+        and d.shop_id = listing.ids[1] and d.product_id = listing.ids[2]
+        and d.region = 'MY' and d.source = 'shopee_case_export'
+        and l.evidence_status = 'portal_export_verified'
       where l.brand_name in (${brands})
       order by c.case_creation_date desc nulls last, l.case_id desc, l.brand_name,
         l.reported_date desc nulls last, l.listing_url
@@ -82,7 +98,10 @@ export async function GET(request: Request) {
         caseId: row.case_id, brand: row.brand_name, storeName, createdOn: row.case_creation_date,
         status: row.case_status, observedOn: row.status_observed_on, links: [],
       };
-      item.links.push({ url, reportedOn: row.reported_date, pendingDetails: row.evidence_status === "submitted_file_pending_case_detail" });
+      item.links.push({
+        url, reportedOn: row.reported_date, pendingDetails: row.evidence_status === "submitted_file_pending_case_detail",
+        reviewStatus: row.review_status, listingStatus: row.listing_status, portalIpId: row.brand_ip_id,
+      });
       cases.set(key, item);
     }
     return Response.json({ cases: Array.from(cases.values()) }, { headers });

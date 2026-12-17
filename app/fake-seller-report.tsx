@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { reportedSellerCount, type FakeSellerHistoryCase } from "./fake-seller-history";
+import { reportedListingApprovals, reportedSellerCount, type FakeSellerHistoryCase } from "./fake-seller-history";
 import "./fake-seller-report.css";
 
 const statusTone: Record<string, string> = {
@@ -114,10 +114,12 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
         <div className="card table-card" role="region" aria-label="Fake Seller case history" tabIndex={0}><table className="protection-table">
           <thead><tr><th scope="col">Case ID</th><th scope="col">Brand / Project</th><th scope="col">Submitted</th>
             <th scope="col">Fake sellers</th><th scope="col">Listings</th><th scope="col">Result</th>
-            <th scope="col">Approved listings</th><th scope="col">IP registration</th></tr></thead>
+            <th scope="col">Approved listings</th><th scope="col">Shopee IP ID</th></tr></thead>
           {filtered.map((item, index) => {
             const key = JSON.stringify([item.caseId, item.brand]);
             const open = key === openCase;
+            const {approved, unknown} = reportedListingApprovals(item.links);
+            const ipIds = [...new Set(item.links.flatMap(link => link.portalIpId ? [link.portalIpId] : []))];
             return <tbody key={key}>
               <tr>
                 <td><b>#{item.caseId}</b></td>
@@ -130,15 +132,22 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
                   onClick={() => setOpenCase(open ? "" : key)}>{item.links.length}</button></td>
                 <td><span className={`case-status ${statusTone[item.status ?? ""] ?? "review"}`}>{item.status ?? "Unavailable"}</span>
                   {item.observedOn && <small>Checked {dateLabel(item.observedOn)}</small>}</td>
-                <td><span title="Listing-level approval unavailable">—</span></td>
-                <td><span title="No IP registration linked to this case">—</span></td>
+                <td>
+                  {unknown === item.links.length ? "—" : unknown ? `${approved} confirmed` : `${approved} / ${item.links.length}`}
+                  {unknown > 0 && <small className="protection-listing-unknown">{unknown} awaiting status</small>}
+                </td>
+                <td>{ipIds.length ? ipIds.join(" · ") : "—"}</td>
               </tr>
               <tr id={`fake-seller-listings-${index}`} hidden={!open}><td colSpan={8}>
                 {open && <ul className="protection-link-list" aria-label={`Case ${item.caseId} listing records`}>
                   {item.links.map(link => <li key={link.url}>
                     <a href={link.url} target="_blank" rel="noopener noreferrer">{link.url}</a>
+                    {link.reviewStatus && <span aria-label={`Review status ${link.reviewStatus}`}
+                      className={`case-status ${statusTone[link.reviewStatus] ?? "review"}`}>{link.reviewStatus}</span>}
+                    {link.listingStatus && <span>Listing · {link.listingStatus}</span>}
                     <span>{link.reportedOn ? dateLabel(link.reportedOn) : "Report date unavailable"}</span>
                     {link.pendingDetails && <span>Case details pending</span>}
+                    {!link.pendingDetails && !link.reviewStatus && <span>Review status unavailable</span>}
                   </li>)}
                 </ul>}
               </td></tr>
@@ -148,7 +157,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
             {cases.length ? "No cases match these filters." : "No reports available for this store."}
           </td></tr></tbody>}
         </table></div>
-        <p className="report-note">Seller counts use distinct Shopee shop IDs from the reported links. A dash means the source has no value for that field.</p>
+        <p className="report-note">Seller counts use distinct Shopee shop IDs. Shopee IP IDs identify records in the Brand IP Portal. Trademark registration numbers are unavailable in this report.</p>
       </section>
     </>}
   </div>;

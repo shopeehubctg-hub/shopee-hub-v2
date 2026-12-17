@@ -28,9 +28,12 @@
 }
 .protection-link-list li + li { border-top: 1px solid var(--line); }
 .protection-link-list a { color: var(--navy); overflow-wrap: anywhere; }
-.protection-link-list span { color: var(--muted); }
+.protection-link-list span:not(.case-status),
+.protection-listing-unknown { color: var(--muted); }
+.protection-listing-unknown { display: block; }
 
 @media (max-width: 520px) {
   .fake-seller-module .protection-metrics { gap: 6px; }
   .fake-seller-module .protection-metrics .metric { padding: 9px; }
+  .protection-link-list li { max-width: calc(100vw - 60px); }
 }
