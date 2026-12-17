@@ -552,7 +552,8 @@ export default function Home() {
       {section==="calculator" && <div className="page" aria-label="Price Calculator"><CalculatorCountryAvailability platform={allStoresSelected?undefined:store?.platform} onOpenPackages={allowedSections.includes("packages")?()=>setSection("packages"):undefined}><PriceCalculator onPricesUpdated={finishPriceUpdate} staging={isStaging} storeId={allStoresSelected?"":store?.id??""} storeName={allStoresSelected?"":(store?.name??"")} productProfile={allStoresSelected?null:data?.productProfile} platformVoucher={allStoresSelected?null:data?.platformVoucher??null} coFundVouchers={allStoresSelected?[]:data?.coFundVouchers} coFundVerified={data?.coFundVerified} coFundObservedAt={data?.coFundObservedAt} onCreatePackages={openPackageDraft} /></CalculatorCountryAvailability></div>}
       {section==="design" && <div className="page"><DesignChecker key={storeId} storeId={storeId}/></div>}
       {section==="protection" && <div className="page"><FakeSellerReport key={`${shellData?.user.email}:${storeId}`} storeId={storeId}
-        storeName={allStoresSelected ? "All Stores" : store?.name ?? "Selected store"} refreshKey={dataRevision}/></div>}
+        storeName={allStoresSelected ? "All Stores" : store?.name ?? "Selected store"} refreshKey={dataRevision}
+        canManageTrademarks={isStaging&&data.access?.role==="superadmin"}/></div>}
       {section==="permissions" && data?.access?.canManagePermissions && <div className="page"><PermissionSettings staging={isStaging} accountSetupPreview initialEnabledModules={data.access.clientEnabledModules} onStoreChanged={()=>load(storeId && storeId!=="all" ? storeId : undefined,true)}/></div>}
       {section==="account" && data?.access?.role==="superadmin" && <div className="page"><AccountPanel /></div>}
       {section==="live_sales_monitor" && (canWatchCast

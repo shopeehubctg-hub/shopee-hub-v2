@@ -82,13 +82,25 @@ export async function GET(request: Request) {
     if (requestedStore !== "all" && !allowed.has(requestedStore)) {
       return Response.json({ error: "Store access denied" }, { status: 403, headers });
     }
+    const requestedIds = requestedStore === "all" ? [...allowed.keys()] : [requestedStore];
+    const storeIds = sql.join(requestedIds.map(id=>sql`${id}`),sql`, `);
+    const assignedRegistrations = requestedIds.length ? Array.from(await db.execute<FakeSellerRegistration>(sql`
+      select distinct r.trademark_id as number,r.trademark as mark,r.expiry_date::text as "expiresOn"
+      from private.trademark_store_assignments a
+      join lateral (
+        select trademark_id,trademark,expiry_date from private.trademark_registrations r
+        where r.tenant_id=a.tenant_id and r.jurisdiction=a.jurisdiction and r.trademark_id_key=a.trademark_id_key
+        order by r.version desc limit 1
+      ) r on true
+      where a.tenant_id=${member.tenantId} and a.jurisdiction='MY' and a.store_id in (${storeIds})
+    `)) : [];
 
     const scope = fakeSellerHistoryScope(member.tenantId, member.role, requestedStore, allowed);
     const ownerFor = fakeSellerOwnerIndex([...ownership]);
     const candidateBrands = new Set([...scope.keys()].map(fakeSellerBrandKey));
     for (const owner of ownership) if (allowed.has(owner.store_id) && (requestedStore === "all" || requestedStore === owner.store_id))
       candidateBrands.add(fakeSellerBrandKey(owner.brand_name));
-    if (!candidateBrands.size) return Response.json({ cases: [] }, { headers });
+    if (!candidateBrands.size) return Response.json({ cases: [], assignedRegistrations }, { headers });
 
     const brands = sql.join([...candidateBrands].map(brand => sql`${brand}`), sql`, `);
     const rows = await db.execute<HistoryRow>(sql`
@@ -150,7 +162,7 @@ export async function GET(request: Request) {
       });
       cases.set(key, item);
     }
-    return Response.json({ cases: Array.from(cases.values()) }, { headers });
+    return Response.json({ cases: Array.from(cases.values()), assignedRegistrations }, { headers });
   } catch (error) {
     console.error("Fake Seller history unavailable", error instanceof Error ? error.name : "Unknown error");
     return Response.json({ error: "Fake Seller Reports are temporarily unavailable" }, { status: 503, headers });

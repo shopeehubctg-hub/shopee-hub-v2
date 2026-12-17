@@ -3,7 +3,8 @@
 import { Fragment, useEffect, useState } from "react";
 import { marketDate } from "./markets";
 import { reportedListingApprovals, reportedCasesCsv, reportedSellerCount, reportedShop, trademarkExpiry,
-  type FakeSellerHistoryCase, type FakeSellerHistoryLink } from "./fake-seller-history";
+  type FakeSellerHistoryCase, type FakeSellerHistoryLink, type FakeSellerRegistration } from "./fake-seller-history";
+import { FakeSellerTrademarkSettings } from "./fake-seller-trademark-settings";
 import "./fake-seller-report.css";
 
 const statusTone: Record<string, string> = {
@@ -29,10 +30,10 @@ const dateLabel = (value: string) => new Intl.DateTimeFormat("en-MY", {
   day: "2-digit", month: "short", year: "numeric", timeZone: "UTC",
 }).format(new Date(value + "T00:00:00Z"));
 
-type Report = { kind: "loading" } | { kind: "ready"; cases: FakeSellerHistoryCase[] } | { kind: "error"; message: string };
+type Report = { kind: "loading" } | { kind: "ready"; cases: FakeSellerHistoryCase[]; assignedRegistrations: FakeSellerRegistration[] } | { kind: "error"; message: string };
 
-export function FakeSellerReport({ storeName, storeId, refreshKey }: {
-  storeName: string; storeId: string; refreshKey: number;
+export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrademarks }: {
+  storeName: string; storeId: string; refreshKey: number; canManageTrademarks: boolean;
 }) {
   const [report, setReport] = useState<Report>({ kind: "loading" });
   const [retry, setRetry] = useState(0);
@@ -41,6 +42,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
   const [query, setQuery] = useState("");
   const [openCase, setOpenCase] = useState("");
   const [selectedLinks,setSelectedLinks] = useState<Set<string>>(() => new Set());
+  const [showTrademarkSettings,setShowTrademarkSettings] = useState(false);
 
   useEffect(() => {
     if (!storeId) return;
@@ -61,9 +63,9 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
           return;
         }
         if (!response.ok) throw Error("Report unavailable");
-        const data: { cases: FakeSellerHistoryCase[] } = await response.json();
+        const data: { cases: FakeSellerHistoryCase[]; assignedRegistrations?: FakeSellerRegistration[] } = await response.json();
         if (!Array.isArray(data.cases)) throw Error("Invalid report");
-        if (!abort.signal.aborted) setReport({ kind: "ready", cases: data.cases });
+        if (!abort.signal.aborted) setReport({ kind: "ready", cases: data.cases, assignedRegistrations: data.assignedRegistrations ?? [] });
       } catch {
         if (!abort.signal.aborted) setReport({ kind: "error", message: "Fake Seller Reports could not load." });
       }
@@ -97,7 +99,8 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
   const outcomeCounts = caseStatuses.map(label => ({ label, count: filtered.filter(item => item.status === label).length }));
   const partialRejected = reportedListingApprovals(filtered.flatMap(item => item.status === "Partially Approved" ? item.links : [])).rejected;
   const today = marketDate("MY");
-  const registrations = [...new Map(cases.flatMap(item => item.registrations).map(reg => [reg.number,reg])).values()]
+  const assignedRegistrations = report.kind==="ready"?report.assignedRegistrations:[];
+  const registrations = [...new Map([...cases.flatMap(item => item.registrations),...assignedRegistrations].map(reg => [reg.number,reg])).values()]
     .sort((a,b) => (a.expiresOn ?? "9999-12-31").localeCompare(b.expiresOn ?? "9999-12-31"));
   const datedRegistrations = registrations.flatMap(reg => reg.expiresOn
     ? [{...reg,expiresOn:reg.expiresOn,...trademarkExpiry(reg.expiresOn,today)}] : []);
@@ -110,7 +113,11 @@ export function FakeSellerReport({ storeName, storeId, refreshKey }: {
   return <div className="fake-seller-module">
     <section className="fake-seller-hero">
       <div><p className="kicker">BRAND PROTECTION</p><h2>Fake Seller Reporting</h2><p>{storeName} · Shopee Malaysia</p></div>
+      {canManageTrademarks&&<button type="button" className="trademark-settings-trigger"
+        onClick={()=>setShowTrademarkSettings(true)}>Trademark Settings</button>}
     </section>
+    {showTrademarkSettings&&canManageTrademarks&&<FakeSellerTrademarkSettings allStores={storeId==="all"}
+      onClose={()=>setShowTrademarkSettings(false)} onSaved={()=>setRetry(value=>value+1)}/>}
     {report.kind === "loading" && <p className="card protection-empty" role="status">Loading reports…</p>}
     {report.kind === "error" && <div className="card protection-empty" role="alert">
       <p>{report.message}</p><button type="button" onClick={() => setRetry(value => value + 1)}>Retry</button>
