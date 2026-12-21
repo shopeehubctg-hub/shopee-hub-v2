@@ -336,7 +336,7 @@ test("existing packages with several campaign periods open in Edit / Modify", as
   } finally { await harness.cleanup(); }
 });
 
-test("the Drafts menu opens unpublished packages and All returns to the full package list", async () => {
+test("the Draft filter only shows saved package drafts and does not require browser drafts", async () => {
   const saved = status => ({
     id:status, storeId:"test-store", packageSku:`TEST-${status}`, name:`Test ${status} package`,
     market:"MY", status, version:1, promotionType:"monthly", originalPrice:10000, sellingPrice:9000,
@@ -347,13 +347,12 @@ test("the Drafts menu opens unpublished packages and All returns to the full pac
     await harness.render();
     const { document } = harness.dom.window;
     const statusFilters = document.querySelector('[aria-label="Package status"]');
-    assert.ok(![...statusFilters.querySelectorAll("button")].some(button => button.textContent.trim() === "Draft"));
-    const dashboardDrafts = [...document.querySelectorAll("button")].find(button => button.textContent === "Unpublished packages (1)");
-    assert.ok(dashboardDrafts);
-    dashboardDrafts.closest("details").open = true;
-    await act(async () => dashboardDrafts.click());
-    assert.equal(dashboardDrafts.closest("details").open, false);
-    assert.match(document.querySelector(".package-result-count").textContent, /Unpublished packages · 1 matching package/);
+    assert.ok(![...document.querySelectorAll("summary")].some(summary => summary.textContent.trim() === "Resume setup"));
+    const draftFilter = [...statusFilters.querySelectorAll("button")].find(button => button.textContent.trim() === "Draft");
+    assert.ok(draftFilter);
+    await act(async () => draftFilter.click());
+    assert.equal(draftFilter.getAttribute("aria-pressed"), "true");
+    assert.match(document.querySelector(".package-result-count").textContent, /1 matching package/);
     assert.deepEqual([...document.querySelectorAll("[data-package-id]")].map(el => el.dataset.packageId), ["draft"]);
     await act(async () => statusFilters.querySelector("button").click());
     assert.equal(document.querySelectorAll("[data-package-id]").length, 3);
@@ -436,8 +435,16 @@ test("Discard draft confirms the selected browser draft and protects a newer rev
     await act(async () => packageDiscard().click());
     assert.deepEqual([...browserDrafts.keys()], [calculatorKey,otherStoreKey,otherAccountKey]);
     assert.equal(packageDiscard(), null);
-    assert.ok(window.document.querySelector('button[aria-label="Discard draft for Calculator setup"]'));
+    const otherDiscard = window.document.querySelector('button[aria-label="Discard draft for Calculator setup"]');
+    assert.ok(otherDiscard);
     assert.match(window.document.querySelector(".package-message").textContent, /Draft discarded from this browser/);
+    otherDiscard.closest("details").open = true;
+    otherDiscard.focus();
+    await act(async () => otherDiscard.click());
+    assert.deepEqual([...browserDrafts.keys()], [otherStoreKey,otherAccountKey]);
+    assert.ok(![...window.document.querySelectorAll("summary")].some(summary => summary.textContent.trim() === "Resume setup"));
+    assert.equal(window.document.activeElement.textContent.trim(), "+ Create Packages");
+    assert.ok([...window.document.querySelectorAll('[aria-label="Package status"] button')].some(button => button.textContent.trim() === "Draft"));
     assert.equal(harness.posts.length, 0);
   } finally {
     await harness.cleanup();
