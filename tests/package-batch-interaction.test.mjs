@@ -385,6 +385,9 @@ function mockDraftDatabase(drafts) {
                   });
                   return request;
                 },
+                put(draft) {
+                  drafts.set(draft.key, draft);
+                },
                 delete(key) {
                   drafts.delete(key);
                 },
@@ -446,6 +449,55 @@ test("Discard draft confirms the selected browser draft and protects a newer rev
     assert.equal(window.document.activeElement.textContent.trim(), "+ Create Packages");
     assert.ok([...window.document.querySelectorAll('[aria-label="Package status"] button')].some(button => button.textContent.trim() === "Draft"));
     assert.equal(harness.posts.length, 0);
+  } finally {
+    await harness.cleanup();
+  }
+});
+
+
+test("a product added once is selectable in another package and a resumed batch", async () => {
+  const browserDrafts = new Map();
+  const harness = await setup([], [], [], {browserDrafts});
+  const { dom } = harness;
+  const { document } = dom.window;
+  const dialog = dom.window.HTMLDialogElement.prototype;
+  dialog.showModal ??= function () { this.open = true; };
+  dialog.close ??= function () { this.open = false; };
+  const itemField = (row, label) => `input[aria-label="Row ${row} · Inventory item 1 · ${label}"]`;
+  const choose = async (row, label, query) => {
+    await act(async () => input(dom, itemField(row,label),query));
+    const option=[...document.querySelectorAll('[role="option"]')].find(element=>element.textContent.includes("BATCH-NEW-001"));
+    assert.ok(option, "The new inventory item is in the batch lookup");
+    await act(async () => option.click());
+  };
+  try {
+    await harness.render();
+    await act(async () => click(dom,"Create Packages"));
+    await act(async () => input(dom,itemField(1,"Product Name"),"Same Batch Serum"));
+    await act(async () => click(dom,"+ Add New Product"));
+    await act(async () => {
+      input(dom,"dialog label:nth-of-type(2) input","BATCH-NEW-001");
+      document.querySelector("dialog form").dispatchEvent(new dom.window.Event("submit",{bubbles:true,cancelable:true}));
+    });
+    assert.equal(document.querySelector(itemField(1,"Inventory SKU")).value,"BATCH-NEW-001");
+    await act(async () => input(dom,itemField(1,"Qty"),"2"));
+
+    await choose(2,"Inventory SKU","batch-new");
+    assert.equal(document.querySelector(itemField(2,"Inventory SKU")).value,"BATCH-NEW-001");
+    assert.equal(document.querySelector(itemField(2,"Product Name")).value,"Same Batch Serum");
+    assert.equal(document.querySelector(itemField(2,"Qty")).value,"");
+    await act(async () => input(dom,itemField(2,"Qty"),"5"));
+    assert.equal(document.querySelector(itemField(1,"Qty")).value,"2");
+
+    await act(async () => click(dom,"Save as Draft"));
+    const draft=browserDrafts.get(JSON.stringify(["qa@example.test","test-store","packages"]));
+    assert.deepEqual(draft.grid.addedProducts,[{sku:"BATCH-NEW-001",name:"Same Batch Serum"}]);
+    await act(async () => document.querySelector('[aria-label="Continue Package setup"]').click());
+    await choose(3,"Product Name","same batch");
+    assert.equal(document.querySelector(itemField(3,"Inventory SKU")).value,"BATCH-NEW-001");
+    assert.equal(document.querySelector(itemField(3,"Qty")).value,"");
+    assert.equal(document.querySelector(itemField(2,"Qty")).value,"5");
+    assert.equal(harness.posts.length,0);
   } finally {
     await harness.cleanup();
   }

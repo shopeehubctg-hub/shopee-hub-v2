@@ -2,12 +2,13 @@ import type { CalculatorBatch } from './calculator-batch-entry';
 import type { BatchDates, MarketChoice } from './package-batch-model';
 import type { BatchSaveJournal } from './package-batch-save';
 import type { GridMode, GridRow } from './package-grid-model';
+import type { InventoryProduct } from './inventory-catalog-model';
 import type { PackageImageSelection } from './package-image-fields';
 import type { PackageImageSlot } from './package-image-markets';
 import type { PricingMode, PriceSourcePeriod } from './pricing-periods';
 
 export type CreateDraftSource = 'packages' | 'calculator';
-export type CreateDraftGrid = { rows: GridRow[]; choice: MarketChoice; mode: GridMode; slots: number };
+export type CreateDraftGrid = { rows: GridRow[]; choice: MarketChoice; mode: GridMode; slots: number; addedProducts?: InventoryProduct[] };
 export type CreateDraftSchedule = { dates: BatchDates; mode: PricingMode; source: PriceSourcePeriod | '' };
 export type CreateDraftMedia = Record<string, { project: string; images: PackageImageSelection; skus?: Partial<Record<PackageImageSlot, string>> }>;
 export type CreateDraftData = {

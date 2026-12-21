@@ -34,6 +34,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
   const draftKey=calculatorBatch && 'calculator-grid:'+calculatorBatch.id;
   const [draft]=useState(()=>initialDraft ?? readBatchSession<CreateDraftGrid>(draftKey));
   const [rows, setRows] = useState<GridRow[]>(()=>draft?.rows ?? calculatorBatch?.entries.map(calculatorCells) ?? [{},{},{}]);
+  const [addedProducts, setAddedProducts] = useState<InventoryProduct[]>(()=>draft?.addedProducts ?? []);
   const [choice, setChoice] = useState<MarketChoice>(draft?.choice ?? calculatorBatch?.market ?? defaultMarket);
   const [mode, setMode] = useState<GridMode>(draft?.mode ?? 'product');
   const [slots, setSlots] = useState(Math.max(DEFAULT_GRID_ITEM_SLOTS,draft?.slots??0));
@@ -45,8 +46,8 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
   const [highlight,setHighlight]=useState(-1);
   const listId=useId();
   const menuStyle=useInventoryMenuStyle(lookup?.input??null);
-  useImperativeHandle(draftRef, () => ({rows,choice,mode,slots}), [rows,choice,mode,slots]);
-  useEffect(()=>writeBatchSession(draftKey,{rows,choice,mode,slots}),[draftKey,rows,choice,mode,slots]);
+  useImperativeHandle(draftRef, () => ({rows,choice,mode,slots,addedProducts}), [rows,choice,mode,slots,addedProducts]);
+  useEffect(()=>writeBatchSession(draftKey,{rows,choice,mode,slots,addedProducts}),[draftKey,rows,choice,mode,slots,addedProducts]);
   const [page, setPage] = useState(0);
   const [validate, setValidate] = useState(false);
   const [message, setMessage] = useState('');
@@ -71,12 +72,17 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
     })();
     return () => controller.abort();
   }, [storeId, attempt]);
-  const library = useMemo(()=>indexGridProducts(products??[]),[products]);
+  const selectableProducts = useMemo(()=>{
+    if(!products)return null;
+    const savedSkus=new Set(products.map(product=>inventoryKey(product.sku)));
+    return [...products,...addedProducts.filter(product=>!savedSkus.has(inventoryKey(product.sku)))];
+  },[products,addedProducts]);
+  const library = useMemo(()=>indexGridProducts(selectableProducts??[]),[selectableProducts]);
   const choices=useMemo(()=>{
-    if(!lookup || !products)return [];
+    if(!lookup || !selectableProducts)return [];
     const query=inventoryKey(lookup.query);
-    return query ? products.filter(p=>inventoryKey(p.name).includes(query)||inventoryKey(p.sku).includes(query)) : products;
-  },[lookup,products]);
+    return query ? selectableProducts.filter(p=>inventoryKey(p.name).includes(query)||inventoryKey(p.sku).includes(query)) : selectableProducts;
+  },[lookup,selectableProducts]);
   useEffect(()=>{
     const option=document.getElementById(listId+'-'+highlight);
     if(option)option.scrollIntoView?.({block:'nearest',inline:'nearest'});
@@ -84,7 +90,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
   function openLibrary(input:HTMLInputElement,row:number,slot:string,query=''){
     setLookup({input,row,slot,query});setHighlight(-1);
   }
-  const canAddProduct = !!lookup && !!products && !catalogError && choices.length === 0;
+  const canAddProduct = !!lookup && !!selectableProducts && !catalogError && choices.length === 0;
   function beginAddProduct() {
     if (!canAddProduct) return;
     setAddingProduct(lookup);
@@ -118,7 +124,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
       setRows(next.rows); setSlots(next.slots); setMessage(''); onEdit();
     } catch(err) {setMessage((err as Error).message);}
   }
-  const preview = useMemo(() => products ? gridReview(rows, choice, slots, products, calculatorBatch?.entries, prepareRow, rowPriceUse) : null, [rows, choice, slots, products, calculatorBatch, prepareRow,rowPriceUse]);
+  const preview = useMemo(() => selectableProducts ? gridReview(rows, choice, slots, selectableProducts, calculatorBatch?.entries, prepareRow, rowPriceUse) : null, [rows, choice, slots, selectableProducts, calculatorBatch, prepareRow,rowPriceUse]);
   useEffect(() => { onPreview?.(preview); }, [onPreview, preview]);
   const issues = validate || showErrors ? preview?.issues ?? [] : [];
   const goToCell = (row:number, col:number) => {
@@ -143,8 +149,8 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
     setChoice(next); setMessage(''); onEdit();
   }
   function review() {
-    if (!products) return;
-    const result = gridReview(rows, choice, slots, products, calculatorBatch?.entries, prepareRow, rowPriceUse);
+    if (!selectableProducts) return;
+    const result = gridReview(rows, choice, slots, selectableProducts, calculatorBatch?.entries, prepareRow, rowPriceUse);
     setValidate(true);
     if (!result.rows.length) { setMessage('Enter at least one package.'); return; }
     if (result.issues.length) {
@@ -187,7 +193,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
     <p id="batch-grid-help">{calculatorBatch ? 'Add prices, platform SKUs and products for the selected packages.' : 'One package per row.'} Paste multiple rows, or use Tab to move across and Enter to move down. In a platform SKU cell, paste one listing SKU per line for the same package.</p>
     {catalogError && <p role="alert" className="batch-error">{catalogError} <button type="button" className="batch-text-button" onClick={()=>setAttempt(attempt+1)}>Retry product library</button></p>}
     {!catalogError && !products && <p role="status">Loading product library…</p>}
-    {products && !products.length && <p className="batch-muted">Your product library is empty. Open an inventory item and choose + Add New Product.</p>}
+    {selectableProducts && !selectableProducts.length && <p className="batch-muted">Your product library is empty. Open an inventory item and choose + Add New Product.</p>}
     {message && <p role="alert" className="batch-error">{message}</p>}
     {!!issues.length && <p role="alert" className="batch-error">Check the highlighted cells in {new Set(issues.map(issue => issue.row)).size} package row(s).</p>}
     <div className="batch-grid-scroll" role="region" aria-label="Package entry table" tabIndex={0}>
@@ -256,7 +262,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
                 }
                 if(col.lookup && (e.key==='ArrowDown'||e.key==='ArrowUp')){
                   e.preventDefault();if(!menuOpen)openLibrary(e.currentTarget,index,slot);
-                  const last=(menuOpen?choices.length:products?.length??0)-1;
+                  const last=(menuOpen?choices.length:selectableProducts?.length??0)-1;
                   setHighlight(h=>last<0?-1:e.key==='ArrowDown'?Math.min(last,h+1):h<0?last:Math.max(0,h-1));return;
                 }
                 if(menuOpen && e.key==='Escape'){e.preventDefault();setLookup(null);return;}
@@ -279,7 +285,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
         {choices.map((p,i)=><button key={p.sku} id={listId+'-'+i} type="button" role="option" tabIndex={-1} aria-selected={highlight===i}
           onMouseDown={e=>e.preventDefault()} onClick={()=>chooseProduct(p)}><strong>{p.name}</strong><span>{p.sku}</span></button>)}
       </div>
-      {!choices.length&&<p role="status">{catalogError?'Product library unavailable. Use Retry product library.':!products?'Loading product library…':products.length?'No matching products':'This store’s product library is empty.'}</p>}
+      {!choices.length&&<p role="status">{catalogError?'Product library unavailable. Use Retry product library.':!products?'Loading product library…':selectableProducts?.length?'No matching products':'This store’s product library is empty.'}</p>}
       {canAddProduct && <button ref={addProductButton} type="button" className="batch-library-add"
         aria-haspopup="dialog" onMouseDown={e=>e.preventDefault()} onClick={beginAddProduct}
         onBlur={()=>setLookup(null)} onKeyDown={e=>{
@@ -302,6 +308,7 @@ export function PackageEntryGrid({storeId, busy, onEdit, onReview, onPreview, sh
         setAddingProduct(null);
       }}
       onAdd={product=>{
+        if(!library.sku.has(inventoryKey(product.sku)))setAddedProducts(current=>[...current,product]);
         chooseProduct(product, addingProduct);
         const quantityColumn = columns.findIndex(col => col.key === addingProduct.slot + '.qty');
         goToCell(addingProduct.row, quantityColumn);
