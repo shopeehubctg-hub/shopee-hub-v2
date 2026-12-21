@@ -140,7 +140,12 @@
 }
 .package-workspace-disclosure[open] summary::after {transform:translateY(1px) rotate(225deg)}
 .package-workspace-disclosure[open] summary,.package-workspace-disclosure summary:hover {background:#ffffff1f}
-.package-draft-count {color:#d5e6ee; font-variant-numeric:tabular-nums}
+.package-device-drafts > p {margin:0; padding:4px 12px; color:var(--pkg-supporting-text); font-size:11px}
+.package-device-draft-row {display:flex; align-items:center}
+.package-workspace .package-workspace-popover .package-discard-draft {
+  width:auto; flex-shrink:0; padding-inline:8px; color:var(--red); white-space:nowrap;
+}
+.package-device-drafts > [role="alert"] {color:var(--red)}
 .package-workspace-popover {
   position:absolute;
   z-index:12;

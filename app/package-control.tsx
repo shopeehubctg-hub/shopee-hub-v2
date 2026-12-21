@@ -21,7 +21,7 @@ import {PackageBatchPreview} from "./package-batch-preview";
 import {batchCampaignWindow, blankDates, earlyBirdCampaignWindows} from "./package-batch-model";
 import {crossMonthDDay,readMonthlyDDayLeadIns,savedMonthlyDDayAnchor} from "./package-dday";
 import {SellingScheduleMonthPicker,SellingSchedulePriceButtons,SellingScheduleTypeButtons,sellingCampaignLabels,sellingDateRangeLabel,type SellingScheduleType} from "./package-selling-schedule-controls";
-import {createDraftKey,readCreateDraft,type CreateDraft} from "./package-create-draft";
+import {createDraftKey,discardCreateDraft,readCreateDraft,type CreateDraft} from "./package-create-draft";
 import {PackageBulkImages, type BulkImageAssignment} from "./package-bulk-images";
 import {checkPackageImageFolders} from "./package-image-readiness";
 import type {DashboardUploadShortcut} from "./package-folder-shortcut";
@@ -183,8 +183,11 @@ function shortMonthLabel(month:string) {
 export function PackageControl({ canTrackPackageUpdates = false, initialHistoryId, draftOwner,calculatorBatch,onCalculatorExit,highlightedIds=[],storeId, storeName, storePlatform, canCreate=true, allowSamplePreview=false, staging=false, prefills=[], standaloneCreate:initialStandaloneCreate=false, draftStorageKey, onPrefillsAccepted }:Props) {
   const [batchStore,setBatchStore] = useState<string|null>(null);
   const [resumeDraft,setResumeDraft] = useState<CreateDraft|null>(null);
-  const [localDrafts,setLocalDrafts] = useState<CreateDraft[]>([]);
-  const [draftReadIssue,setDraftReadIssue] = useState(false);
+  const [localDraftState,setLocalDraftState] = useState<{key:string;drafts:CreateDraft[];failed:boolean}|null>(null);
+  const [localDraftRefresh,setLocalDraftRefresh] = useState(0);
+  const [discardingDraft,setDiscardingDraft] = useState(false);
+  const [discardError,setDiscardError] = useState<{key:string;message:string}|null>(null);
+  const createPackagesButton = useRef<HTMLButtonElement>(null);
   const [batchListView,setBatchListView] = useState(false);
   const standaloneCreate=initialStandaloneCreate&&!batchListView;
   const [items,setItems] = useState<PackageItem[]>([]);
@@ -299,12 +302,13 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   useEffect(()=>{
     if(!packageDraftKey||!calculatorDraftKey||batchStore===storeId||calculatorBatch||selectedDraft)return;
     let current=true;
-    setDraftReadIssue(false);
     Promise.all([readCreateDraft(packageDraftKey),readCreateDraft(calculatorDraftKey)])
-      .then(drafts=>{if(current)setLocalDrafts(drafts.filter((draft):draft is CreateDraft=>draft!==null));})
-      .catch(()=>{if(current)setDraftReadIssue(true);});
+      .then(drafts=>{
+        if(current)setLocalDraftState({key:packageDraftKey,drafts:drafts.filter((draft):draft is CreateDraft=>draft!==null),failed:false});
+      })
+      .catch(()=>{if(current)setLocalDraftState({key:packageDraftKey,drafts:[],failed:true});});
     return()=>{current=false;};
-  },[packageDraftKey,calculatorDraftKey,batchStore,storeId,calculatorBatch,selectedDraft]);
+  },[packageDraftKey,calculatorDraftKey,batchStore,storeId,calculatorBatch,selectedDraft,localDraftRefresh]);
   const bulkImageTargets = useMemo(()=>items.filter(item => item.storeId===storeId && item.version>0 &&
     !item.pendingVersion && packageImageMarkets(sellingMarkets(item)).length &&
     (item.storeName === "Mizino Premium" || storeName === "Mizino Premium" ||
@@ -566,7 +570,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   }
   const active = scopedItems.filter(item=>item.status==="active").length;
   const scheduled = scopedItems.filter(item=>item.status==="scheduled").length;
-  const drafts = scopedItems.filter(item=>item.status==="draft"||item.status==="review").length;
+  const needsReviewCount = scopedItems.filter(item=>item.status==="draft"||item.status==="review").length;
 
   function resetForm() {
     setPackageImages({});
@@ -1730,8 +1734,33 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   const canBulkUpload = imageUploadsEnabled && !sampleMode && canCreate && hasSelectedStore
     && loadedStoreId === storeId && source === "database" && bulkImageTargets.length > 0;
   const folderShortcuts = !sampleMode && hasSelectedStore && loadedStoreId === storeId ? uploadFolderShortcuts : [];
-  const availableDrafts = localDrafts.filter(draft => draft.key === packageDraftKey || draft.key === calculatorDraftKey);
+  const deviceDrafts = localDraftState?.key === packageDraftKey ? localDraftState : null;
   const showTools = folderShortcuts.length > 0 || !staging || canBulkUpload;
+
+  async function discardLocalDraft(draft:CreateDraft, label:string, trigger:HTMLButtonElement) {
+    if (!packageDraftKey || discardingDraft || !deviceDrafts?.drafts.includes(draft)) return;
+    const effect = draft.journal?.active ? " Pending upload and retry information for this draft will also be lost." : "";
+    if (!window.confirm(`Discard the ${label} draft for ${storeName}? This removes only this draft from this browser.${effect}`)) return;
+    const restoreFocus=document.activeElement===trigger;
+    const focusTarget=deviceDrafts.drafts.length===1
+      ? createPackagesButton.current : trigger.closest("details")?.querySelector("summary");
+    setDiscardError(null);
+    setDiscardingDraft(true);
+    try {
+      await discardCreateDraft(draft.key, draft.revision);
+      if(restoreFocus&&(document.activeElement===trigger||document.activeElement===document.body))focusTarget?.focus();
+      setLocalDraftState(current => current?.key === packageDraftKey
+        ? {...current,drafts:current.drafts.filter(item => item.key !== draft.key || item.revision !== draft.revision)}
+        : current);
+      setMessage("Draft discarded from this browser.");
+      setMessageType("success");
+    } catch (error) {
+      setDiscardError({key:packageDraftKey,message:error instanceof Error ? error.message : "This draft could not be discarded. Try again."});
+      setLocalDraftRefresh(value => value + 1);
+    } finally {
+      setDiscardingDraft(false);
+    }
+  }
 
   function dismissWorkspaceDisclosure(event: KeyboardEvent<HTMLDetailsElement>) {
     if (event.key !== "Escape" || !event.currentTarget.open) return;
@@ -1753,12 +1782,21 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
 
         </div>
         <div className="package-workspace-actions">
-          {availableDrafts.length > 0 && <details className="package-workspace-disclosure" name="package-workspace-actions" onKeyDown={dismissWorkspaceDisclosure}>
-            <summary>Drafts <span className="package-draft-count">({availableDrafts.length})</span></summary>
+          {!!deviceDrafts?.drafts.length && <details className="package-workspace-disclosure" name="package-workspace-actions" onKeyDown={dismissWorkspaceDisclosure}>
+            <summary>Resume setup</summary>
             <div className="package-workspace-popover">
-              {availableDrafts.map(draft => <button key={draft.key} type="button" onClick={() => setResumeDraft(draft)}>
-                {draft.calculator ? "Resume Calculator Draft" : "Resume Package Draft"}
-              </button>)}
+              <div className="package-device-drafts" role="group" aria-label="Setup drafts in this browser" aria-busy={discardingDraft}>
+                <p>Saved in this browser</p>
+                {deviceDrafts.drafts.map(draft => {
+                  const label=draft.calculator ? "Calculator setup" : "Package setup";
+                  return <div key={draft.key} className="package-device-draft-row">
+                    <button type="button" aria-label={`Continue ${label}`} disabled={discardingDraft} onClick={() => setResumeDraft(draft)}>{label}</button>
+                    <button type="button" className="package-discard-draft" aria-label={`Discard draft for ${label}`} disabled={discardingDraft}
+                      onClick={event=>void discardLocalDraft(draft,label,event.currentTarget)}>Discard draft</button>
+                  </div>;
+                })}
+                {discardError && discardError.key === packageDraftKey && <p role="alert">{discardError.message}</p>}
+              </div>
             </div>
           </details>}
           {showTools && <details className="package-workspace-disclosure" name="package-workspace-actions" onKeyDown={dismissWorkspaceDisclosure}>
@@ -1780,7 +1818,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
               {!staging && <a href={HISTORY_SHEET_URL} target="_blank" rel="noopener noreferrer">Google Sheet History</a>}
             </div>
           </details>}
-          {!sampleMode && canCreate && hasSelectedStore && <button className="package-workspace-create" type="button" onClick={() => setBatchStore(storeId)}><span aria-hidden="true">+</span> Create Packages</button>}
+          {!sampleMode && canCreate && hasSelectedStore && <button ref={createPackagesButton} className="package-workspace-create" type="button" onClick={() => setBatchStore(storeId)}><span aria-hidden="true">+</span> Create Packages</button>}
         </div>
       </header>
     </section>
@@ -1789,7 +1827,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       <article className="metric"><span>Total Packages</span><strong>{listReady?scopedItems.length:"—"}</strong><em>{sampleMode?"Sample packages":!hasPackageScope?"No Store Selected":allStoresSelected?"All Stores":storeName}</em></article>
       <article className="metric"><span>Active Now</span><strong>{listReady?active:"—"}</strong><em>Currently Selling</em></article>
       <article className="metric"><span>Scheduled</span><strong>{listReady?scheduled:"—"}</strong><em>Future promotions</em></article>
-      <article className="metric warn"><span>Needs Review</span><strong>{listReady?drafts:"—"}</strong><em>Draft + Review</em></article>
+      <article className="metric warn"><span>Needs Review</span><strong>{listReady?needsReviewCount:"—"}</strong><em>Draft + Review</em></article>
     </section>
 
     <div className="package-controls">
@@ -1825,7 +1863,9 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       </div>
     </div>
 
-    {draftAvailable&&draftReadIssue&&<p role="status">Drafts saved on this device could not be loaded.</p>}
+    {deviceDrafts?.failed&&<p role="status">Setup drafts in this browser could not be loaded.</p>}
+    {!deviceDrafts?.drafts.length&&discardError&&discardError.key===packageDraftKey&&
+      <p className="package-message error" role="alert">{discardError.message}</p>}
     {bulkImageStore === storeId && canBulkUpload &&
       <section id="existing-package-bulk-images" aria-label="Upload images for existing packages" style={{marginBlock:16}}>
         {storeName==="Mizino Premium"&&<label>Media Resources project
