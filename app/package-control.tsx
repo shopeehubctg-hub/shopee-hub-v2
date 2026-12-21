@@ -187,6 +187,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   const [localDraftRefresh,setLocalDraftRefresh] = useState(0);
   const [discardingDraft,setDiscardingDraft] = useState(false);
   const [discardError,setDiscardError] = useState<{key:string;message:string}|null>(null);
+  const createPackagesButton = useRef<HTMLButtonElement>(null);
   const [batchListView,setBatchListView] = useState(false);
   const standaloneCreate=initialStandaloneCreate&&!batchListView;
   const [items,setItems] = useState<PackageItem[]>([]);
@@ -301,7 +302,6 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   useEffect(()=>{
     if(!packageDraftKey||!calculatorDraftKey||batchStore===storeId||calculatorBatch||selectedDraft)return;
     let current=true;
-    setLocalDraftState(null);
     Promise.all([readCreateDraft(packageDraftKey),readCreateDraft(calculatorDraftKey)])
       .then(drafts=>{
         if(current)setLocalDraftState({key:packageDraftKey,drafts:drafts.filter((draft):draft is CreateDraft=>draft!==null),failed:false});
@@ -570,8 +570,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   }
   const active = scopedItems.filter(item=>item.status==="active").length;
   const scheduled = scopedItems.filter(item=>item.status==="scheduled").length;
-  const dashboardDraftCount = scopedItems.filter(item=>item.status==="draft").length;
-  const needsReviewCount = dashboardDraftCount + scopedItems.filter(item=>item.status==="review").length;
+  const needsReviewCount = scopedItems.filter(item=>item.status==="draft"||item.status==="review").length;
 
   function resetForm() {
     setPackageImages({});
@@ -1742,11 +1741,14 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
     if (!packageDraftKey || discardingDraft || !deviceDrafts?.drafts.includes(draft)) return;
     const effect = draft.journal?.active ? " Pending upload and retry information for this draft will also be lost." : "";
     if (!window.confirm(`Discard the ${label} draft for ${storeName}? This removes only this draft from this browser.${effect}`)) return;
+    const restoreFocus=document.activeElement===trigger;
+    const focusTarget=deviceDrafts.drafts.length===1
+      ? createPackagesButton.current : trigger.closest("details")?.querySelector("summary");
     setDiscardError(null);
     setDiscardingDraft(true);
     try {
       await discardCreateDraft(draft.key, draft.revision);
-      if(document.activeElement===trigger) trigger.closest("details")?.querySelector("summary")?.focus();
+      if(restoreFocus&&(document.activeElement===trigger||document.activeElement===document.body))focusTarget?.focus();
       setLocalDraftState(current => current?.key === packageDraftKey
         ? {...current,drafts:current.drafts.filter(item => item.key !== draft.key || item.revision !== draft.revision)}
         : current);
@@ -1780,40 +1782,21 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
 
         </div>
         <div className="package-workspace-actions">
-          {hasPackageScope && <details className="package-workspace-disclosure" name="package-workspace-actions" onKeyDown={dismissWorkspaceDisclosure}>
-            <summary>Drafts</summary>
+          {!!deviceDrafts?.drafts.length && <details className="package-workspace-disclosure" name="package-workspace-actions" onKeyDown={dismissWorkspaceDisclosure}>
+            <summary>Resume setup</summary>
             <div className="package-workspace-popover">
-              {!sampleMode && canCreate && draftOwner && <div className="package-device-drafts" role="group" aria-label="Continue setup" aria-busy={discardingDraft}>
-                <p className="package-device-drafts-title">Continue setup</p>
-                {allStoresSelected ? <p>Select one store to see its drafts in this browser.</p>
-                  : !deviceDrafts ? <p role="status">Loading drafts…</p>
-                  : deviceDrafts.failed ? <p role="status">Drafts in this browser could not be loaded.</p>
-                  : !deviceDrafts.drafts.length ? <p>No setup saved in this browser.</p>
-                  : <>
-                    <p>Saved in this browser</p>
-                    {deviceDrafts.drafts.map(draft => {
-                      const label=draft.calculator ? "Calculator setup" : "Package setup";
-                      return <div key={draft.key} className="package-device-draft-row">
-                        <button type="button" aria-label={`Continue ${label}`} disabled={discardingDraft} onClick={() => setResumeDraft(draft)}>{label}</button>
-                        <button type="button" className="package-discard-draft" aria-label={`Discard draft for ${label}`} disabled={discardingDraft}
-                          onClick={event=>void discardLocalDraft(draft,label,event.currentTarget)}>Discard draft</button>
-                      </div>;
-                    })}
-                  </>}
-                {discardError?.key === packageDraftKey && discardError && <p role="alert">{discardError.message}</p>}
-              </div>}
-              <button type="button" aria-pressed={filter==="draft"} onClick={event=>{
-                resetListScope();
-                setSearch("");
-                setDurationFilter("all");
-                setCountryFilter("all");
-                setFilter("draft");
-                const disclosure=event.currentTarget.closest("details");
-                if(disclosure) {
-                  disclosure.open=false;
-                  disclosure.querySelector("summary")?.focus();
-                }
-              }}>Unpublished packages{listReady ? ` (${dashboardDraftCount})` : ""}</button>
+              <div className="package-device-drafts" role="group" aria-label="Setup drafts in this browser" aria-busy={discardingDraft}>
+                <p>Saved in this browser</p>
+                {deviceDrafts.drafts.map(draft => {
+                  const label=draft.calculator ? "Calculator setup" : "Package setup";
+                  return <div key={draft.key} className="package-device-draft-row">
+                    <button type="button" aria-label={`Continue ${label}`} disabled={discardingDraft} onClick={() => setResumeDraft(draft)}>{label}</button>
+                    <button type="button" className="package-discard-draft" aria-label={`Discard draft for ${label}`} disabled={discardingDraft}
+                      onClick={event=>void discardLocalDraft(draft,label,event.currentTarget)}>Discard draft</button>
+                  </div>;
+                })}
+                {discardError && discardError.key === packageDraftKey && <p role="alert">{discardError.message}</p>}
+              </div>
             </div>
           </details>}
           {showTools && <details className="package-workspace-disclosure" name="package-workspace-actions" onKeyDown={dismissWorkspaceDisclosure}>
@@ -1835,7 +1818,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
               {!staging && <a href={HISTORY_SHEET_URL} target="_blank" rel="noopener noreferrer">Google Sheet History</a>}
             </div>
           </details>}
-          {!sampleMode && canCreate && hasSelectedStore && <button className="package-workspace-create" type="button" onClick={() => setBatchStore(storeId)}><span aria-hidden="true">+</span> Create Packages</button>}
+          {!sampleMode && canCreate && hasSelectedStore && <button ref={createPackagesButton} className="package-workspace-create" type="button" onClick={() => setBatchStore(storeId)}><span aria-hidden="true">+</span> Create Packages</button>}
         </div>
       </header>
     </section>
@@ -1854,7 +1837,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       </div>
       <div className="package-filter-row">
         <div role="group" aria-label="Package status">
-          {["All","Active","Scheduled","Review","Expired"].map(label=>{
+          {["All","Active","Scheduled","Draft","Review","Expired"].map(label=>{
             const value=label.toLowerCase();
             return <button type="button" key={value} className={filter===value?"active":""} aria-pressed={filter===value}
               onClick={()=>{resetListScope();setFilter(value);}}>{label}</button>;
@@ -1880,6 +1863,9 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       </div>
     </div>
 
+    {deviceDrafts?.failed&&<p role="status">Setup drafts in this browser could not be loaded.</p>}
+    {!deviceDrafts?.drafts.length&&discardError&&discardError.key===packageDraftKey&&
+      <p className="package-message error" role="alert">{discardError.message}</p>}
     {bulkImageStore === storeId && canBulkUpload &&
       <section id="existing-package-bulk-images" aria-label="Upload images for existing packages" style={{marginBlock:16}}>
         {storeName==="Mizino Premium"&&<label>Media Resources project
@@ -1909,7 +1895,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
           <span id="package-select-all-scope">{selectAllIssue||`${shownKitIds.length} eligible shown${allStoresSelected&&kitStore?` · ${kitStore.name}`:""}`}</span>
         </div>}
         {(filter!=="all"||durationFilter!=="all"||countryFilter!=="all"||search.trim())&&
-          <p className="package-result-count" role="status">{filter==="draft"&&"Unpublished packages · "}{visible.length} matching package{visible.length===1?"":"s"} · {countryFilter==="all"?"All countries":MARKET_CONFIG[countryFilter].name}{countryFilter!=="all"?" · Package actions apply to all selling markets":""}</p>}
+          <p className="package-result-count" role="status">{visible.length} matching package{visible.length===1?"":"s"} · {countryFilter==="all"?"All countries":MARKET_CONFIG[countryFilter].name}{countryFilter!=="all"?" · Package actions apply to all selling markets":""}</p>}
       </div>}
     {!sampleMode&&message&&<div className={`package-message ${messageType}`} role={messageType==="error"?"alert":"status"} aria-live={messageType==="error"?"assertive":"polite"}>{message}{messageType==="warning"&&!staging&&<a href={HISTORY_SHEET_URL} target="_blank" rel="noopener noreferrer">Open History Sheet</a>}</div>}
     {kitError&&!kitPreview&&<div className="package-message error" role="alert">{kitError}</div>}
@@ -1972,11 +1958,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
     )}
 
     {listReady&&visible.length>displayCount&&<button type="button" className="package-load-more" onClick={()=>setDisplayCount(count=>count+30)}>Show more packages ({visible.length-displayCount} remaining)</button>}
-    {listReady&&!visible.length&&filter==="draft"&&hasPackageScope&&<div className="package-empty">
-      <strong>{dashboardDraftCount ? "No Unpublished Packages Match These Filters" : "No Unpublished Packages"}</strong>
-      <span>Select All in Package status to return to the full package list.</span>
-    </div>}
-    {listReady&&!visible.length&&(filter!=="draft"||!hasPackageScope)&&<div className="package-empty"><strong>{!hasPackageScope?"Select a Store":allStoresSelected?"No Packages In Accessible Stores":"No Packages In This View"}</strong><span>{!hasPackageScope?"Package information will appear after you choose a store.":allStoresSelected?"Only packages from stores you have permission to access appear here.":"Choose another filter or create the first package."}</span></div>}
+    {listReady&&!visible.length&&<div className="package-empty"><strong>{!hasPackageScope?"Select a Store":allStoresSelected?"No Packages In Accessible Stores":"No Packages In This View"}</strong><span>{!hasPackageScope?"Package information will appear after you choose a store.":allStoresSelected?"Only packages from stores you have permission to access appear here.":"Choose another filter or create the first package."}</span></div>}
 
       {canGenerateFulfillment && kitStore &&
         <div className="package-workspace-fulfillment package-catalog-fulfillment">

@@ -140,9 +140,7 @@
 }
 .package-workspace-disclosure[open] summary::after {transform:translateY(1px) rotate(225deg)}
 .package-workspace-disclosure[open] summary,.package-workspace-disclosure summary:hover {background:#ffffff1f}
-.package-device-drafts {padding-block-end:4px; border-block-end:1px solid var(--line)}
 .package-device-drafts > p {margin:0; padding:4px 12px; color:var(--pkg-supporting-text); font-size:11px}
-.package-device-drafts > .package-device-drafts-title {color:var(--ink); font-weight:700}
 .package-device-draft-row {display:flex; align-items:center}
 .package-workspace .package-workspace-popover .package-discard-draft {
   width:auto; flex-shrink:0; padding-inline:8px; color:var(--red); white-space:nowrap;
