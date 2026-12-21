@@ -259,8 +259,8 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   const listController=useRef<AbortController|null>(null);
   const [form,setForm] = useState(()=>blankForm(marketFromPlatform(storePlatform)));
   const imageMarkets = packageImageMarkets(form.markets);
-  const imageStore = editingStore?.name ?? storeName;
-  const imageProjectRequired = imageStore === "Mizino Premium";
+  const imageStore = editingStore ?? {id:storeId,name:storeName};
+  const imageProjectRequired = imageStore.name === "Mizino Premium";
   const packageImageRequired = imageUploadsEnabled && imageMarkets.length > 0 && (!editingPackageId || editingDraft);
   const canChoosePackageImages = imageUploadsEnabled && imageMarkets.length > 0 &&
     (imageProjectRequired || Boolean(packageImageDestination(imageStore, imageMarkets[0])));
@@ -308,7 +308,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   const bulkImageTargets = useMemo(()=>items.filter(item => item.storeId===storeId && item.version>0 &&
     !item.pendingVersion && packageImageMarkets(sellingMarkets(item)).length &&
     (item.storeName === "Mizino Premium" || storeName === "Mizino Premium" ||
-      Boolean(packageImageDestination(item.storeName ?? storeName,"MY"))))
+      Boolean(packageImageDestination({id:item.storeId,name:item.storeName ?? storeName},"MY"))))
     .map(item=>({id:item.id,name:item.name,version:item.version,
       markets:sellingMarkets(item),skus:item.platforms.map(line=>line.packageSku)})),[items,storeId,storeName]);
 
@@ -1264,7 +1264,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
     }
     if (!validateForm()) return;
     if (mode === "publish" && packageImageRequired && !canChoosePackageImages) {
-      setImageUploadError(`${imageStore}: Ask your Dashboard administrator to set up a Dashboard Upload folder before creating packages.`);
+      setImageUploadError(`${imageStore.name}: Ask your Dashboard administrator to set up a Dashboard Upload folder before creating packages.`);
       return;
     }
     if (mode === "publish" && packageImageRequired && !packageImages.package) {
