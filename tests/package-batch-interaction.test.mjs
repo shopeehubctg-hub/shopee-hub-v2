@@ -332,3 +332,30 @@ test("existing packages with several campaign periods open in Edit / Modify", as
     assert.equal(harness.posts.length, 0);
   } finally { await harness.cleanup(); }
 });
+
+test("the Drafts menu opens Dashboard drafts and All returns to the full package list", async () => {
+  const saved = status => ({
+    id:status, storeId:"test-store", packageSku:`TEST-${status}`, name:`Test ${status} package`,
+    market:"MY", status, version:1, promotionType:"monthly", originalPrice:10000, sellingPrice:9000,
+    effectiveFrom:"2026-10-01", effectiveTo:"2026-10-31", components:[], platforms:[], priceSchedules:[], history:[],
+  });
+  const harness = await setup([], [], [saved("draft"), saved("active"), saved("review")]);
+  try {
+    await harness.render();
+    const { document } = harness.dom.window;
+    const statusFilters = document.querySelector('[aria-label="Package status"]');
+    assert.ok(![...statusFilters.querySelectorAll("button")].some(button => button.textContent.trim() === "Draft"));
+    const dashboardDrafts = [...document.querySelectorAll("button")].find(button => button.textContent === "Dashboard package drafts (1)");
+    assert.ok(dashboardDrafts);
+    dashboardDrafts.closest("details").open = true;
+    await act(async () => dashboardDrafts.click());
+    assert.equal(dashboardDrafts.closest("details").open, false);
+    assert.match(document.querySelector(".package-result-count").textContent, /Dashboard package drafts · 1 matching package/);
+    assert.deepEqual([...document.querySelectorAll("[data-package-id]")].map(el => el.dataset.packageId), ["draft"]);
+    await act(async () => statusFilters.querySelector("button").click());
+    assert.equal(document.querySelectorAll("[data-package-id]").length, 3);
+    assert.equal(harness.posts.length, 0);
+  } finally {
+    await harness.cleanup();
+  }
+});
