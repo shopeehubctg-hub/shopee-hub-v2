@@ -80,7 +80,7 @@ export async function packageThumbnail(request: Request, email: string | undefin
     if (receipts.length!==1) return unavailable();
     const receipt=receipts[0];
     if (!["image/jpeg","image/png"].includes(receipt.mime_type) || receipt.byte_size>=packageImageMaxBytes ||
-        packageImageDestination(target.name,market,receipt.project_name)!==receipt.folder_id ||
+        packageImageDestination({id:target.storeId,name:target.name},market,receipt.project_name)!==receipt.folder_id ||
         !/^[a-zA-Z0-9_-]{1,180}$/.test(receipt.drive_file_id)) return unavailable();
 
     const token=await packageImageDriveToken();

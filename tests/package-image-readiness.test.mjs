@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { checkPackageImageFolders, packageImageError } from "../app/package-image-readiness.ts";
+import { packageImageDestination, packageImageDestinations } from "../app/package-image-destination.ts";
 import { bulkImageIdentity, packageImageSlotTarget } from "../app/package-image-markets.ts";
 
 test("preflight deduplicates destinations and surfaces the project's Drive error", async t => {
@@ -35,4 +36,33 @@ test("bulk naming keeps shared SKUs simple and preserves explicit SG overrides",
   assert.equal(bulkImageIdentity("2026-11-30 SG MAIN.jpg", "package", false).slot, "sg-main");
   assert.deepEqual(packageImageSlotTarget("package", ["MY", "SG"]), { market: "MY", kind: "package" });
   assert.deepEqual(packageImageSlotTarget("package", ["SG"]), { market: "SG", kind: "package" });
+});
+
+test("SUPU resolves the same upload folder after a store rename", () => {
+  const original = { id: "shopee-supu", name: "Supu" };
+  const renamed = { ...original, name: "SUPU • 食补" };
+  const destinations = packageImageDestinations(original);
+  assert.equal(destinations.length, 1);
+  assert.deepEqual(packageImageDestinations(renamed), destinations);
+  assert.equal(packageImageDestination(renamed, "MY"), destinations[0].folder);
+  assert.equal(packageImageDestination(renamed, "SG"), destinations[0].folder);
+  assert.equal(packageImageDestination(renamed, "PH"), null);
+  assert.equal(packageImageDestination(renamed, "MY", "Different project"), null);
+  assert.equal(packageImageDestinations().filter(destination => destination.project === "Supu").length, 1);
+
+  for (const name of [original.name, renamed.name]) {
+    const otherStore = { id: "other-store", name };
+    assert.deepEqual(packageImageDestinations(otherStore), []);
+    assert.equal(packageImageDestination(otherStore, "MY"), null);
+  }
+});
+
+test("Mizino still requires a project for its separate upload folders", () => {
+  const store = { id: "shopee-mizino-premium", name: "Mizino Premium" };
+  const destinations = packageImageDestinations(store);
+  assert.deepEqual(destinations.map(destination => destination.project), ["Mizino Placenta", "Mizino SlimPro"]);
+  assert.equal(packageImageDestination(store, "MY"), null);
+  for (const { project, folder } of destinations) {
+    assert.equal(packageImageDestination(store, "MY", project), folder);
+  }
 });

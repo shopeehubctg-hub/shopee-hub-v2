@@ -43,7 +43,7 @@ async function checkImageFolders(request: Request, db: Awaited<ReturnType<typeof
         (destination.market !== "MY" && destination.market !== "SG")) {
       return new Response(null, { status: 400 });
     }
-    const folder = packageImageDestination(store.name, destination.market, destination.project || undefined);
+    const folder = packageImageDestination(store, destination.market, destination.project || undefined);
     if (!folder) return Response.json({ error: `${store.name}: Choose a project with a configured Dashboard Upload folder.` }, { status: 422 });
     folders.set(folder, destination.project || store.name);
   }
@@ -78,9 +78,9 @@ export async function GET(request: Request) {
     const [member] = await db.select().from(customerUsers).where(eq(customerUsers.email,user.email.toLowerCase())).limit(1);
     if (!member || !canOpenDashboardUpload(member) || member.tenantId !== packageDriveTenant ||
         !await canAccessModule(db,member,"packages") || !await canAccessStore(db,member,selectedStore)) return unavailable();
-    const [store] = await db.select({name:stores.name}).from(stores)
+    const [store] = await db.select({id:stores.id,name:stores.name}).from(stores)
       .where(and(eq(stores.id,selectedStore),eq(stores.tenantId,member.tenantId))).limit(1);
-    const destination = store && packageImageDestinations(store.name).find(folder => folder.project === project);
+    const destination = store && packageImageDestinations(store).find(folder => folder.project === project);
     return destination
       ? new Response(null,{status:302,headers:{...headers,Location:"https://drive.google.com/drive/folders/"+encodeURIComponent(destination.folder)}})
       : unavailable();
@@ -180,7 +180,7 @@ export async function POST(request: Request) {
   const requestedMarket = form?.get("market") ?? markets[0];
   const market = markets.find(value => value === requestedMarket);
   if (!market) return Response.json({ error: "Choose an image market on this package version." }, { status: 422 });
-  const folder = packageImageDestination(row.store.name, market, project || undefined);
+  const folder = packageImageDestination(row.store, market, project || undefined);
   if (!folder) return Response.json({ error: "Media Resources is not configured for this project." }, { status: 422 });
 
   const listings = await db.select({ sku: packagePlatformSkus.packageSku, platform: packagePlatformSkus.platform })

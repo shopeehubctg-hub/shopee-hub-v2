@@ -136,9 +136,10 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
   : <BatchDatesEditor value={dates} onChange={onChange} showCampaign={showCampaign} today={today}/>;
  const rows=journal?journalRows:(grid?.rows??[]).map(applySchedule);
  const [media,setMedia]=useState<CreateDraftMedia>(initialDraft?.media??{});
+ const imageStore={id:storeId,name:storeName};
  const mizino=storeName==='Mizino Premium';
  const imageUploadsEnabled = staging || process.env.NEXT_PUBLIC_PACKAGE_DRIVE_PRODUCTION_UPLOADS_ENABLED === "1";
- const imageRows=imageUploadsEnabled&&(mizino||packageImageDestination(storeName,'MY'))
+ const imageRows=imageUploadsEnabled&&(mizino||packageImageDestination(imageStore,'MY'))
   ? rows.filter(row=>packageImageMarkets(Object.keys(row.prices)).length)
   : [];
  const [imageChecks,setImageChecks]=useState<Record<string,Partial<Record<PackageImageSlot,PackageImageValidation>>>>({});
@@ -244,7 +245,7 @@ export function PackageBatchPreview({storeId,storeName,onExit,calculatorBatch,st
    if(kinds.some(slot=>choice.skus?.[slot]&&!listingKeys.includes(imageListingKey(choice.skus[slot]!)))) {
     throw Error(`The Listing SKU changed for ${row.name}. Clear the image on its card and match it again.`);
    }
-   if(!packageImageDestination(storeName,'MY',choice.project||undefined))throw Error('Choose a Media Resources project for each package with images.');
+   if(!packageImageDestination(imageStore,'MY',choice.project||undefined))throw Error('Choose a Media Resources project for each package with images.');
    pending[row.id]={project:choice.project,kinds};
   }
   const withImages=rows.filter(row=>pending[row.id]?.kinds.length);
