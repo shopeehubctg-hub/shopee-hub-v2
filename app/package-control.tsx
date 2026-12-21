@@ -183,8 +183,7 @@ function shortMonthLabel(month:string) {
 export function PackageControl({ canTrackPackageUpdates = false, initialHistoryId, draftOwner,calculatorBatch,onCalculatorExit,highlightedIds=[],storeId, storeName, storePlatform, canCreate=true, allowSamplePreview=false, staging=false, prefills=[], standaloneCreate:initialStandaloneCreate=false, draftStorageKey, onPrefillsAccepted }:Props) {
   const [batchStore,setBatchStore] = useState<string|null>(null);
   const [resumeDraft,setResumeDraft] = useState<CreateDraft|null>(null);
-  const [localDrafts,setLocalDrafts] = useState<CreateDraft[]>([]);
-  const [draftReadIssue,setDraftReadIssue] = useState(false);
+  const [localDraftState,setLocalDraftState] = useState<{key:string;drafts:CreateDraft[];failed:boolean}|null>(null);
   const [batchListView,setBatchListView] = useState(false);
   const standaloneCreate=initialStandaloneCreate&&!batchListView;
   const [items,setItems] = useState<PackageItem[]>([]);
@@ -299,10 +298,12 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   useEffect(()=>{
     if(!packageDraftKey||!calculatorDraftKey||batchStore===storeId||calculatorBatch||selectedDraft)return;
     let current=true;
-    setDraftReadIssue(false);
+    setLocalDraftState(null);
     Promise.all([readCreateDraft(packageDraftKey),readCreateDraft(calculatorDraftKey)])
-      .then(drafts=>{if(current)setLocalDrafts(drafts.filter((draft):draft is CreateDraft=>draft!==null));})
-      .catch(()=>{if(current)setDraftReadIssue(true);});
+      .then(drafts=>{
+        if(current)setLocalDraftState({key:packageDraftKey,drafts:drafts.filter((draft):draft is CreateDraft=>draft!==null),failed:false});
+      })
+      .catch(()=>{if(current)setLocalDraftState({key:packageDraftKey,drafts:[],failed:true});});
     return()=>{current=false;};
   },[packageDraftKey,calculatorDraftKey,batchStore,storeId,calculatorBatch,selectedDraft]);
   const bulkImageTargets = useMemo(()=>items.filter(item => item.storeId===storeId && item.version>0 &&
@@ -566,7 +567,8 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   }
   const active = scopedItems.filter(item=>item.status==="active").length;
   const scheduled = scopedItems.filter(item=>item.status==="scheduled").length;
-  const drafts = scopedItems.filter(item=>item.status==="draft"||item.status==="review").length;
+  const dashboardDraftCount = scopedItems.filter(item=>item.status==="draft").length;
+  const needsReviewCount = dashboardDraftCount + scopedItems.filter(item=>item.status==="review").length;
 
   function resetForm() {
     setPackageImages({});
@@ -1730,7 +1732,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   const canBulkUpload = imageUploadsEnabled && !sampleMode && canCreate && hasSelectedStore
     && loadedStoreId === storeId && source === "database" && bulkImageTargets.length > 0;
   const folderShortcuts = !sampleMode && hasSelectedStore && loadedStoreId === storeId ? uploadFolderShortcuts : [];
-  const availableDrafts = localDrafts.filter(draft => draft.key === packageDraftKey || draft.key === calculatorDraftKey);
+  const deviceDrafts = localDraftState?.key === packageDraftKey ? localDraftState : null;
   const showTools = folderShortcuts.length > 0 || !staging || canBulkUpload;
 
   function dismissWorkspaceDisclosure(event: KeyboardEvent<HTMLDetailsElement>) {
@@ -1753,12 +1755,31 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
 
         </div>
         <div className="package-workspace-actions">
-          {availableDrafts.length > 0 && <details className="package-workspace-disclosure" name="package-workspace-actions" onKeyDown={dismissWorkspaceDisclosure}>
-            <summary>Drafts <span className="package-draft-count">({availableDrafts.length})</span></summary>
+          {hasPackageScope && <details className="package-workspace-disclosure" name="package-workspace-actions" onKeyDown={dismissWorkspaceDisclosure}>
+            <summary>Drafts</summary>
             <div className="package-workspace-popover">
-              {availableDrafts.map(draft => <button key={draft.key} type="button" onClick={() => setResumeDraft(draft)}>
-                {draft.calculator ? "Resume Calculator Draft" : "Resume Package Draft"}
-              </button>)}
+              {!sampleMode && canCreate && draftOwner && <div className="package-device-drafts" role="group" aria-label="Drafts on this device">
+                <p className="package-device-drafts-title">On this device {deviceDrafts && !deviceDrafts.failed && <span>({deviceDrafts.drafts.length})</span>}</p>
+                {allStoresSelected ? <p>Select one store to see its drafts on this device.</p>
+                  : !deviceDrafts ? <p role="status">Loading drafts…</p>
+                  : deviceDrafts.failed ? <p role="status">Drafts on this device could not be loaded.</p>
+                  : !deviceDrafts.drafts.length ? <p>No drafts saved on this device for this store.</p>
+                  : deviceDrafts.drafts.map(draft => <button key={draft.key} type="button" onClick={() => setResumeDraft(draft)}>
+                    {draft.calculator ? "Resume Calculator Draft" : "Resume Package Draft"}
+                  </button>)}
+              </div>}
+              <button type="button" aria-pressed={filter==="draft"} onClick={event=>{
+                resetListScope();
+                setSearch("");
+                setDurationFilter("all");
+                setCountryFilter("all");
+                setFilter("draft");
+                const disclosure=event.currentTarget.closest("details");
+                if(disclosure) {
+                  disclosure.open=false;
+                  disclosure.querySelector("summary")?.focus();
+                }
+              }}>Dashboard package drafts{listReady ? ` (${dashboardDraftCount})` : ""}</button>
             </div>
           </details>}
           {showTools && <details className="package-workspace-disclosure" name="package-workspace-actions" onKeyDown={dismissWorkspaceDisclosure}>
@@ -1789,7 +1810,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       <article className="metric"><span>Total Packages</span><strong>{listReady?scopedItems.length:"—"}</strong><em>{sampleMode?"Sample packages":!hasPackageScope?"No Store Selected":allStoresSelected?"All Stores":storeName}</em></article>
       <article className="metric"><span>Active Now</span><strong>{listReady?active:"—"}</strong><em>Currently Selling</em></article>
       <article className="metric"><span>Scheduled</span><strong>{listReady?scheduled:"—"}</strong><em>Future promotions</em></article>
-      <article className="metric warn"><span>Needs Review</span><strong>{listReady?drafts:"—"}</strong><em>Draft + Review</em></article>
+      <article className="metric warn"><span>Needs Review</span><strong>{listReady?needsReviewCount:"—"}</strong><em>Draft + Review</em></article>
     </section>
 
     <div className="package-controls">
@@ -1799,7 +1820,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       </div>
       <div className="package-filter-row">
         <div role="group" aria-label="Package status">
-          {["All","Active","Scheduled","Draft","Review","Expired"].map(label=>{
+          {["All","Active","Scheduled","Review","Expired"].map(label=>{
             const value=label.toLowerCase();
             return <button type="button" key={value} className={filter===value?"active":""} aria-pressed={filter===value}
               onClick={()=>{resetListScope();setFilter(value);}}>{label}</button>;
@@ -1825,7 +1846,6 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       </div>
     </div>
 
-    {draftAvailable&&draftReadIssue&&<p role="status">Drafts saved on this device could not be loaded.</p>}
     {bulkImageStore === storeId && canBulkUpload &&
       <section id="existing-package-bulk-images" aria-label="Upload images for existing packages" style={{marginBlock:16}}>
         {storeName==="Mizino Premium"&&<label>Media Resources project
@@ -1855,7 +1875,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
           <span id="package-select-all-scope">{selectAllIssue||`${shownKitIds.length} eligible shown${allStoresSelected&&kitStore?` · ${kitStore.name}`:""}`}</span>
         </div>}
         {(filter!=="all"||durationFilter!=="all"||countryFilter!=="all"||search.trim())&&
-          <p className="package-result-count" role="status">{visible.length} matching package{visible.length===1?"":"s"} · {countryFilter==="all"?"All countries":MARKET_CONFIG[countryFilter].name}{countryFilter!=="all"?" · Package actions apply to all selling markets":""}</p>}
+          <p className="package-result-count" role="status">{filter==="draft"&&"Dashboard package drafts · "}{visible.length} matching package{visible.length===1?"":"s"} · {countryFilter==="all"?"All countries":MARKET_CONFIG[countryFilter].name}{countryFilter!=="all"?" · Package actions apply to all selling markets":""}</p>}
       </div>}
     {!sampleMode&&message&&<div className={`package-message ${messageType}`} role={messageType==="error"?"alert":"status"} aria-live={messageType==="error"?"assertive":"polite"}>{message}{messageType==="warning"&&!staging&&<a href={HISTORY_SHEET_URL} target="_blank" rel="noopener noreferrer">Open History Sheet</a>}</div>}
     {kitError&&!kitPreview&&<div className="package-message error" role="alert">{kitError}</div>}
@@ -1918,7 +1938,11 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
     )}
 
     {listReady&&visible.length>displayCount&&<button type="button" className="package-load-more" onClick={()=>setDisplayCount(count=>count+30)}>Show more packages ({visible.length-displayCount} remaining)</button>}
-    {listReady&&!visible.length&&<div className="package-empty"><strong>{!hasPackageScope?"Select a Store":allStoresSelected?"No Packages In Accessible Stores":"No Packages In This View"}</strong><span>{!hasPackageScope?"Package information will appear after you choose a store.":allStoresSelected?"Only packages from stores you have permission to access appear here.":"Choose another filter or create the first package."}</span></div>}
+    {listReady&&!visible.length&&filter==="draft"&&hasPackageScope&&<div className="package-empty">
+      <strong>{dashboardDraftCount ? "No Drafts Match These Filters" : "No Dashboard Package Drafts"}</strong>
+      <span>Select All in Package status to return to the full package list.</span>
+    </div>}
+    {listReady&&!visible.length&&(filter!=="draft"||!hasPackageScope)&&<div className="package-empty"><strong>{!hasPackageScope?"Select a Store":allStoresSelected?"No Packages In Accessible Stores":"No Packages In This View"}</strong><span>{!hasPackageScope?"Package information will appear after you choose a store.":allStoresSelected?"Only packages from stores you have permission to access appear here.":"Choose another filter or create the first package."}</span></div>}
 
       {canGenerateFulfillment && kitStore &&
         <div className="package-workspace-fulfillment package-catalog-fulfillment">
