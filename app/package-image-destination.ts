@@ -1,4 +1,11 @@
-const dashboardUploadFolders: Readonly<Record<string, string | Readonly<Record<string, string>>>> = {
+type StoreIdentity = { id: string; name: string };
+type UploadFolders = string | Readonly<Record<string, string>>;
+
+const storeUploadFolders = new Map([
+  ["shopee-supu", { project: "Supu", folder: "1jsBrtLgidbYsHUoLxyfm9DhREShYl_FR" }],
+]);
+
+const dashboardUploadFolders: Readonly<Record<string, UploadFolders>> = {
   "AgePros By Swissmed": "1so2J5MZAtnT8egptFAicJSfTHq42Hhh-",
   "Berlanco Beauty Official": "1DE2KoP1m1XYigrlaOQ6wu7o6uVi5UT-4",
   "Beyoute Official Store": "1IZIos1I2Mnb0cb38oP7sN8IO8oIqG0kC",
@@ -41,27 +48,39 @@ const dashboardUploadFolders: Readonly<Record<string, string | Readonly<Record<s
   "Scale Gem Collagen by CTG4u": "1-XYVjFRgB4nVQI-YJBZCbS_GAuf1JwaZ",
   "Scale Story Official Store": "1kKv_k8utzOmXHZCT3Jmk9yXqLksDcG4v",
   "SkinDae MY by CTG4u": "15apeBzJzYQ9Mqve3L8sse0Jf9zTLeDqa",
-  "Supu": "1jsBrtLgidbYsHUoLxyfm9DhREShYl_FR",
   "True Golden Care by Naturelish": "1iAL4mFifO4xSSaIdOTSOoDtaecp7fBO8",
   "White Skin Care": "1Tq-LMqAkysy9z4DPt4JHaMZlJ0DfRkSV",
   "Yuan Chuan Tang Herbal by CTG4u": "1qSlpVEJR3D0mzm6Liw2hQcPnfc5o6cGm",
   "Zeero Skincare Official": "1IPuDsD3vO-uILdSoRASyX3sdDedHSrOE"
 };
 
-export function packageImageDestinations(selectedStore?: string) {
-  return Object.entries(dashboardUploadFolders)
-    .filter(([storeName]) => selectedStore === undefined || storeName === selectedStore)
-    .flatMap(([storeName, folders]) =>
-    typeof folders === "string"
-      ? [{ project: storeName, folder: folders }]
-      : Object.entries(folders).map(([project, folder]) => ({ project, folder })),
-  );
+function namedUploadFolders(storeName: string) {
+  return Object.hasOwn(dashboardUploadFolders, storeName) ? dashboardUploadFolders[storeName] : undefined;
+}
+
+function listUploadFolders(project: string, folders: UploadFolders | undefined) {
+  if (!folders) return [];
+  return typeof folders === "string"
+    ? [{ project, folder: folders }]
+    : Object.entries(folders).map(([project, folder]) => ({ project, folder }));
+}
+
+export function packageImageDestinations(store?: StoreIdentity) {
+  if (store) {
+    const destination = storeUploadFolders.get(store.id);
+    return destination ? [destination] : listUploadFolders(store.name, namedUploadFolders(store.name));
+  }
+  return [
+    ...storeUploadFolders.values(),
+    ...Object.entries(dashboardUploadFolders).flatMap(([project, folders]) => listUploadFolders(project, folders)),
+  ];
 }
 
 /** Resolve only after validating the store and project against the package owner. */
-export function packageImageDestination(storeName: string, market: string, project?: string) {
-  if ((market !== "MY" && market !== "SG") || !Object.hasOwn(dashboardUploadFolders, storeName)) return null;
-  const folders = dashboardUploadFolders[storeName];
+export function packageImageDestination(store: StoreIdentity, market: string, project?: string) {
+  if (market !== "MY" && market !== "SG") return null;
+  const folders = storeUploadFolders.get(store.id)?.folder ?? namedUploadFolders(store.name);
+  if (!folders) return null;
   if (typeof folders === "string") return project ? null : folders;
   return project && Object.hasOwn(folders, project) ? folders[project] : null;
 }

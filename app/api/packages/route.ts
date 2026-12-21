@@ -226,7 +226,7 @@ export async function GET(request: Request) {
   }
   const uploadFolderShortcuts = storeId !== "all" && !packageId && membership.tenantId === packageDriveTenant &&
     canOpenDashboardUpload(membership) && packageDriveUploadsEnabled()
-    ? packageImageDestinations(scopedStores[0].name).map(({project}) => ({
+    ? packageImageDestinations(scopedStores[0]).map(({project}) => ({
       project, href: "/api/packages/images?" + new URLSearchParams({openFolder:storeId,project}),
     }))
     : [];
