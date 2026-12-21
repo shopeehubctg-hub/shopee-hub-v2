@@ -21,7 +21,7 @@ import {PackageBatchPreview} from "./package-batch-preview";
 import {batchCampaignWindow, blankDates, earlyBirdCampaignWindows} from "./package-batch-model";
 import {crossMonthDDay,readMonthlyDDayLeadIns,savedMonthlyDDayAnchor} from "./package-dday";
 import {SellingScheduleMonthPicker,SellingSchedulePriceButtons,SellingScheduleTypeButtons,sellingCampaignLabels,sellingDateRangeLabel,type SellingScheduleType} from "./package-selling-schedule-controls";
-import {createDraftKey,readCreateDraft,type CreateDraft} from "./package-create-draft";
+import {createDraftKey,discardCreateDraft,readCreateDraft,type CreateDraft} from "./package-create-draft";
 import {PackageBulkImages, type BulkImageAssignment} from "./package-bulk-images";
 import {checkPackageImageFolders} from "./package-image-readiness";
 import type {DashboardUploadShortcut} from "./package-folder-shortcut";
@@ -184,6 +184,9 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   const [batchStore,setBatchStore] = useState<string|null>(null);
   const [resumeDraft,setResumeDraft] = useState<CreateDraft|null>(null);
   const [localDraftState,setLocalDraftState] = useState<{key:string;drafts:CreateDraft[];failed:boolean}|null>(null);
+  const [localDraftRefresh,setLocalDraftRefresh] = useState(0);
+  const [discardingDraft,setDiscardingDraft] = useState(false);
+  const [discardError,setDiscardError] = useState<{key:string;message:string}|null>(null);
   const [batchListView,setBatchListView] = useState(false);
   const standaloneCreate=initialStandaloneCreate&&!batchListView;
   const [items,setItems] = useState<PackageItem[]>([]);
@@ -305,7 +308,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       })
       .catch(()=>{if(current)setLocalDraftState({key:packageDraftKey,drafts:[],failed:true});});
     return()=>{current=false;};
-  },[packageDraftKey,calculatorDraftKey,batchStore,storeId,calculatorBatch,selectedDraft]);
+  },[packageDraftKey,calculatorDraftKey,batchStore,storeId,calculatorBatch,selectedDraft,localDraftRefresh]);
   const bulkImageTargets = useMemo(()=>items.filter(item => item.storeId===storeId && item.version>0 &&
     !item.pendingVersion && packageImageMarkets(sellingMarkets(item)).length &&
     (item.storeName === "Mizino Premium" || storeName === "Mizino Premium" ||
@@ -1735,6 +1738,28 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   const deviceDrafts = localDraftState?.key === packageDraftKey ? localDraftState : null;
   const showTools = folderShortcuts.length > 0 || !staging || canBulkUpload;
 
+  async function discardLocalDraft(draft:CreateDraft, label:string, trigger:HTMLButtonElement) {
+    if (!packageDraftKey || discardingDraft || !deviceDrafts?.drafts.includes(draft)) return;
+    const effect = draft.journal?.active ? " Pending upload and retry information for this draft will also be lost." : "";
+    if (!window.confirm(`Discard the ${label} draft for ${storeName}? This removes only this draft from this browser.${effect}`)) return;
+    setDiscardError(null);
+    setDiscardingDraft(true);
+    try {
+      await discardCreateDraft(draft.key, draft.revision);
+      if(document.activeElement===trigger) trigger.closest("details")?.querySelector("summary")?.focus();
+      setLocalDraftState(current => current?.key === packageDraftKey
+        ? {...current,drafts:current.drafts.filter(item => item.key !== draft.key || item.revision !== draft.revision)}
+        : current);
+      setMessage("Draft discarded from this browser.");
+      setMessageType("success");
+    } catch (error) {
+      setDiscardError({key:packageDraftKey,message:error instanceof Error ? error.message : "This draft could not be discarded. Try again."});
+      setLocalDraftRefresh(value => value + 1);
+    } finally {
+      setDiscardingDraft(false);
+    }
+  }
+
   function dismissWorkspaceDisclosure(event: KeyboardEvent<HTMLDetailsElement>) {
     if (event.key !== "Escape" || !event.currentTarget.open) return;
     event.preventDefault();
@@ -1758,15 +1783,24 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
           {hasPackageScope && <details className="package-workspace-disclosure" name="package-workspace-actions" onKeyDown={dismissWorkspaceDisclosure}>
             <summary>Drafts</summary>
             <div className="package-workspace-popover">
-              {!sampleMode && canCreate && draftOwner && <div className="package-device-drafts" role="group" aria-label="Drafts on this device">
-                <p className="package-device-drafts-title">On this device {deviceDrafts && !deviceDrafts.failed && <span>({deviceDrafts.drafts.length})</span>}</p>
-                {allStoresSelected ? <p>Select one store to see its drafts on this device.</p>
+              {!sampleMode && canCreate && draftOwner && <div className="package-device-drafts" role="group" aria-label="Continue setup" aria-busy={discardingDraft}>
+                <p className="package-device-drafts-title">Continue setup</p>
+                {allStoresSelected ? <p>Select one store to see its drafts in this browser.</p>
                   : !deviceDrafts ? <p role="status">Loading drafts…</p>
-                  : deviceDrafts.failed ? <p role="status">Drafts on this device could not be loaded.</p>
-                  : !deviceDrafts.drafts.length ? <p>No drafts saved on this device for this store.</p>
-                  : deviceDrafts.drafts.map(draft => <button key={draft.key} type="button" onClick={() => setResumeDraft(draft)}>
-                    {draft.calculator ? "Resume Calculator Draft" : "Resume Package Draft"}
-                  </button>)}
+                  : deviceDrafts.failed ? <p role="status">Drafts in this browser could not be loaded.</p>
+                  : !deviceDrafts.drafts.length ? <p>No setup saved in this browser.</p>
+                  : <>
+                    <p>Saved in this browser</p>
+                    {deviceDrafts.drafts.map(draft => {
+                      const label=draft.calculator ? "Calculator setup" : "Package setup";
+                      return <div key={draft.key} className="package-device-draft-row">
+                        <button type="button" aria-label={`Continue ${label}`} disabled={discardingDraft} onClick={() => setResumeDraft(draft)}>{label}</button>
+                        <button type="button" className="package-discard-draft" aria-label={`Discard draft for ${label}`} disabled={discardingDraft}
+                          onClick={event=>void discardLocalDraft(draft,label,event.currentTarget)}>Discard draft</button>
+                      </div>;
+                    })}
+                  </>}
+                {discardError?.key === packageDraftKey && discardError && <p role="alert">{discardError.message}</p>}
               </div>}
               <button type="button" aria-pressed={filter==="draft"} onClick={event=>{
                 resetListScope();
@@ -1779,7 +1813,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
                   disclosure.open=false;
                   disclosure.querySelector("summary")?.focus();
                 }
-              }}>Dashboard package drafts{listReady ? ` (${dashboardDraftCount})` : ""}</button>
+              }}>Unpublished packages{listReady ? ` (${dashboardDraftCount})` : ""}</button>
             </div>
           </details>}
           {showTools && <details className="package-workspace-disclosure" name="package-workspace-actions" onKeyDown={dismissWorkspaceDisclosure}>
@@ -1875,7 +1909,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
           <span id="package-select-all-scope">{selectAllIssue||`${shownKitIds.length} eligible shown${allStoresSelected&&kitStore?` · ${kitStore.name}`:""}`}</span>
         </div>}
         {(filter!=="all"||durationFilter!=="all"||countryFilter!=="all"||search.trim())&&
-          <p className="package-result-count" role="status">{filter==="draft"&&"Dashboard package drafts · "}{visible.length} matching package{visible.length===1?"":"s"} · {countryFilter==="all"?"All countries":MARKET_CONFIG[countryFilter].name}{countryFilter!=="all"?" · Package actions apply to all selling markets":""}</p>}
+          <p className="package-result-count" role="status">{filter==="draft"&&"Unpublished packages · "}{visible.length} matching package{visible.length===1?"":"s"} · {countryFilter==="all"?"All countries":MARKET_CONFIG[countryFilter].name}{countryFilter!=="all"?" · Package actions apply to all selling markets":""}</p>}
       </div>}
     {!sampleMode&&message&&<div className={`package-message ${messageType}`} role={messageType==="error"?"alert":"status"} aria-live={messageType==="error"?"assertive":"polite"}>{message}{messageType==="warning"&&!staging&&<a href={HISTORY_SHEET_URL} target="_blank" rel="noopener noreferrer">Open History Sheet</a>}</div>}
     {kitError&&!kitPreview&&<div className="package-message error" role="alert">{kitError}</div>}
@@ -1939,7 +1973,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
 
     {listReady&&visible.length>displayCount&&<button type="button" className="package-load-more" onClick={()=>setDisplayCount(count=>count+30)}>Show more packages ({visible.length-displayCount} remaining)</button>}
     {listReady&&!visible.length&&filter==="draft"&&hasPackageScope&&<div className="package-empty">
-      <strong>{dashboardDraftCount ? "No Drafts Match These Filters" : "No Dashboard Package Drafts"}</strong>
+      <strong>{dashboardDraftCount ? "No Unpublished Packages Match These Filters" : "No Unpublished Packages"}</strong>
       <span>Select All in Package status to return to the full package list.</span>
     </div>}
     {listReady&&!visible.length&&(filter!=="draft"||!hasPackageScope)&&<div className="package-empty"><strong>{!hasPackageScope?"Select a Store":allStoresSelected?"No Packages In Accessible Stores":"No Packages In This View"}</strong><span>{!hasPackageScope?"Package information will appear after you choose a store.":allStoresSelected?"Only packages from stores you have permission to access appear here.":"Choose another filter or create the first package."}</span></div>}

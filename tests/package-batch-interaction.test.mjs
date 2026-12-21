@@ -16,10 +16,10 @@ await build({
 });
 const { PackageControl } = await import(pathToFileURL(new URL("package-control.mjs", buildDir).pathname));
 
-async function setup(prefills, postResponses, packages = [], { accumulateSaved = false, storageKey, storedBatch } = {}) {
+async function setup(prefills, postResponses, packages = [], { accumulateSaved = false, storageKey, storedBatch, browserDrafts } = {}) {
   const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", { url: "https://local.test/" });
   if (storageKey && storedBatch) dom.window.localStorage.setItem(storageKey, JSON.stringify(storedBatch));
-  const globals = ["window", "document", "navigator", "HTMLElement", "Event", "MouseEvent", "crypto", "fetch"];
+  const globals = ["window", "document", "navigator", "HTMLElement", "Event", "MouseEvent", "crypto", "fetch", "indexedDB"];
   const previous = Object.fromEntries(globals.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   const replacements = {
     window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
@@ -29,6 +29,9 @@ async function setup(prefills, postResponses, packages = [], { accumulateSaved =
   for (const [key, value] of Object.entries(replacements)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const posts = [];
+  if (browserDrafts) {
+    Object.defineProperty(globalThis, "indexedDB", { configurable:true, writable:true, value:mockDraftDatabase(browserDrafts) });
+  }
   const savedPackages = [...packages];
   let refreshFails = false;
   Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: async (url, options = {}) => {
@@ -56,7 +59,7 @@ async function setup(prefills, postResponses, packages = [], { accumulateSaved =
   return {
     dom, posts,
     failRefresh: () => { refreshFails = true; },
-    render: async () => act(async () => { reactRoot.render(React.createElement(PackageControl, { storeId: "test-store", storeName: "Test Store", prefills, draftStorageKey: storageKey })); }),
+    render: async () => act(async () => { reactRoot.render(React.createElement(PackageControl, { storeId: "test-store", storeName: "Test Store", prefills, draftStorageKey: storageKey, draftOwner: browserDrafts ? "qa@example.test" : undefined })); }),
     cleanup: async () => {
       await act(async () => reactRoot.unmount());
       for (const key of globals) {
@@ -333,7 +336,7 @@ test("existing packages with several campaign periods open in Edit / Modify", as
   } finally { await harness.cleanup(); }
 });
 
-test("the Drafts menu opens Dashboard drafts and All returns to the full package list", async () => {
+test("the Drafts menu opens unpublished packages and All returns to the full package list", async () => {
   const saved = status => ({
     id:status, storeId:"test-store", packageSku:`TEST-${status}`, name:`Test ${status} package`,
     market:"MY", status, version:1, promotionType:"monthly", originalPrice:10000, sellingPrice:9000,
@@ -345,15 +348,96 @@ test("the Drafts menu opens Dashboard drafts and All returns to the full package
     const { document } = harness.dom.window;
     const statusFilters = document.querySelector('[aria-label="Package status"]');
     assert.ok(![...statusFilters.querySelectorAll("button")].some(button => button.textContent.trim() === "Draft"));
-    const dashboardDrafts = [...document.querySelectorAll("button")].find(button => button.textContent === "Dashboard package drafts (1)");
+    const dashboardDrafts = [...document.querySelectorAll("button")].find(button => button.textContent === "Unpublished packages (1)");
     assert.ok(dashboardDrafts);
     dashboardDrafts.closest("details").open = true;
     await act(async () => dashboardDrafts.click());
     assert.equal(dashboardDrafts.closest("details").open, false);
-    assert.match(document.querySelector(".package-result-count").textContent, /Dashboard package drafts · 1 matching package/);
+    assert.match(document.querySelector(".package-result-count").textContent, /Unpublished packages · 1 matching package/);
     assert.deepEqual([...document.querySelectorAll("[data-package-id]")].map(el => el.dataset.packageId), ["draft"]);
     await act(async () => statusFilters.querySelector("button").click());
     assert.equal(document.querySelectorAll("[data-package-id]").length, 3);
+    assert.equal(harness.posts.length, 0);
+  } finally {
+    await harness.cleanup();
+  }
+});
+
+
+function mockDraftDatabase(drafts) {
+  return {
+    open() {
+      const result = {
+        close() {},
+        transaction() {
+          let aborted = false;
+          const transaction = {
+            abort() {
+              aborted = true;
+              queueMicrotask(() => this.onabort());
+            },
+            objectStore() {
+              return {
+                get(key) {
+                  const request = { result:drafts.get(key) };
+                  queueMicrotask(() => {
+                    request.onsuccess();
+                    if (!aborted) transaction.oncomplete?.();
+                  });
+                  return request;
+                },
+                delete(key) {
+                  drafts.delete(key);
+                },
+              };
+            },
+          };
+          return transaction;
+        },
+      };
+      const request = { result };
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    },
+  };
+}
+
+test("Discard draft confirms the selected browser draft and protects a newer revision", async () => {
+  const packageKey = JSON.stringify(["qa@example.test","test-store","packages"]);
+  const calculatorKey = JSON.stringify(["qa@example.test","test-store","calculator"]);
+  const otherStoreKey = JSON.stringify(["qa@example.test","other-store","packages"]);
+  const otherAccountKey = JSON.stringify(["other@example.test","test-store","packages"]);
+  const browserDrafts = new Map([
+    [packageKey,{key:packageKey,revision:"open-package",completed:false}],
+    [calculatorKey,{key:calculatorKey,revision:"open-calculator",completed:false,calculator:{}}],
+    [otherStoreKey,{key:otherStoreKey,revision:"other-store",completed:false}],
+    [otherAccountKey,{key:otherAccountKey,revision:"other-account",completed:false}],
+  ]);
+  const harness = await setup([], [], [], {browserDrafts});
+  const { window } = harness.dom;
+  const messages = [];
+  let approve = false;
+  window.confirm = message => { messages.push(message); return approve; };
+  const packageDiscard = () => window.document.querySelector('button[aria-label="Discard draft for Package setup"]');
+  try {
+    await harness.render();
+    assert.ok(packageDiscard());
+    assert.ok(window.document.querySelector('button[aria-label="Discard draft for Calculator setup"]'));
+    await act(async () => packageDiscard().click());
+    assert.match(messages[0], /Package setup draft for Test Store.*only this draft from this browser/);
+    assert.equal(browserDrafts.size, 4);
+
+    approve = true;
+    browserDrafts.set(packageKey,{...browserDrafts.get(packageKey),revision:"newer"});
+    await act(async () => packageDiscard().click());
+    assert.equal(browserDrafts.get(packageKey).revision, "newer");
+    assert.match(window.document.querySelector(".package-device-drafts [role=alert]").textContent, /changed in another tab/);
+
+    await act(async () => packageDiscard().click());
+    assert.deepEqual([...browserDrafts.keys()], [calculatorKey,otherStoreKey,otherAccountKey]);
+    assert.equal(packageDiscard(), null);
+    assert.ok(window.document.querySelector('button[aria-label="Discard draft for Calculator setup"]'));
+    assert.match(window.document.querySelector(".package-message").textContent, /Draft discarded from this browser/);
     assert.equal(harness.posts.length, 0);
   } finally {
     await harness.cleanup();
