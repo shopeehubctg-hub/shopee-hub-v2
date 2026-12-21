@@ -46,7 +46,7 @@ export function NewItemProductDialog({initialName, initialSku, savedBySku, onCan
       <label>Inventory SKU<input ref={focusSku ? firstEmptyField : undefined} required maxLength={200}
         value={sku} aria-invalid={conflict || undefined} onChange={event => setSku(event.target.value)}/></label>
       {conflict && <p role="alert" className="inventory-notice">This SKU belongs to {saved.name}. Confirm the product name or enter a different SKU.</p>}
-      <p>This product will be added to the library when you save the package.</p>
+      <p>You can search for this item in other packages in this batch. It joins the Product Library when you save a package that uses it.</p>
       <footer>
         <button type="button" onClick={cancel}>Cancel</button>
         <button type="submit" disabled={!name.trim() || !sku.trim() || !!conflict}>Add to Item</button>
