@@ -80,3 +80,32 @@ export async function writeCreateDraft(key: string, data: CreateDraftData, expec
     db.close();
   }
 }
+
+/** Remove only the revision the user confirmed, even if another tab saves to the same key. */
+export async function discardCreateDraft(key: string, expectedRevision: string) {
+  const db = await openDraftDatabase();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(collection, 'readwrite');
+      const drafts = transaction.objectStore(collection);
+      let changed = false;
+      const request = drafts.get(key);
+      request.onsuccess = () => {
+        const current = request.result as CreateDraft | undefined;
+        if (!current || current.completed) return;
+        if (current.revision !== expectedRevision) {
+          changed = true;
+          transaction.abort();
+          return;
+        }
+        drafts.delete(key);
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(new Error(changed
+        ? 'This draft changed in another tab. Review it before discarding.'
+        : 'This draft could not be discarded. Try again.'));
+    });
+  } finally {
+    db.close();
+  }
+}
