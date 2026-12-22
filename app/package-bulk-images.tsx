@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import "./package-bulk-images.css";
 import { packageImageAccept, packageImageIssue } from "./package-image-validation";
 import {
-  bulkImageIdentity, imageListingKey, packageImageSlotTarget, type PackageImageKind, type PackageImageSlot,
+  bulkImageIdentity, imageListingKey, matchNamedPackageImage, packageImageSlotTarget, type PackageImageKind, type PackageImageSlot,
 } from "./package-image-markets";
 
 export type BulkImageTarget = { id: string; name: string; skus: string[]; markets: readonly string[] };
@@ -48,7 +48,8 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
       const target = byId.get(selection.targetId);
       const slot = target && targetSlot(selection.slot, target);
       if (!target || !slot || selection.issue) return [];
-      const listingSku = target.skus.find(sku => imageListingKey(sku) === imageListingKey(selection.identifier));
+      const listingSku = target.skus.find(sku => imageListingKey(sku) === imageListingKey(selection.identifier))
+        ?? (slot.endsWith("package") ? matchNamedPackageImage(selection.file.name, target.name, target.skus)?.sku : undefined);
       return [{key: selection.key, targetId: target.id, file: selection.file, slot, listingSku}];
     });
     const duplicates = new Set<string>();
@@ -99,16 +100,28 @@ export function PackageBulkImages({ targets, disabled, allowLegacyName = false, 
       for (const file of files) {
         const issue = await packageImageIssue(file).catch(() => "The image could not be read.");
         const info = bulkImageIdentity(file.name, kind, sgOnly);
+        let slot = info.slot;
         const eligible = targets.filter(target => targetSlot(info.slot,target));
         const key = imageListingKey(info.identifier);
         let matches = key ? eligible.filter(target => target.skus.some(sku => imageListingKey(sku) === key)) : eligible;
         if (key && !matches.length && info.legacy && allowLegacyName) {
           matches = eligible.filter(target => imageListingKey(target.name) === key);
         }
+        if (!matches.length && key && slot.endsWith("package")) {
+          const namedTargets = targets.flatMap(target => {
+            const named = matchNamedPackageImage(file.name, target.name, target.skus);
+            const namedSlot = sgOnly ? "sg-package" : named?.slot;
+            return named && namedSlot && targetSlot(namedSlot, target) ? [{ target, slot: namedSlot }] : [];
+          });
+          if (namedTargets.length) {
+            slot = namedTargets[0].slot;
+            matches = namedTargets.map(({ target }) => target);
+          }
+        }
         incoming.push({
-          key: crypto.randomUUID(), file, slot: info.slot, identifier: info.identifier, issue,
+          key: crypto.randomUUID(), file, slot, identifier: info.identifier, issue,
           targetId: !issue && matches.length === 1 ? matches[0].id : "",
-          message: matches.length > 1 ? (info.slot.endsWith("main") && !key ? "Choose the package for this main image." : "Several packages match this SKU.")
+          message: matches.length > 1 ? (slot.endsWith("main") && !key ? "Choose the package for this main image." : "Several packages match this SKU.")
             : !matches.length ? "No package SKU matches this filename." : undefined,
         });
       }
