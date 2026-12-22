@@ -5,8 +5,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { MarketCode } from "./markets";
 
-export function PackageCatalogThumb({ packageId, version, market }: {
-  packageId?: string; version: number; market?: MarketCode;
+export function PackageCatalogThumb({ packageId, version, market, canOpenFolder }: {
+  packageId?: string; version: number; market?: MarketCode; canOpenFolder?: boolean;
 }) {
   const src = packageId && (market === "MY" || market === "SG") ? "/api/packages/images?" + new URLSearchParams({
     thumbnail: packageId, version: String(version), market,
@@ -39,8 +39,8 @@ export function PackageCatalogThumb({ packageId, version, market }: {
           <path d="M4 8 12 4l8 4v8l-8 4-8-4V8Zm0 0 8 4 8-4m-8 4v8m-4-14 8 4"/>
         </svg>}
     </span>
-    {showImage && loadedSrc === src && <a className="package-catalog-drive" href={src + "&open=drive"} target="_blank"
-      rel="noopener noreferrer" title="Open in Google Drive" aria-label="Open package photo in Google Drive (new tab)">
+    {canOpenFolder && showImage && loadedSrc === src && <a className="package-catalog-drive" href={src + "&open=drive"} target="_blank"
+      rel="noopener noreferrer" title="Open upload folder in Google Drive" aria-label="Open upload folder in Google Drive (new tab)">
       <span aria-hidden="true">↗</span>
     </a>}
   </span>;
