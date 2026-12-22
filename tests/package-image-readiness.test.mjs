@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { checkPackageImageFolders, packageImageError } from "../app/package-image-readiness.ts";
 import { packageImageDestination, packageImageDestinations } from "../app/package-image-destination.ts";
-import { bulkImageIdentity, packageImageSlotTarget } from "../app/package-image-markets.ts";
+import { bulkImageIdentity, matchNamedPackageImage, packageImageName, packageImageSlotTarget, packageMainImageName } from "../app/package-image-markets.ts";
 
 test("preflight deduplicates destinations and surfaces the project's Drive error", async t => {
   const responses = [
@@ -65,4 +65,21 @@ test("Mizino still requires a project for its separate upload folders", () => {
   for (const { project, folder } of destinations) {
     assert.equal(packageImageDestination(store, "MY", project), folder);
   }
+});
+
+test("Drive package photo names contain the package name, listing SKU and upload date", () => {
+  assert.equal(packageImageName("PackageA", "SKUcode", "2026-12-22", "png", "MY"),
+    "PackageA_SKUcode_2026-12-22.png");
+  const name = packageImageName("N 1/2", "SHOPEE_SKU.B", "2026-12-22", "jpg", "SG");
+  assert.equal(name, "SG_N 1 2_SHOPEE_SKU.B_2026-12-22.jpg");
+  assert.deepEqual(matchNamedPackageImage(name, "N 1/2", ["FIRST", "SHOPEE_SKU.B"]),
+    { sku: "SHOPEE_SKU.B", slot: "sg-package" });
+  assert.deepEqual(matchNamedPackageImage("N 1 2_SHOPEE_SKU.B_2026-12-22_SG.jpg", "N 1/2", ["SHOPEE_SKU.B"]),
+    { sku: "SHOPEE_SKU.B", slot: "sg-package" });
+  assert.deepEqual(matchNamedPackageImage("SG_PackageA_SKU_2026-12-22.png", "SG_PackageA", ["SKU"]),
+    { sku: "SKU", slot: "package" });
+  assert.equal(matchNamedPackageImage(name, "Other package", ["SHOPEE_SKU.B"]), null);
+  assert.equal(packageImageName("食补配套".repeat(50), "MY-SKU", "2026-12-22", "png", "MY"),
+    "食补配套".repeat(20) + "_MY-SKU_2026-12-22.png");
+  assert.equal(packageMainImageName("2026-12-21", "jpg", "SG"), "2026-12-21 SG MAIN.jpg");
 });

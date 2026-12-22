@@ -8,10 +8,10 @@ import { getChatGPTUser } from "../../../chatgpt-auth";
 import { canAccessModule, canAccessStore } from "../../../module-access";
 import { canOpenDashboardUpload } from "../../../package-folder-shortcut";
 import { packageImageExtensions, packageImageIssue, packageImageMaxBytes } from "../../../package-image-validation";
-import { packageImageDestination, packageImageDestinations, packageImageName } from "../../../package-image-destination";
+import { packageImageDestination, packageImageDestinations } from "../../../package-image-destination";
 
 import { marketDate, priceMarket } from "../../../markets";
-import { bulkImageIdentity, imageListingKey, packageImageMarkets, packageMainImageDate } from "../../../package-image-markets";
+import { bulkImageIdentity, imageListingKey, matchNamedPackageImage, packageImageMarkets, packageImageName, packageMainImageDate, packageMainImageName } from "../../../package-image-markets";
 
 const requestLimit = 2 * packageImageMaxBytes + 100_000;
 
@@ -192,6 +192,12 @@ export async function POST(request: Request) {
   if (selectedSku && !findSku(selectedSku)) {
     return Response.json({ error: "The selected SKU changed. Reload the list and match the image again." }, { status: 409 });
   }
+  const metadata = row.version.calculatorSettings?._packageMetadata;
+  const packageName = metadata && typeof metadata === "object" && "name" in metadata &&
+    typeof metadata.name === "string" && metadata.name.trim() ? metadata.name : row.package.name;
+  const uploadDate = marketDate("MY");
+  const filenameMarket = markets.length === 2 ? market : "MY";
+  const listingSkus = listings.map(listing => listing.sku);
   const files: { kind: "main" | "package"; image: File; name: string }[] = [];
   for (const kind of ["main", "package"] as const) {
     const image = form?.get(kind);
@@ -200,10 +206,16 @@ export async function POST(request: Request) {
     const issue = await packageImageIssue(image).catch(() => "The image could not be read.");
     if (issue) return Response.json({ error: issue }, { status: image.size >= packageImageMaxBytes ? 413 : 400 });
     const extension = packageImageExtensions[image.type as keyof typeof packageImageExtensions];
-    const label = kind === "main" ? (packageMainImageDate(image.name) ?? marketDate(market))
-      : (findSku(selectedSku || bulkImageIdentity(image.name, kind, false).identifier) ?? listings[0]?.sku);
-    if (!label) return Response.json({ error: "This package version has no Listing SKU." }, { status: 422 });
-    files.push({ kind, image, name: packageImageName(label, kind, extension, markets.length === 2 ? market : "MY") });
+    if (kind === "main") {
+      const date = packageMainImageDate(image.name) ?? marketDate(market);
+      files.push({ kind, image, name: packageMainImageName(date, extension, filenameMarket) });
+      continue;
+    }
+    const sku = findSku(selectedSku || bulkImageIdentity(image.name, kind, false).identifier)
+      ?? matchNamedPackageImage(image.name, packageName, listingSkus)?.sku
+      ?? listingSkus[0];
+    if (!sku) return Response.json({ error: "This package version has no Listing SKU." }, { status: 422 });
+    files.push({ kind, image, name: packageImageName(packageName, sku, uploadDate, extension, market) });
   }
   if (!files.length) return new Response(null, { status: 400 });
   try {

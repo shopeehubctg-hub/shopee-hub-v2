@@ -51,3 +51,35 @@ export function bulkImageIdentity(fileName: string, kind: PackageImageKind, sgOn
     identifier: namedMain ? "" : (legacy?.packageName ?? fileName.replace(/\.[^.]+$/,"")).trim(),
   };
 }
+
+type ImageExtension = "jpg" | "png" | "webp";
+
+function imageNameSegment(label: string, fallback: string, limit: number) {
+  const safe = label.replace(/[\\/\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  return Array.from(safe || fallback).slice(0, limit).join("").trimEnd();
+}
+
+function packageImageNamePrefix(packageName: string, sku: string) {
+  return `${imageNameSegment(packageName, "Package", 80)}_${imageNameSegment(sku, "SKU", 150)}`;
+}
+
+export function packageImageName(packageName: string, sku: string, uploadDate: string, extension: ImageExtension, market: PackageImageMarket) {
+  return `${market === "SG" ? "SG_" : ""}${packageImageNamePrefix(packageName, sku)}_${uploadDate}.${extension}`;
+}
+
+export function packageMainImageName(date: string, extension: ImageExtension, market: PackageImageMarket) {
+  return `${date}${market === "SG" ? " SG" : ""} MAIN.${extension}`;
+}
+
+export function matchNamedPackageImage(fileName: string, packageName: string, skus: readonly string[]) {
+  const match = /^(.*)_\d{4}-\d{2}-\d{2}(_SG)?\.(?:jpe?g|png|webp)$/i.exec(fileName);
+  if (!match) return null;
+  const prefix = imageListingKey(match[1]);
+  const matchingSkus = skus.flatMap(sku => {
+    const base = imageListingKey(packageImageNamePrefix(packageName, sku));
+    if (prefix === base) return [{ sku, slot: match[2] ? "sg-package" : "package" } as const];
+    if (!match[2] && prefix === "SG_" + base) return [{ sku, slot: "sg-package" } as const];
+    return [];
+  });
+  return matchingSkus.length === 1 ? matchingSkus[0] : null;
+}
