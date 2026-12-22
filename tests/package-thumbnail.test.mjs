@@ -24,7 +24,7 @@ const pixel=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR
 function fixture(options={}){
   const f={module:true,store:true,tokens:0,assets:0,reads:0,...options};
   const results=[
-    [{active:true,tenantId:"tenant"}],
+    [{active:true,tenantId:"tenant",role:"superadmin",canOpenDashboardUpload:false,...f.member}],
     [{storeId:"store",name:"Store",status:"active"}],
     [{id:"published",version:2,sync:"synced",settings:{}}],
   ];
@@ -70,9 +70,12 @@ test("proxy rejects incorrect image bytes and streamed downloads at the size lim
   }
 });
 
-test("the Drive shortcut redirects to the displayed photo only after the same authorization gates", async () => {
+test("the Drive shortcut redirects to the authorized upload folder for the displayed photo", async () => {
   for (const [options, version, market, email] of [
     [{}, "2", "MY", null],
+    [{member:{active:false}}, "2", "MY"],
+    [{member:{role:"customer",canOpenDashboardUpload:true}}, "2", "MY"],
+    [{member:{role:"manager",canOpenDashboardUpload:false}}, "2", "MY"],
     [{module:false}, "2", "MY"],
     [{store:false}, "2", "MY"],
     [{}, "1", "MY"],
@@ -89,12 +92,17 @@ test("the Drive shortcut redirects to the displayed photo only after the same au
     assert.equal(f.tokens,0);
   }
 
-  const {f,load}=fixture();
-  const response=await load("2","MY","user@example.test","drive");
-  assert.equal(response.status,302);
-  assert.equal(response.headers.get("location"),"https://drive.google.com/file/d/file-1/view");
-  assert.equal(response.headers.get("cache-control"),"private, no-store");
-  assert.equal(response.headers.get("referrer-policy"),"no-referrer");
-  assert.equal(f.tokens,0);
-  assert.equal(f.assets,0);
+  for (const member of [{role:"superadmin"}, {role:"manager",canOpenDashboardUpload:true}]) {
+    const {f,load}=fixture({member});
+    const response=await load("2","MY","user@example.test","drive");
+    assert.equal(response.status,302);
+    assert.equal(response.headers.get("location"),"https://drive.google.com/drive/folders/allowed-folder");
+    assert.equal(response.headers.get("cache-control"),"private, no-store");
+    assert.equal(response.headers.get("referrer-policy"),"no-referrer");
+    assert.equal(f.tokens,0);
+    assert.equal(f.assets,0);
+  }
+
+  const {load}=fixture({member:{role:"customer"}});
+  assert.equal((await load()).status,200);
 });

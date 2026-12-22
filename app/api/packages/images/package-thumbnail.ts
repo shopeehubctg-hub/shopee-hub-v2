@@ -4,6 +4,7 @@ import { getDb } from "../../../../db";
 import { customerUsers, packagePrices, packages, packageVersions, stores, tenants } from "../../../../db/schema";
 import { packageDriveTenant, packageDriveUploadsEnabled, packageImageDriveToken } from "../image-drive";
 import { canAccessModule, canAccessStore } from "../../../module-access";
+import { canOpenDashboardUpload } from "../../../package-folder-shortcut";
 import { packageImageDestination } from "../../../package-image-destination";
 import { packageImageIssue, packageImageMaxBytes } from "../../../package-image-validation";
 import { isMarket, priceMarket } from "../../../markets";
@@ -35,9 +36,9 @@ async function readImage(response: Response, mimeType: string) {
 }
 
 export async function packageThumbnail(request: Request, email: string | undefined, packageId: string, query: URLSearchParams) {
-  const openDrive = query.get("open") === "drive";
-  const missing = openDrive
-    ? () => new Response("Package photo is unavailable.", { status: 404, headers })
+  const openUploadFolder = query.get("open") === "drive";
+  const missing = openUploadFolder
+    ? () => new Response("Dashboard Upload folder unavailable.", { status: 404, headers })
     : unavailable;
   const market = query.get("market");
   const version = Number(query.get("version"));
@@ -49,7 +50,8 @@ export async function packageThumbnail(request: Request, email: string | undefin
     const [member] = await db.select().from(customerUsers)
       .where(and(eq(customerUsers.email,email.toLowerCase()),eq(customerUsers.tenantId,packageDriveTenant),
         eq(customerUsers.active,true))).limit(1);
-    if (!member || !await canAccessModule(db,member,"packages")) return missing();
+    if (!member || (openUploadFolder && !canOpenDashboardUpload(member)) ||
+        !await canAccessModule(db,member,"packages")) return missing();
 
     const [target] = await db.select({ storeId:packages.storeId, name:stores.name, status:packages.status })
       .from(packages)
@@ -87,13 +89,13 @@ export async function packageThumbnail(request: Request, email: string | undefin
         packageImageDestination({id:target.storeId,name:target.name},market,receipt.project_name)!==receipt.folder_id ||
         !/^[a-zA-Z0-9_-]{1,180}$/.test(receipt.drive_file_id)) return missing();
 
-    if (openDrive) {
+    if (openUploadFolder) {
       return new Response(null, {
         status: 302,
         headers: {
           ...headers,
           "Referrer-Policy": "no-referrer",
-          Location: `https://drive.google.com/file/d/${receipt.drive_file_id}/view`,
+          Location: "https://drive.google.com/drive/folders/" + encodeURIComponent(receipt.folder_id),
         },
       });
     }

@@ -224,8 +224,9 @@ export async function GET(request: Request) {
     if(packageId)return Response.json({error:"Package not found"},{status:404});
     return Response.json({ packages:[], source:"database", canCreate:false, canDelete:false }, { headers:{ "Cache-Control":"private, no-store" } });
   }
-  const uploadFolderShortcuts = storeId !== "all" && !packageId && membership.tenantId === packageDriveTenant &&
-    canOpenDashboardUpload(membership) && packageDriveUploadsEnabled()
+  const canOpenUploadFolder = membership.tenantId === packageDriveTenant &&
+    canOpenDashboardUpload(membership) && packageDriveUploadsEnabled();
+  const uploadFolderShortcuts = storeId !== "all" && !packageId && canOpenUploadFolder
     ? packageImageDestinations(scopedStores[0]).map(({project}) => ({
       project, href: "/api/packages/images?" + new URLSearchParams({openFolder:storeId,project}),
     }))
@@ -369,6 +370,7 @@ export async function GET(request: Request) {
   return Response.json({
     packages:calculatorReprice?result.filter(item=>item.status==="expired"||eligibleRepriceTarget(item)):result,
     uploadFolderShortcuts,
+    canOpenUploadFolder,
     environment:deploymentTarget(),
     source:"database",
     canCreate:storeId !== "all",
