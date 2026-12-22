@@ -215,7 +215,7 @@ export async function POST(request: Request) {
       ?? matchNamedPackageImage(image.name, packageName, listingSkus)?.sku
       ?? listingSkus[0];
     if (!sku) return Response.json({ error: "This package version has no Listing SKU." }, { status: 422 });
-    files.push({ kind, image, name: packageImageName(packageName, sku, uploadDate, extension, filenameMarket) });
+    files.push({ kind, image, name: packageImageName(packageName, sku, uploadDate, extension, market) });
   }
   if (!files.length) return new Response(null, { status: 400 });
   try {

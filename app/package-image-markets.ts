@@ -64,7 +64,7 @@ function packageImageNamePrefix(packageName: string, sku: string) {
 }
 
 export function packageImageName(packageName: string, sku: string, uploadDate: string, extension: ImageExtension, market: PackageImageMarket) {
-  return `${packageImageNamePrefix(packageName, sku)}_${uploadDate}${market === "SG" ? "_SG" : ""}.${extension}`;
+  return `${market === "SG" ? "SG_" : ""}${packageImageNamePrefix(packageName, sku)}_${uploadDate}.${extension}`;
 }
 
 export function packageMainImageName(date: string, extension: ImageExtension, market: PackageImageMarket) {
@@ -75,7 +75,11 @@ export function matchNamedPackageImage(fileName: string, packageName: string, sk
   const match = /^(.*)_\d{4}-\d{2}-\d{2}(_SG)?\.(?:jpe?g|png|webp)$/i.exec(fileName);
   if (!match) return null;
   const prefix = imageListingKey(match[1]);
-  const matchingSkus = skus.filter(sku => imageListingKey(packageImageNamePrefix(packageName, sku)) === prefix);
-  if (matchingSkus.length !== 1) return null;
-  return { sku: matchingSkus[0], slot: match[2] ? "sg-package" : "package" } as const;
+  const matchingSkus = skus.flatMap(sku => {
+    const base = imageListingKey(packageImageNamePrefix(packageName, sku));
+    if (prefix === base) return [{ sku, slot: match[2] ? "sg-package" : "package" } as const];
+    if (!match[2] && prefix === "SG_" + base) return [{ sku, slot: "sg-package" } as const];
+    return [];
+  });
+  return matchingSkus.length === 1 ? matchingSkus[0] : null;
 }

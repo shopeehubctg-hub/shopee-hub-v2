@@ -22,7 +22,7 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
   {...schedule('MY','campaign','2027-01-25'),effectiveFrom:'2027-01-24',sellingPrice:65},
  ],calculatorSettings:{_pricingMode:'split_normal',_normalMonthlyRule:{schema:1,prices:{MY:{early:{originalPrice:100,sellingPrice:90},late:{originalPrice:100,sellingPrice:80}}}}}}),...Array.from({length:30},(_,i)=>base(`Extra ${i}`))];
  const writes=[];
- globalThis.fetch=async(url,options={})=>{if(options.method){writes.push({url,body:JSON.parse(options.body)});return {ok:true,json:async()=>({packageCount:1,rowCount:1,signature:'s'})};}const all=new URL(url,'https://local.test').searchParams.get('storeId')==='all';return {ok:true,json:async()=>({source:'database',canExportKits:true,canDelete:true,packages:all?[
+ globalThis.fetch=async(url,options={})=>{if(options.method){writes.push({url,body:JSON.parse(options.body)});return {ok:true,json:async()=>({packageCount:1,rowCount:1,signature:'s'})};}const all=new URL(url,'https://local.test').searchParams.get('storeId')==='all';return {ok:true,json:async()=>({source:'database',environment:'staging',canExportKits:true,canDelete:true,packages:all?[
   base('s1',{name:'Shared Package',storeId:'first',storeName:'First Store',priceSchedules:[schedule('MY','non_campaign',null),schedule('MY','campaign',null),{...schedule('MY','campaign',null),sellingPrice:70}]}),
   base('s2',{name:'Shared Package',storeId:'second',storeName:'Second Store',status:'expired'}),
   base('s3',{name:'Another Package',storeId:'first',storeName:'First Store'}),
@@ -34,13 +34,37 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  const named=label=>doc.querySelector(`[aria-label="${label}"]`);
  const card=name=>[...doc.querySelectorAll('.package-card')].find(c=>c.querySelector('h3')?.textContent===name);
  try {
- await act(async()=>root.render(React.createElement(PackageControl,{storeId:'store',storeName:'Store'})));
+ await act(async()=>root.render(React.createElement(PackageControl,{storeId:'store',storeName:'Store',staging:true})));
  assert.equal(doc.querySelectorAll('.package-card').length,30);
  assert.equal(card('Long').querySelector('.package-catalog-inventory li b').textContent,'INV');
  assert.match(card('Long').querySelector('.package-catalog-inventory li').textContent,/×2/);
  assert.equal(card('Long').querySelectorAll('[aria-label="Listing SKUs"] b').length,4);
  assert.equal(card('Long').querySelector('[aria-label="View details for Long"]'),null);
  assert.equal(card('Long').querySelector('.version-history'),null);
+
+ await act(async()=>{await new Promise(resolve=>setTimeout(resolve,0));});
+ const photo=named('Enlarge image for Long');
+ const preview=named('Package image for Long');
+ preview.showModal=()=>{preview.open=true;};
+ preview.close=()=>{preview.open=false;preview.dispatchEvent(new dom.window.Event('close'));};
+ assert.equal(photo.disabled,true);
+ assert.equal(preview.querySelector('img'),null);
+ await act(async()=>photo.querySelector('img').dispatchEvent(new dom.window.Event('load')));
+ await act(async()=>photo.click());
+ assert.equal(preview.open,true);
+ assert.equal(preview.querySelector('img').getAttribute('src'),photo.querySelector('img').getAttribute('src'));
+ await act(async()=>preview.querySelector('img').click());
+ assert.equal(preview.open,true,'clicking the photo keeps the preview open');
+ await act(async()=>preview.click());
+ assert.equal(preview.open,false);
+ assert.equal(preview.querySelector('img'),null);
+ await act(async()=>photo.click());
+ await act(async()=>named('Close image preview').click());
+ assert.equal(preview.open,false);
+ const missingPhoto=named('Enlarge image for Legacy');
+ await act(async()=>missingPhoto.querySelector('img').dispatchEvent(new dom.window.Event('error')));
+ assert.equal(named('Enlarge image for Legacy'),null);
+
  const scheduledDates=card('Scheduled').querySelector('.package-catalog-market-detail');
  assert.match(scheduledDates.textContent,/Normal 1–151–15 Jan 2027.*Normal 16–end16–31 Jan 2027/);
  assert.match(scheduledDates.textContent,/Campaign29 Dec 2026–1 Jan 2027 · 24–25 Jan 2027/);

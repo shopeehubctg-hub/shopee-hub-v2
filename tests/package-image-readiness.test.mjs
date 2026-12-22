@@ -71,9 +71,13 @@ test("Drive package photo names contain the package name, listing SKU and upload
   assert.equal(packageImageName("PackageA", "SKUcode", "2026-12-22", "png", "MY"),
     "PackageA_SKUcode_2026-12-22.png");
   const name = packageImageName("N 1/2", "SHOPEE_SKU.B", "2026-12-22", "jpg", "SG");
-  assert.equal(name, "N 1 2_SHOPEE_SKU.B_2026-12-22_SG.jpg");
+  assert.equal(name, "SG_N 1 2_SHOPEE_SKU.B_2026-12-22.jpg");
   assert.deepEqual(matchNamedPackageImage(name, "N 1/2", ["FIRST", "SHOPEE_SKU.B"]),
     { sku: "SHOPEE_SKU.B", slot: "sg-package" });
+  assert.deepEqual(matchNamedPackageImage("N 1 2_SHOPEE_SKU.B_2026-12-22_SG.jpg", "N 1/2", ["SHOPEE_SKU.B"]),
+    { sku: "SHOPEE_SKU.B", slot: "sg-package" });
+  assert.deepEqual(matchNamedPackageImage("SG_PackageA_SKU_2026-12-22.png", "SG_PackageA", ["SKU"]),
+    { sku: "SKU", slot: "package" });
   assert.equal(matchNamedPackageImage(name, "Other package", ["SHOPEE_SKU.B"]), null);
   assert.equal(packageImageName("食补配套".repeat(50), "MY-SKU", "2026-12-22", "png", "MY"),
     "食补配套".repeat(20) + "_MY-SKU_2026-12-22.png");

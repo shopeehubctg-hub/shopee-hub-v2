@@ -1908,7 +1908,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
           const period=catalogPackagePeriod(item);
           return <article key={item.id} className={`package-card package-catalog-card${highlightedIds.includes(item.id)?" package-reprice-highlight":""}`} data-package-id={item.id}>
           <div className="package-catalog-card-top">
-            <PackageCatalogThumb packageId={!sampleMode&&source==="database"&&imageUploadsEnabled?item.id:undefined} version={item.version} market={selectedMarket(item)}/>
+            <PackageCatalogThumb name={item.name} packageId={!sampleMode&&source==="database"&&imageUploadsEnabled?item.id:undefined} version={item.version} market={selectedMarket(item)}/>
             <div className="package-catalog-card-identification">
               <h3>{item.name}</h3>
               <div className="package-catalog-card-meta package-catalog-secondary">
