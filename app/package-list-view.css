@@ -253,9 +253,33 @@
   margin-inline-start: auto;
   gap: 5px;
 }
+.package-catalog-photo {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.package-catalog-drive {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 44px;
+  min-height: 28px;
+  padding-inline: 5px;
+  border-radius: 6px;
+  color: var(--navy);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.package-catalog-drive:hover { background: var(--pkg-blue-tint); text-decoration: underline; }
+.package-catalog-drive:focus-visible { outline: 2px solid var(--navy); outline-offset: 1px; }
 .package-catalog-thumbnail {
   display: grid;
-  flex: 0 0 52px;
+  flex: none;
+  width: 52px;
   height: 52px;
   place-items: center;
   overflow: hidden;
@@ -558,7 +582,8 @@
 @media (max-width: 560px) {
   .package-workspace .package-catalog-card { padding: 12px; }
   .package-workspace .package-catalog-grid { gap: 8px; }
-  .package-catalog-thumbnail { flex-basis: 38px; height: 38px; }
+  .package-catalog-photo { flex-direction: column; gap: 2px; }
+  .package-catalog-thumbnail { width: 38px; height: 38px; }
   .package-catalog-card-top { gap: 4px; }
   .package-catalog-list-amount dd { font-size: 12px; }
   .package-catalog-status-badges :is(.package-status,.package-change-badge) { font-size: 9px; }
