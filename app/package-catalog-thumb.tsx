@@ -34,18 +34,24 @@ export function PackageCatalogThumb({ packageId, version, market, name }: {
   },[src,visible]);
   const showImage = visible && src && failedSrc !== src;
   return <>
-    <span ref={tile} className="package-catalog-thumbnail">
-      {showImage ? <button type="button" aria-label={`Enlarge image for ${name}`} aria-haspopup="dialog"
-        disabled={loadedSrc !== src} onClick={() => {
-          setPreview({ src, name });
-          setPreviewFailed(false);
-          dialog.current?.showModal();
-        }}>
-        <img alt="" src={src} width={56} height={56} loading="lazy" decoding="async"
-          onLoad={() => setLoadedSrc(src)} onError={() => setFailedSrc(src)}/>
-      </button> : <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.35">
-        <path d="M4 8 12 4l8 4v8l-8 4-8-4V8Zm0 0 8 4 8-4m-8 4v8m-4-14 8 4"/>
-      </svg>}
+    <span className="package-catalog-photo">
+      <span ref={tile} className="package-catalog-thumbnail">
+        {showImage ? <button type="button" aria-label={`Enlarge image for ${name}`} aria-haspopup="dialog"
+          disabled={loadedSrc !== src} onClick={() => {
+            setPreview({ src, name });
+            setPreviewFailed(false);
+            dialog.current?.showModal();
+          }}>
+          <img alt="" src={src} width={56} height={56} loading="lazy" decoding="async"
+            onLoad={() => setLoadedSrc(src)} onError={() => setFailedSrc(src)}/>
+        </button> : <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.35">
+          <path d="M4 8 12 4l8 4v8l-8 4-8-4V8Zm0 0 8 4 8-4m-8 4v8m-4-14 8 4"/>
+        </svg>}
+      </span>
+      {showImage && loadedSrc === src && <a className="package-catalog-drive" href={src + "&open=drive"} target="_blank"
+        rel="noopener noreferrer" aria-label="Open package photo in Google Drive (new tab)">
+        Drive <span aria-hidden="true">↗</span>
+      </a>}
     </span>
     {showImage && <dialog ref={dialog} className="package-image-preview" aria-label={`Package image for ${preview?.name ?? name}`}
       onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}

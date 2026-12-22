@@ -35,30 +35,34 @@ async function readImage(response: Response, mimeType: string) {
 }
 
 export async function packageThumbnail(request: Request, email: string | undefined, packageId: string, query: URLSearchParams) {
+  const openDrive = query.get("open") === "drive";
+  const missing = openDrive
+    ? () => new Response("Package photo is unavailable.", { status: 404, headers })
+    : unavailable;
   const market = query.get("market");
   const version = Number(query.get("version"));
   if (!email || !packageDriveUploadsEnabled() || !/^[a-zA-Z0-9_-]{1,160}$/.test(packageId) ||
-      !Number.isSafeInteger(version) || version < 1 || !isMarket(market)) return unavailable();
+      !Number.isSafeInteger(version) || version < 1 || !isMarket(market)) return missing();
 
   try {
     const db = await getDb();
     const [member] = await db.select().from(customerUsers)
       .where(and(eq(customerUsers.email,email.toLowerCase()),eq(customerUsers.tenantId,packageDriveTenant),
         eq(customerUsers.active,true))).limit(1);
-    if (!member || !await canAccessModule(db,member,"packages")) return unavailable();
+    if (!member || !await canAccessModule(db,member,"packages")) return missing();
 
     const [target] = await db.select({ storeId:packages.storeId, name:stores.name, status:packages.status })
       .from(packages)
       .innerJoin(stores,and(eq(stores.id,packages.storeId),eq(stores.tenantId,packages.tenantId),eq(stores.serviceStatus,"active")))
       .innerJoin(tenants,and(eq(tenants.id,packages.tenantId),eq(tenants.active,true)))
       .where(and(eq(packages.tenantId,member.tenantId),eq(packages.id,packageId),isNull(packages.deletedAt))).limit(1);
-    if (!target || !await canAccessStore(db,member,target.storeId)) return unavailable();
+    if (!target || !await canAccessStore(db,member,target.storeId)) return missing();
 
     const [latest] = await db.select({
       id:packageVersions.id, version:packageVersions.version, settings:packageVersions.calculatorSettings,
       sync:packageVersions.sheetSyncStatus,
     }).from(packageVersions).where(eq(packageVersions.packageId,packageId)).orderBy(desc(packageVersions.version)).limit(1);
-    if (!latest) return unavailable();
+    if (!latest) return missing();
     let displayed:{id:string;version:number}=latest;
     if (!latest.settings?._packageEnded && latest.sync!=="synced" && ["active","scheduled","expired"].includes(target.status)) {
       const [published]=await db.select({id:packageVersions.id,version:packageVersions.version}).from(packageVersions)
@@ -66,10 +70,10 @@ export async function packageThumbnail(request: Request, email: string | undefin
         .orderBy(desc(packageVersions.version)).limit(1);
       displayed=published??latest;
     }
-    if (displayed.version!==version) return unavailable();
+    if (displayed.version!==version) return missing();
     const markets=await db.selectDistinct({market:packagePrices.market,currency:packagePrices.currency}).from(packagePrices)
       .where(and(eq(packagePrices.packageId,packageId),eq(packagePrices.versionId,displayed.id)));
-    if (!markets.some(price=>priceMarket(price.market,price.currency)===market)) return unavailable();
+    if (!markets.some(price=>priceMarket(price.market,price.currency)===market)) return missing();
 
     const receipts=await db.execute<{folder_id:string;project_name:string;drive_file_id:string;mime_type:string;byte_size:number}>(sql`
       select distinct on (folder_id, project_name) folder_id, project_name, drive_file_id, mime_type, byte_size
@@ -77,21 +81,31 @@ export async function packageThumbnail(request: Request, email: string | undefin
       where package_version_id = ${displayed.id} and market = ${market} and kind = 'package' and uploaded_at is not null
       order by folder_id, project_name, uploaded_at desc, id desc
       limit 2`);
-    if (receipts.length!==1) return unavailable();
+    if (receipts.length!==1) return missing();
     const receipt=receipts[0];
     if (!["image/jpeg","image/png"].includes(receipt.mime_type) || receipt.byte_size>=packageImageMaxBytes ||
         packageImageDestination({id:target.storeId,name:target.name},market,receipt.project_name)!==receipt.folder_id ||
-        !/^[a-zA-Z0-9_-]{1,180}$/.test(receipt.drive_file_id)) return unavailable();
+        !/^[a-zA-Z0-9_-]{1,180}$/.test(receipt.drive_file_id)) return missing();
 
+    if (openDrive) {
+      return new Response(null, {
+        status: 302,
+        headers: {
+          ...headers,
+          "Referrer-Policy": "no-referrer",
+          Location: `https://drive.google.com/file/d/${receipt.drive_file_id}/view`,
+        },
+      });
+    }
     const token=await packageImageDriveToken();
     const response=await fetch(`https://www.googleapis.com/drive/v3/files/${receipt.drive_file_id}?alt=media&supportsAllDrives=true`,{
       headers:{Authorization:`Bearer ${token}`}, cache:"no-store", redirect:"error",
       signal:AbortSignal.any([request.signal,AbortSignal.timeout(6000)]),
     });
-    if (!response.ok || response.headers.get("content-type")?.split(";")[0]!==receipt.mime_type) return unavailable();
+    if (!response.ok || response.headers.get("content-type")?.split(";")[0]!==receipt.mime_type) return missing();
     const image=await readImage(response,receipt.mime_type);
     return image ? new Response(image,{headers:{...headers,"Content-Type":receipt.mime_type}}) : unavailable();
   } catch {
-    return unavailable();
+    return missing();
   }
 }

@@ -38,8 +38,8 @@ function fixture(options={}){
     fetch:async()=>{f.assets++;return new Response(f.bytes??pixel,{headers:{"Content-Type":"image/png"}});},
   };
   vm.runInNewContext(bundled.outputFiles[0].text,context);
-  return {f,load:(version="2",market="MY",email="user@example.test")=>context.module.exports.packageThumbnail(
-    new Request("https://stage.example.test"),email,"package-id",new URLSearchParams({version,market}),
+  return {f,load:(version="2",market="MY",email="user@example.test",open="")=>context.module.exports.packageThumbnail(
+    new Request("https://stage.example.test"),email,"package-id",new URLSearchParams({version,market,open}),
   )};
 }
 
@@ -68,4 +68,33 @@ test("proxy rejects incorrect image bytes and streamed downloads at the size lim
     const {load}=fixture({bytes});
     assert.equal((await load()).status,404);
   }
+});
+
+test("the Drive shortcut redirects to the displayed photo only after the same authorization gates", async () => {
+  for (const [options, version, market, email] of [
+    [{}, "2", "MY", null],
+    [{module:false}, "2", "MY"],
+    [{store:false}, "2", "MY"],
+    [{}, "1", "MY"],
+    [{}, "2", "SG"],
+    [{receipts:[]}, "2", "MY"],
+    [{receipts:[receipt, {...receipt, project_name:"Other"}]}, "2", "MY"],
+    [{receipts:[{...receipt, folder_id:"other-folder"}]}, "2", "MY"],
+    [{receipts:[{...receipt, drive_file_id:"../invalid"}]}, "2", "MY"],
+  ]) {
+    const {f,load}=fixture(options);
+    const response=await load(version,market,email,"drive");
+    assert.equal(response.status,404);
+    assert.equal(response.headers.get("location"),null);
+    assert.equal(f.tokens,0);
+  }
+
+  const {f,load}=fixture();
+  const response=await load("2","MY","user@example.test","drive");
+  assert.equal(response.status,302);
+  assert.equal(response.headers.get("location"),"https://drive.google.com/file/d/file-1/view");
+  assert.equal(response.headers.get("cache-control"),"private, no-store");
+  assert.equal(response.headers.get("referrer-policy"),"no-referrer");
+  assert.equal(f.tokens,0);
+  assert.equal(f.assets,0);
 });
