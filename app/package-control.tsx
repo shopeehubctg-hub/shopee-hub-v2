@@ -194,7 +194,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   const [sampleMode,setSampleMode] = useState(false);
   const [canShowSamples,setCanShowSamples] = useState(false);
   const [loadedStoreId,setLoadedStoreId] = useState("");
-  const [listState,setListState] = useState<{storeId:string;status:"loading"|"ready"|"error";error?:string}>({storeId,status:"loading"});
+  const [listState,setListState] = useState<{storeId:string;status:"loading"|"ready"|"error";error?:string;canOpenUploadFolder?:boolean}>({storeId,status:"loading"});
   const [source,setSource] = useState("");
   const [canDelete,setCanDelete] = useState(false);
   const [canExportKits,setCanExportKits] = useState(false);
@@ -387,7 +387,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       pendingInitialHistory.current = undefined;
       if(selectedHistory){const item=(data.packages??[]).find((item:PackageItem)=>item.id===selectedHistory);if(item){setHistoryOpen(selectedHistory);void requestPackageHistory(item,data.source??"",environment);}else setHistoryOpen(null);}
       setLoadedStoreId(storeId);
-      setListState({storeId,status:"ready"});
+      setListState({storeId,status:"ready",canOpenUploadFolder:data.canOpenUploadFolder===true});
       loadSucceeded=true;
       setSource(data.source ?? "");
       setCanDelete(data.canDelete === true);
@@ -1908,7 +1908,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
           const period=catalogPackagePeriod(item);
           return <article key={item.id} className={`package-card package-catalog-card${highlightedIds.includes(item.id)?" package-reprice-highlight":""}`} data-package-id={item.id}>
           <div className="package-catalog-card-top">
-            <PackageCatalogThumb packageId={!sampleMode&&source==="database"&&imageUploadsEnabled?item.id:undefined} version={item.version} market={selectedMarket(item)}/>
+            <PackageCatalogThumb name={item.name} packageId={!sampleMode&&source==="database"&&imageUploadsEnabled?item.id:undefined} version={item.version} market={selectedMarket(item)} canOpenFolder={listState.canOpenUploadFolder===true}/>
             <div className="package-catalog-card-identification">
               <h3>{item.name}</h3>
               <div className="package-catalog-card-meta package-catalog-secondary">

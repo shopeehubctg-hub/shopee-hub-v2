@@ -24,7 +24,7 @@ const pixel=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR
 function fixture(options={}){
   const f={module:true,store:true,tokens:0,assets:0,reads:0,...options};
   const results=[
-    [{active:true,tenantId:"tenant"}],
+    [{active:true,tenantId:"tenant",role:"superadmin",canOpenDashboardUpload:false,...f.member}],
     [{storeId:"store",name:"Store",status:"active"}],
     [{id:"published",version:2,sync:"synced",settings:{}}],
   ];
@@ -38,8 +38,8 @@ function fixture(options={}){
     fetch:async()=>{f.assets++;return new Response(f.bytes??pixel,{headers:{"Content-Type":"image/png"}});},
   };
   vm.runInNewContext(bundled.outputFiles[0].text,context);
-  return {f,load:(version="2",market="MY",email="user@example.test")=>context.module.exports.packageThumbnail(
-    new Request("https://stage.example.test"),email,"package-id",new URLSearchParams({version,market}),
+  return {f,load:(version="2",market="MY",email="user@example.test",open="")=>context.module.exports.packageThumbnail(
+    new Request("https://stage.example.test"),email,"package-id",new URLSearchParams({version,market,open}),
   )};
 }
 
@@ -68,4 +68,41 @@ test("proxy rejects incorrect image bytes and streamed downloads at the size lim
     const {load}=fixture({bytes});
     assert.equal((await load()).status,404);
   }
+});
+
+test("the Drive shortcut redirects to the authorized upload folder for the displayed photo", async () => {
+  for (const [options, version, market, email] of [
+    [{}, "2", "MY", null],
+    [{member:{active:false}}, "2", "MY"],
+    [{member:{role:"customer",canOpenDashboardUpload:true}}, "2", "MY"],
+    [{member:{role:"manager",canOpenDashboardUpload:false}}, "2", "MY"],
+    [{module:false}, "2", "MY"],
+    [{store:false}, "2", "MY"],
+    [{}, "1", "MY"],
+    [{}, "2", "SG"],
+    [{receipts:[]}, "2", "MY"],
+    [{receipts:[receipt, {...receipt, project_name:"Other"}]}, "2", "MY"],
+    [{receipts:[{...receipt, folder_id:"other-folder"}]}, "2", "MY"],
+    [{receipts:[{...receipt, drive_file_id:"../invalid"}]}, "2", "MY"],
+  ]) {
+    const {f,load}=fixture(options);
+    const response=await load(version,market,email,"drive");
+    assert.equal(response.status,404);
+    assert.equal(response.headers.get("location"),null);
+    assert.equal(f.tokens,0);
+  }
+
+  for (const member of [{role:"superadmin"}, {role:"manager",canOpenDashboardUpload:true}]) {
+    const {f,load}=fixture({member});
+    const response=await load("2","MY","user@example.test","drive");
+    assert.equal(response.status,302);
+    assert.equal(response.headers.get("location"),"https://drive.google.com/drive/folders/allowed-folder");
+    assert.equal(response.headers.get("cache-control"),"private, no-store");
+    assert.equal(response.headers.get("referrer-policy"),"no-referrer");
+    assert.equal(f.tokens,0);
+    assert.equal(f.assets,0);
+  }
+
+  const {load}=fixture({member:{role:"customer"}});
+  assert.equal((await load()).status,200);
 });
