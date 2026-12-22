@@ -49,8 +49,8 @@ export function PackageCatalogThumb({ packageId, version, market, name }: {
         </svg>}
       </span>
       {showImage && loadedSrc === src && <a className="package-catalog-drive" href={src + "&open=drive"} target="_blank"
-        rel="noopener noreferrer" aria-label="Open package photo in Google Drive (new tab)">
-        Drive <span aria-hidden="true">↗</span>
+        rel="noopener noreferrer" title="Open in Google Drive" aria-label="Open package photo in Google Drive (new tab)">
+        <span aria-hidden="true">↗</span>
       </a>}
     </span>
     {showImage && <dialog ref={dialog} className="package-image-preview" aria-label={`Package image for ${preview?.name ?? name}`}
