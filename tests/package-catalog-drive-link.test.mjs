@@ -41,6 +41,9 @@ test("Drive appears by a loaded photo and follows the selected market and versio
     assert.equal(link().getAttribute("href"), "/api/packages/images?thumbnail=package-id&version=1&market=MY&open=drive");
     assert.equal(link().target, "_blank");
     assert.equal(link().rel, "noopener noreferrer");
+    assert.equal(link().title, "Open in Google Drive");
+    assert.equal(link().getAttribute("aria-label"), "Open package photo in Google Drive (new tab)");
+    assert.equal(link().textContent.trim(), "↗");
 
     await act(async () => root.render(React.createElement(PackageCatalogThumb, {
       packageId: "package-id", version: 2, market: "SG", name: "Package A",
