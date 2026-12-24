@@ -1,21 +1,63 @@
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../../../db";
 import { parseBrandIpCaseBatch } from "../../brand-ip-case-import";
 import { deploymentTarget } from "../../deployment-isolation";
 import { permissionManagement } from "../../permission-management";
-import { fakeSellerHistoryTenant } from "../../fake-seller-history";
+import { customerUsers, tenants } from "../../../db/schema";
+import { getChatGPTUser } from "../../chatgpt-auth";
+import { canAccessModule } from "../../module-access";
+import { dbStoreAccessIds } from "../../store-access";
 
 export const dynamic = "force-dynamic";
+const reportTenant = "j-packaging";
 const json = (body: unknown, status = 200) => Response.json(body, {
   status, headers: { "Cache-Control": "private, no-store" },
 });
 
+export async function GET(request: Request) {
+  try {
+    if (deploymentTarget() === "local") return json({ error: "Report unavailable." }, 404);
+    const user = await getChatGPTUser();
+    if (!user) return json({ error: "Authentication required." }, 401);
+    const requestedStore = new URL(request.url).searchParams.get("storeId");
+    if (!requestedStore || requestedStore.length > 200) return json({ error: "Select a store." }, 400);
+    const db = await getDb();
+    const [member] = await db.select({
+      id: customerUsers.id, tenantId: customerUsers.tenantId, role: customerUsers.role,
+      active: customerUsers.active, moduleAccessMode: customerUsers.moduleAccessMode,
+    }).from(customerUsers)
+      .innerJoin(tenants, and(eq(tenants.id, customerUsers.tenantId), eq(tenants.active, true)))
+      .where(and(eq(customerUsers.email, user.email.toLowerCase()), eq(customerUsers.active, true))).limit(1);
+    if (!member || !await canAccessModule(db, member, "protection")) return json({ error: "Report access denied." }, 403);
+
+    const allowed = await dbStoreAccessIds(db, member);
+    if (requestedStore !== "all" && !allowed.has(requestedStore)) return json({ error: "Store access denied." }, 403);
+    if (member.tenantId !== reportTenant || !allowed.size) return json({ cases: [], canImportCaseStatus: false });
+    const visible = requestedStore === "all" ? [...allowed] : [requestedStore];
+    const cases = await db.execute(sql`
+      select c.case_id as "caseId", coalesce(s.display_name,s.name) as "storeName", c.brand,c.project,c.status,
+        (c.created_at at time zone 'Asia/Kuala_Lumpur')::date::text as "createdOn",
+        (c.source_updated_at at time zone 'Asia/Kuala_Lumpur')::date::text as "updatedOn",
+        c.registration_no as "registrationNo",c.seller_count as "sellerCount",c.listing_count as "listingCount",
+        c.approved_listings as "approvedListings"
+      from private.brand_ip_case_summaries c
+      join public.stores s on s.tenant_id=c.tenant_id and s.id=c.store_id and s.service_status<>'ended'
+      where c.tenant_id=${member.tenantId} and c.store_id in (${sql.join(visible.map(id => sql`${id}`), sql`, `)})
+      order by c.created_at desc,c.case_id desc limit 5001
+    `);
+    if (cases.length > 5000) return json({ error: "Too many cases. Select an individual store." }, 422);
+    return json({ cases, canImportCaseStatus: member.role === "superadmin" });
+  } catch {
+    return json({ error: "Brand IP case statuses could not load." }, 503);
+  }
+}
+
 export async function POST(request: Request) {
   try {
-    if (deploymentTarget() !== "staging") return json({ error: "Import unavailable." }, 404);
+    if (deploymentTarget() === "local") return json({ error: "Import unavailable." }, 404);
     const access = await permissionManagement(request);
     if ("error" in access) return access.error;
-    if (!access.isSuperAdmin || access.member.tenant_id !== fakeSellerHistoryTenant || !access.grantableModules.includes("protection"))
+    if (!access.isSuperAdmin || access.member.tenant_id !== reportTenant || !access.grantableModules.includes("protection"))
       return json({ error: "Brand IP import access denied." }, 403);
     const text = await request.text();
     const batch = text.length <= 180000 ? parseBrandIpCaseBatch(JSON.parse(text || "null")) : null;
