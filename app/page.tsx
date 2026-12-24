@@ -3,7 +3,6 @@ import {CalculatorCountryAvailability} from "./calculator-country-availability";
 import {SidebarNavigation} from "./sidebar-navigation";
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FakeSellerCase } from "./fake-seller-report";
 import {calculatorEntries,readBatchSession,writeBatchSession,type CalculatorBatch} from "./calculator-batch-entry";
 import type { PackagePrefill } from "./calculator-types";
 import { storeSnapshots } from "./store-snapshots";
@@ -29,7 +28,7 @@ import { FeatureAnnouncementDialog } from "./feature-announcement-dialog";
 const PackageControl=lazy(()=>import("./package-control").then(module=>({default:module.PackageControl})));
 const PriceCalculator=lazy(()=>import("./price-calculator").then(module=>({default:module.PriceCalculator})));
 const DesignChecker=lazy(()=>import("./design-checker").then(module=>({default:module.DesignChecker})));
-const FakeSellerReport=lazy(()=>import("./fake-seller-report").then(module=>({default:module.FakeSellerReport})));
+const BrandIpCaseReport=lazy(()=>import("./brand-ip-case-report").then(module=>({default:module.BrandIpCaseReport})));
 const PermissionSettings=lazy(()=>import("./permission-settings").then(module=>({default:module.PermissionSettings})));
 const LiveCalendar=lazy(()=>import("./live-calendar").then(module=>({default:module.LiveCalendar})));
 const AccountPanel=lazy(()=>import("./account-panel").then(module=>({default:module.AccountPanel})));
@@ -37,7 +36,7 @@ const OverviewStoreSales=lazy(()=>import("./overview-store-sales").then(module=>
 const OverviewSales=lazy(()=>import("./overview-sales").then(module=>({default:module.OverviewSales})));
 const LateShipmentOrders=lazy(()=>import("./late-shipment-orders").then(module=>({default:module.LateShipmentOrders})));
 const PaymentGateway=lazy(()=>import("./payment-gateway").then(module=>({default:module.PaymentGateway})));
-const SNAPSHOT_SECTIONS=new Set(["overview","advertising","actions","calculator","health","protection"]);
+const SNAPSHOT_SECTIONS=new Set(["overview","advertising","actions","calculator","health"]);
 
 import {StoreProjectSelector} from "./store-project-selector";
 
@@ -397,7 +396,6 @@ export default function Home() {
   const isStaging=stagingPreview||shellData?.environment==="staging";
   const staticSnapshot = !isStaging&&store ? storeSnapshots[store.sourceName ?? store.name] : null;
   const live = data?.snapshot?.payload ?? staticSnapshot ?? {};
-  const stagingSnapshotUnavailable=isStaging&&section==="protection"&&(!data?.snapshot||!Array.isArray(live.fakeSellerCases)||!live.fakeSellerCases.length);
   const adsBase = data?.adPerformance?.length ? { ...unavailableAdvertising, ...(live.advertising ?? {}) } : unavailableAdvertising;
   const relevantDailyAds = data?.adPerformance ?? [];
   const availableAdDates = [...new Set(relevantDailyAds.map(row=>row.date))].sort((a,b)=>b.localeCompare(a));
@@ -450,7 +448,6 @@ export default function Home() {
   const generatedTopUpAction = buildTopUpAction(adFunds, store?.name ?? "Selected store", { projectGroupHref:store?.contacts[0]?.href });
   const visibleClientActionsBase = [...driveActions, ...clientActions];
   const visibleClientActions = generatedTopUpAction ? [generatedTopUpAction, ...visibleClientActionsBase.filter((action:ClientAction)=>action.type !== "Top-up" || !action.generated)] : visibleClientActionsBase;
-  const fakeSellerCases = Array.isArray(live.fakeSellerCases) ? live.fakeSellerCases as FakeSellerCase[] : isStaging?[]:undefined;
   const showStoreHealth = section === "overview" && canOpenOverview && Boolean(storeId) && allowedSections.includes("health");
   const canViewLeaderboard = salesOverview && allowedSections.includes("overview_leaderboard");
   const showPaymentInsights = salesOverview && allowedSections.includes("overview_payment_gateway");
@@ -516,7 +513,7 @@ export default function Home() {
       </header>}
 
       <DashboardModuleBoundary key={section}><Suspense fallback={<ModuleLoading/>}>
-      {needsModuleData&&!storeId?<div className="card" role="status">No stores are available. Select or add a store to view this module.</div>:!moduleReady?(currentModule?.error?<div className="card" role="alert"><p>{currentModule.error}</p><button type="button" onClick={()=>setModuleRetry(value=>value+1)}>Retry module</button></div>:<ModuleLoading/>):stagingSnapshotUnavailable?<div className="card" role="status"><h2>No data</h2><p>No Staging snapshot is available for this store.</p></div>:<>
+      {needsModuleData&&!storeId?<div className="card" role="status">No stores are available. Select or add a store to view this module.</div>:!moduleReady?(currentModule?.error?<div className="card" role="alert"><p>{currentModule.error}</p><button type="button" onClick={()=>setModuleRetry(value=>value+1)}>Retry module</button></div>:<ModuleLoading/>):<>
       {section === "overview" && <div className="overview-flow">
         <div className={`overview-performance${canViewSales && (regionReport || showStoreHealth || canViewLeaderboard) ? " has-rail" : ""}`}>
           {canViewSales && <div id="overview-sales" tabIndex={-1}>
@@ -540,7 +537,8 @@ export default function Home() {
       {section==="packages" && <div className="page"><PackageControl canTrackPackageUpdates={canTrackPackageUpdates} key={packageActivityId ?? "packages"} initialHistoryId={packageActivityId} draftOwner={shellData?.user.email} calculatorBatch={calculatorBatch?.owner===shellData?.user.email && calculatorBatch?.storeId===storeId ? calculatorBatch : null} onCalculatorExit={closeCalculatorBatch} highlightedIds={highlightedPackageIds} staging={isStaging} storePlatform={store?.platform} allowSamplePreview={data.access?.role==="superadmin"} storeId={storeSelectionMade?storeId:""} storeName={!storeSelectionMade?"No Store Selected":allStoresSelected?"All Accessible Stores":(store?.name ?? "Selected Store")} prefills={packagePrefills} standaloneCreate={standalonePackageCreate} draftStorageKey={packageDraftKey ? `package-draft:${packageDraftKey}` : undefined} onPrefillsAccepted={()=>setPackagePrefills([])} /></div>}
       {section==="calculator" && <div className="page" aria-label="Price Calculator"><CalculatorCountryAvailability platform={allStoresSelected?undefined:store?.platform} onOpenPackages={allowedSections.includes("packages")?()=>setSection("packages"):undefined}><PriceCalculator onPricesUpdated={finishPriceUpdate} staging={isStaging} storeId={allStoresSelected?"":store?.id??""} storeName={allStoresSelected?"":(store?.name??"")} productProfile={allStoresSelected?null:data?.productProfile} platformVoucher={allStoresSelected?null:data?.platformVoucher??null} coFundVouchers={allStoresSelected?[]:data?.coFundVouchers} coFundVerified={data?.coFundVerified} coFundObservedAt={data?.coFundObservedAt} onCreatePackages={openPackageDraft} /></CalculatorCountryAvailability></div>}
       {section==="design" && <div className="page"><DesignChecker key={storeId} storeId={storeId}/></div>}
-      {section==="protection" && <div className="page"><FakeSellerReport storeName={store?.name ?? "Selected store"} allStores={allStoresSelected} cases={fakeSellerCases}/></div>}
+      {section==="protection" && <div className="page"><BrandIpCaseReport key={storeId} storeId={storeId}
+        storeName={allStoresSelected ? "All Stores" : store?.name ?? "Selected store"} refreshKey={dataRevision}/></div>}
       {section==="permissions" && data?.access?.canManagePermissions && <div className="page"><PermissionSettings staging={isStaging} accountSetupPreview initialEnabledModules={data.access.clientEnabledModules} onStoreChanged={()=>load(storeId && storeId!=="all" ? storeId : undefined,true)}/></div>}
       {section==="account" && data?.access?.role==="superadmin" && <div className="page"><AccountPanel /></div>}
       {section==="live_sales_monitor" && (canWatchCast
