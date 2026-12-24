@@ -58,7 +58,32 @@ export type FakeSellerHistoryCase = {
   observedOn: string | null;
   registrations: FakeSellerRegistration[];
   links: FakeSellerHistoryLink[];
+  storeId?: string | null;
+  summary?: { sellers: number; listings: number; approved: number; rejected: number };
 };
+
+export type BrandIpCaseSummary = Omit<FakeSellerHistoryCase, "links" | "storeName" | "storeId"> & { storeId: string };
+
+// An imported Case ID has a canonical store owner. Retain legacy listing evidence
+// only when it belongs to that same store and is already visible to the viewer.
+export function mergeBrandIpCaseSummaries(legacy: FakeSellerHistoryCase[], summaries: BrandIpCaseSummary[],
+  visibleStores: ReadonlyMap<string, string>) {
+  const importedIds = new Set(summaries.map(item => item.caseId));
+  const legacyByCase = new Map(legacy.map(item => [JSON.stringify([item.caseId, item.storeId]), item]));
+  const summariesInScope = summaries.flatMap(item => {
+    const storeName = visibleStores.get(item.storeId);
+    if (storeName === undefined) return [];
+    const links = legacyByCase.get(JSON.stringify([item.caseId, item.storeId]))?.links ?? [];
+    return [{ ...item, storeName, links }];
+  });
+  return [...legacy.filter(item => !importedIds.has(item.caseId)), ...summariesInScope].sort((a,b) =>
+    (b.createdOn ?? "").localeCompare(a.createdOn ?? "") || b.caseId.localeCompare(a.caseId, undefined, { numeric: true }));
+}
+
+export function caseReportCounts(item: FakeSellerHistoryCase) {
+  if (item.summary) return { ...item.summary, unknown: 0 };
+  return { sellers: reportedSellerCount(item.links), listings: item.links.length, ...reportedListingApprovals(item.links) };
+}
 
 export function reportedListingApprovals(links: readonly Pick<FakeSellerHistoryLink, "reviewStatus">[]) {
   let approved = 0;

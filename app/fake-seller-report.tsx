@@ -2,15 +2,17 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { marketDate } from "./markets";
-import { reportedListingApprovals, reportedSellerCount, reportedShop, trademarkExpiry,
+import { caseReportCounts, reportedSellerCount, reportedShop, trademarkExpiry,
   type FakeSellerHistoryCase, type FakeSellerHistoryLink, type FakeSellerRegistration } from "./fake-seller-history";
 import { FakeSellerTrademarkSettings } from "./fake-seller-trademark-settings";
+import { brandIpStatuses } from "./brand-ip-case-import";
+import { BrandIpCaseImport } from "./brand-ip-case-import-panel";
 import "./fake-seller-report.css";
 
 const statusTone: Record<string, string> = {
   Approved: "approved", "Partially Approved": "partial", Rejected: "rejected", "Under Review": "review",
 };
-const caseStatuses = ["Approved", "Partially Approved", "Rejected", "Under Review"];
+const caseStatuses = brandIpStatuses;
 const listingStatus = (link: FakeSellerHistoryLink) => link.reviewStatus ?? (link.pendingDetails ? "Pending" : "Unavailable");
 
 const caseKey = (item: FakeSellerHistoryCase) => JSON.stringify([item.caseId,item.brand,item.storeName]);
@@ -72,7 +74,7 @@ const dateLabel = (value: string) => new Intl.DateTimeFormat("en-MY", {
   day: "2-digit", month: "short", year: "numeric", timeZone: "UTC",
 }).format(new Date(value + "T00:00:00Z"));
 
-type Report = { kind: "loading" } | { kind: "ready"; cases: FakeSellerHistoryCase[]; assignedRegistrations: FakeSellerRegistration[] } | { kind: "error"; message: string };
+type Report = { kind: "loading" } | { kind: "ready"; cases: FakeSellerHistoryCase[]; assignedRegistrations: FakeSellerRegistration[]; canImportCaseStatus: boolean } | { kind: "error"; message: string };
 
 export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrademarks }: {
   storeName: string; storeId: string; refreshKey: number; canManageTrademarks: boolean;
@@ -81,6 +83,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
   const [retry, setRetry] = useState(0);
   const [status, setStatus] = useState("");
   const [range, setRange] = useState("all");
+  const [fromDate, setFromDate] = useState("");
   const [query, setQuery] = useState("");
   const [openCase, setOpenCase] = useState("");
   const [selectedLinks,setSelectedLinks] = useState<Set<string>>(() => new Set());
@@ -105,9 +108,10 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
           return;
         }
         if (!response.ok) throw Error("Report unavailable");
-        const data: { cases: FakeSellerHistoryCase[]; assignedRegistrations?: FakeSellerRegistration[] } = await response.json();
+        const data: { cases: FakeSellerHistoryCase[]; assignedRegistrations?: FakeSellerRegistration[]; canImportCaseStatus?: boolean } = await response.json();
         if (!Array.isArray(data.cases)) throw Error("Invalid report");
-        if (!abort.signal.aborted) setReport({ kind: "ready", cases: data.cases, assignedRegistrations: data.assignedRegistrations ?? [] });
+        if (!abort.signal.aborted) setReport({ kind: "ready", cases: data.cases, assignedRegistrations: data.assignedRegistrations ?? [],
+          canImportCaseStatus: data.canImportCaseStatus === true });
       } catch {
         if (!abort.signal.aborted) setReport({ kind: "error", message: "Fake Seller Reports could not load." });
       }
@@ -122,7 +126,8 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
   const rangeStart = range === "7" && latestDate ? new Date(latestDate + "T00:00:00Z").getTime() - 6 * 86400000 : null;
   const text = query.trim().toLowerCase();
   const filtered = cases.filter(item => (!status || item.status === status) &&
-    (range === "all" || (rangeStart !== null && item.createdOn !== null && Date.parse(item.createdOn) >= rangeStart)) &&
+    (range === "all" || (range === "since" ? !fromDate || (item.createdOn !== null && item.createdOn >= fromDate)
+      : rangeStart !== null && item.createdOn !== null && Date.parse(item.createdOn) >= rangeStart)) &&
     `${item.caseId} ${item.brand} ${item.storeName ?? ""}`.toLowerCase().includes(text));
   const links = filtered.flatMap(item => item.links);
   const visibleKeys=filtered.flatMap(item=>item.links.map(link=>selectionKey(item,link)));
@@ -139,7 +144,10 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
     return next;
   });
   const outcomeCounts = caseStatuses.map(label => ({ label, count: filtered.filter(item => item.status === label).length }));
-  const partialRejected = reportedListingApprovals(filtered.flatMap(item => item.status === "Partially Approved" ? item.links : [])).rejected;
+  const partialRejected = filtered.reduce((sum, item) => sum + (item.status === "Partially Approved" ? caseReportCounts(item).rejected : 0), 0);
+  const listingCount = filtered.reduce((sum, item) => sum + caseReportCounts(item).listings, 0);
+  const shopCount = filtered.some(item => item.summary && item.links.length !== item.summary.listings)
+    ? null : reportedSellerCount(links);
   const today = marketDate("MY");
   const assignedRegistrations = report.kind==="ready"?report.assignedRegistrations:[];
   const registrations = [...new Map([...cases.flatMap(item => item.registrations),...assignedRegistrations].map(reg => [reg.number,reg])).values()]
@@ -149,7 +157,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
   const expiring = datedRegistrations.filter(reg => reg.status !== "scheduled");
   const nextExpiry = datedRegistrations.find(reg => reg.status === "scheduled");
   const successfulCases = outcomeCounts[0].count + outcomeCounts[1].count;
-  const {approved: successfulListings} = reportedListingApprovals(links);
+  const successfulListings = filtered.reduce((sum, item) => sum + caseReportCounts(item).approved, 0);
   const successRate = filtered.length && outcomeCounts.reduce((sum, item) => sum + item.count, 0) === filtered.length
     ? `${Math.round(successfulCases / filtered.length * 100)}%` : "—";
 
@@ -159,6 +167,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
       {canManageTrademarks&&<button type="button" className="trademark-settings-trigger"
         onClick={()=>setShowTrademarkSettings(true)}>Trademark Settings</button>}
     </section>
+    {report.kind === "ready" && report.canImportCaseStatus && <BrandIpCaseImport onSaved={() => setRetry(value => value + 1)}/>}
     {showTrademarkSettings&&canManageTrademarks&&<FakeSellerTrademarkSettings allStores={storeId==="all"}
       onClose={()=>setShowTrademarkSettings(false)} onSaved={()=>setRetry(value=>value+1)}/>}
     {report.kind === "loading" && <p className="card protection-empty" role="status">Loading reports…</p>}
@@ -182,16 +191,16 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
       </section>}
       <section className="metric-grid protection-metrics" aria-label="Report summary">
         <article className="metric"><span>Cases submitted</span><strong>{filtered.length}</strong><em>Selected period</em></article>
-        <article className="metric"><span>No of Fake Sellers</span><strong>{reportedSellerCount(links) ?? "—"}</strong>
-          <em>Unique Shopee shops</em></article>
-        <article className="metric"><span>Reported Listings</span><strong>{links.length}</strong><em>Selected period</em></article>
+        <article className="metric"><span>No of Fake Sellers</span><strong>{shopCount ?? "—"}</strong>
+          <em>{shopCount === null ? "Unique shops require listing details" : "Unique Shopee shops"}</em></article>
+        <article className="metric"><span>Reported Listings</span><strong>{listingCount}</strong><em>Selected period</em></article>
         <article className="metric protection-success"><span>Success Reported Listings</span><strong>{successfulListings}</strong>
           <em>Confirmed approvals</em></article>
         <article className="metric"><span>Success rate</span><strong>{successRate}</strong><em>Case outcomes</em></article>
       </section>
       <section className="protection-breakdown card">
         <div><p className="kicker">CASE OUTCOME</p><h3>Enforcement Result</h3></div>
-        {outcomeCounts.map(({ label, count }) => <Fragment key={label}>
+        {outcomeCounts.filter(({ label, count }) => label !== "Withdrawn" || count > 0).map(({ label, count }) => <Fragment key={label}>
           <div className={`outcome ${label === "Approved" ? "outcome-approved" : ""}`}>
             <span className={`case-status ${statusTone[label]}`}>{label}</span>
             <b>{count}</b><small>{count === 1 ? "case" : "cases"}</small>
@@ -200,7 +209,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
           {label === "Partially Approved" && <div className="outcome outcome-rejected-listings">
             <span className="case-status rejected">Rejected Listings</span>
             <b>{partialRejected}</b><small>In partially approved cases</small>
-            <i aria-hidden="true"><span style={{ width: links.length ? `${partialRejected / links.length * 100}%` : "0%" }}/></i>
+            <i aria-hidden="true"><span style={{ width: listingCount ? `${partialRejected / listingCount * 100}%` : "0%" }}/></i>
           </div>}
         </Fragment>)}
       </section>
@@ -210,7 +219,10 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
           <div className="protection-filters">
             <select aria-label="Reporting period" value={range} onChange={event => setRange(event.target.value)}>
               <option value="all">All available dates</option><option value="7">Latest 7 days</option>
+              <option value="since">From date</option>
             </select>
+            {range === "since" && <input type="date" aria-label="Cases created on or after"
+              value={fromDate} onChange={event => setFromDate(event.target.value)}/>}
             <select aria-label="Case status" value={status} onChange={event => setStatus(event.target.value)}>
               <option value="">All</option>
               {caseStatuses.map(value => <option key={value}>{value}</option>)}
@@ -235,7 +247,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
             const key = caseKey(item);
             const expandedId = `fake-seller-listings-${index}`;
             const open = key === openCase;
-            const {approved, unknown} = reportedListingApprovals(item.links);
+            const {approved, unknown, sellers, listings} = caseReportCounts(item);
             const selected = item.links.filter(link => selectedLinks.has(selectionKey(item,link)));
             const selectCase = (checked:boolean) => selectKeys(item.links.map(link=>selectionKey(item,link)),checked);
             const listingGroups=open ? [
@@ -246,7 +258,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
             return <Fragment key={key}>
               <tbody><tr className={open ? "protection-case-open" : undefined}>
                 <td colSpan={2}><div className="protection-case-id">
-                  <input type="checkbox" aria-label={`Select All Listings for Case ${item.caseId}`}
+                  {item.links.length > 0 && <><input type="checkbox" aria-label={`Select All Listings for Case ${item.caseId}`}
                     checked={selected.length===item.links.length}
                     ref={node=>{if(node)node.indeterminate=selected.length>0&&selected.length<item.links.length;}}
                     onChange={event=>selectCase(event.target.checked)}/>
@@ -254,19 +266,19 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
                     aria-label={`${open ? "Collapse" : "Expand"} Case ${item.caseId} Listings`}
                     onClick={() => setOpenCase(open ? "" : key)}>
                     <span aria-hidden="true">{open ? "▾" : "▸"}</span>
-                  </button>
+                  </button></>}
                   <b>#{item.caseId}</b>
                 </div></td>
                 <td colSpan={2}><b>{item.brand}</b><small>{item.storeName ?? "Store Unassigned"}</small></td>
                 <td>{item.createdOn ? dateLabel(item.createdOn) : "—"}</td>
-                <td>{reportedSellerCount(item.links) ?? "—"}</td>
-                <td>{item.links.length}</td>
+                <td>{sellers ?? "—"}</td>
+                <td>{listings}</td>
                 <td>
                   <span className={`case-status ${statusTone[item.status ?? ""] ?? "review"}`}>{item.status ?? "Unavailable"}</span>
                   {item.observedOn && <small>Checked {dateLabel(item.observedOn)}</small>}
                 </td>
                 <td>
-                  {unknown === item.links.length ? "—" : unknown ? `${approved} Confirmed` : `${approved} / ${item.links.length}`}
+                  {unknown === listings ? "—" : unknown ? `${approved} Confirmed` : `${approved} / ${listings}`}
                   {unknown > 0 && <small className="protection-listing-unknown">{unknown} Awaiting Status</small>}
                 </td>
                 <td>{item.registrations.length ? item.registrations.map(reg => <div key={reg.number}>{reg.number}</div>) : "—"}</td>

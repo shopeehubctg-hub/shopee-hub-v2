@@ -4,7 +4,7 @@ import { customerUsers, stores, tenants } from "../../../db/schema";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { deploymentTarget } from "../../deployment-isolation";
 import { fakeSellerBrandKey, fakeSellerHistoryScope, fakeSellerHistoryTenant, fakeSellerOwnerIndex, markReportedAppeals, reportedCasesCsv, safeFakeSellerLink,
-  type FakeSellerHistoryCase, type FakeSellerHistoryLink, type FakeSellerOwnership, type FakeSellerRegistration } from "../../fake-seller-history";
+  mergeBrandIpCaseSummaries, type BrandIpCaseSummary, type FakeSellerHistoryCase, type FakeSellerHistoryLink, type FakeSellerOwnership, type FakeSellerRegistration } from "../../fake-seller-history";
 import { lookupPublicShopNames } from "../../fake-seller-shop-lookup";
 import { canAccessModule } from "../../module-access";
 import { dbStoreAccessIds } from "../../store-access";
@@ -41,7 +41,7 @@ const auditedAliases = new Map([
   ["katamalaysia",{mark:"kata",caseBrand:"katamalaysia"}],
 ]);
 
-async function loadHistory(requestedStore: string | null) {
+async function loadHistory(requestedStore: string | null, includeSummaries = false) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentication required" }, { status: 401, headers });
   if (deploymentTarget() !== "staging") return Response.json({ error: "Report unavailable" }, { status: 404, headers });
@@ -94,6 +94,18 @@ async function loadHistory(requestedStore: string | null) {
       return Response.json({ error: "Store access denied" }, { status: 403, headers });
     }
     const requestedIds = new Set(requestedStore === "all" ? allowed.keys() : [requestedStore]);
+    const visibleStores = new Map([...allowed].filter(([id]) => requestedIds.has(id)));
+    const summaries = includeSummaries && requestedIds.size ? Array.from(await db.execute<BrandIpCaseSummary>(sql`
+      select case_id as "caseId", store_id as "storeId", project as brand, status,
+        (created_at at time zone 'Asia/Kuala_Lumpur')::date::text as "createdOn",
+        (source_updated_at at time zone 'Asia/Kuala_Lumpur')::date::text as "observedOn",
+        jsonb_build_array(jsonb_build_object('number',registration_no,'mark',brand,'expiresOn',null)) as registrations,
+        jsonb_build_object('sellers',seller_count,'listings',listing_count,
+          'approved',approved_listings,'rejected',rejected_listings) as summary
+      from private.brand_ip_case_summaries where tenant_id=${member.tenantId}
+      order by created_at desc,case_id desc limit ${maxHistoryRows + 1}
+    `)) : [];
+    if (summaries.length > maxHistoryRows) return Response.json({ error: "Too many case summaries." }, { status: 422, headers });
     const assignments = requestedIds.size ? Array.from(await db.execute<FakeSellerRegistration & {storeId:string}>(sql`
       select r.trademark_id as number,r.trademark as mark,r.expiry_date::text as "expiresOn",a.store_id as "storeId"
       from private.active_trademark_store_assignments a
@@ -122,7 +134,7 @@ async function loadHistory(requestedStore: string | null) {
       candidateBrands.add(fakeSellerBrandKey(owner.brand_name));
     const marks = new Set(assignedRegistrations.map(entry=>markKey(entry.mark)));
     for (const [alias,{mark}] of auditedAliases) if(marks.has(mark)) marks.add(alias);
-    if (!candidateBrands.size&&!marks.size) return {db,member,cases:[],assignedRegistrations,verified};
+    if (!candidateBrands.size&&!marks.size) return {db,member,cases:mergeBrandIpCaseSummaries([],summaries,visibleStores),assignedRegistrations,verified};
 
     const inSet = (column:ReturnType<typeof sql>, values:Set<string>) => values.size
       ? sql`${column} in (${sql.join([...values].map(value=>sql`${value}`),sql`, `)})` : sql`false`;
@@ -180,9 +192,10 @@ async function loadHistory(requestedStore: string | null) {
       const storeName = owner ? allowed.get(owner)
         : mappedStore && requestedIds.has(mappedStore) ? allowed.get(mappedStore) : legacyStore;
       if (storeName === undefined) continue;
+      const knownStoreId=owner ?? (mappedStore&&requestedIds.has(mappedStore) ? mappedStore : legacyOwners.get(row.brand_name));
       const key = JSON.stringify([row.case_id, row.brand_name, storeName]);
       const item = cases.get(key) ?? {
-        caseId: row.case_id, brand: row.brand_name, storeName, createdOn: row.case_creation_date,
+        caseId: row.case_id, brand: row.brand_name, storeName, storeId: knownStoreId, createdOn: row.case_creation_date,
         status: row.case_status, observedOn: row.status_observed_on, links: [], registrations: [],
       };
       for (const registration of registrations)
@@ -193,7 +206,6 @@ async function loadHistory(requestedStore: string | null) {
         shopName:row.shop_name, shopId:row.shop_id, productId:row.product_id,
       };
       item.links.push(link);
-      const knownStoreId=owner ?? (mappedStore&&requestedIds.has(mappedStore) ? mappedStore : legacyOwners.get(row.brand_name));
       if(knownStoreId && requestedIds.has(knownStoreId) && row.can_backfill && row.brand_ip_id?.trim()
         && row.creation_date_basis==="portal_creation_date" && row.case_creation_date) {
         attempts.push({caseId:item.caseId,storeId:knownStoreId,brand:item.brand,brandIpId:row.brand_ip_id.trim(),createdOn:row.case_creation_date,link});
@@ -202,7 +214,9 @@ async function loadHistory(requestedStore: string | null) {
       cases.set(key, item);
     }
     markReportedAppeals(attempts);
-    return {db,member,cases:Array.from(cases.values()),assignedRegistrations,verified};
+    const historical = Array.from(cases.values());
+    return {db,member,cases:includeSummaries ? mergeBrandIpCaseSummaries(historical,summaries,visibleStores) : historical,
+      assignedRegistrations,verified};
   } catch (error) {
     console.error("Fake Seller history unavailable", error instanceof Error ? error.name : "Unknown error");
     return Response.json({ error: "Fake Seller Reports are temporarily unavailable" }, { status: 503, headers });
@@ -210,10 +224,11 @@ async function loadHistory(requestedStore: string | null) {
 }
 
 export async function GET(request: Request) {
-  const history=await loadHistory(new URL(request.url).searchParams.get("storeId"));
+  const history=await loadHistory(new URL(request.url).searchParams.get("storeId"), true);
   if(history instanceof Response) return history;
   return Response.json({cases:history.cases.map(item=>({...item,links:item.links.map(link=>({...link,shopName:null}))})),
-    assignedRegistrations:history.assignedRegistrations}, {headers});
+    assignedRegistrations:history.assignedRegistrations,
+    canImportCaseStatus:history.member.tenantId===fakeSellerHistoryTenant&&history.member.role==="superadmin"}, {headers});
 }
 
 type SelectedListing = {caseId:string;link:FakeSellerHistoryLink;id:string};
@@ -241,7 +256,7 @@ export async function POST(request: Request) {
       return exportError("Select at least one listing to export.",400);
     }
     const ids=new Set<string>(input.listings.map(entry=>JSON.stringify(entry)));
-    const history=await loadHistory(input.storeId);
+    const history=await loadHistory(input.storeId,true);
     if(history instanceof Response) return history;
     const initial=selectExportListings(history.cases,ids);
     if(initial.length!==ids.size) return exportError("Some listings are no longer available. Refresh the report and select them again.",403);
@@ -268,7 +283,7 @@ export async function POST(request: Request) {
         for(const [id,name] of lookup.names) names.set(id,{name,source:"shopee_public_shop"});
       }
     }
-    const current=await loadHistory(input.storeId);
+    const current=await loadHistory(input.storeId,true);
     if(current instanceof Response) return current;
     const {db,member}=current;
     if(member.id!==history.member.id || member.permissionsVersion!==history.member.permissionsVersion) {
