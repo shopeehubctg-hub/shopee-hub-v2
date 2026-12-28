@@ -129,6 +129,24 @@ export function caseReportCounts(item: FakeSellerHistoryCase) {
   return { sellers: reportedSellerCount(item.links), listings: item.links.length, ...reportedListingApprovals(item.links) };
 }
 
+export function reportListingFunnel(cases: readonly FakeSellerHistoryCase[]) {
+  let reported = 0;
+  let approved = 0;
+  let rejected = 0;
+  let partialRejected = 0;
+  for (const item of cases) {
+    const counts = caseReportCounts(item);
+    if (![counts.listings, counts.approved, counts.rejected].every(count => Number.isSafeInteger(count) && count >= 0)
+      || counts.approved + counts.rejected > counts.listings) return null;
+    reported += counts.listings;
+    approved += counts.approved;
+    rejected += counts.rejected;
+    if (item.status === "Partially Approved") partialRejected += counts.rejected;
+  }
+  const decided = approved + rejected;
+  return { reported, decided, approved, rejected, unconfirmed: reported - decided, partialRejected };
+}
+
 export function reportedListingApprovals(links: readonly Pick<FakeSellerHistoryLink, "reviewStatus">[]) {
   let approved = 0;
   let rejected = 0;

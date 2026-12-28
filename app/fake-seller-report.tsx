@@ -2,8 +2,9 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { marketDate } from "./markets";
-import { caseReportCounts, caseResubmissionRatio, caseResubmissions, reportSellerCoverage, reportedShop, trademarkExpiry,
+import { caseReportCounts, caseResubmissionRatio, caseResubmissions, reportedShop, trademarkExpiry,
   type FakeSellerHistoryCase, type FakeSellerHistoryLink, type FakeSellerRegistration } from "./fake-seller-history";
+import { FakeSellerOverview } from "./fake-seller-overview";
 import { FakeSellerTrademarkSettings } from "./fake-seller-trademark-settings";
 import { brandIpStatuses } from "./brand-ip-case-import";
 import "./fake-seller-report.css";
@@ -142,13 +143,6 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
     }
     return next;
   });
-  const outcomeCounts = caseStatuses.map(label => ({ label, count: filtered.filter(item => item.status === label).length }));
-  const partialRejected = filtered.reduce((sum, item) => sum + (item.status === "Partially Approved" ? caseReportCounts(item).rejected : 0), 0);
-  const listingCount = filtered.reduce((sum, item) => sum + caseReportCounts(item).listings, 0);
-  const sellers = reportSellerCoverage(filtered);
-  const sellerNote = sellers.source === "case" ? "Seller count reported by Shopee"
-    : sellers.source === "verified" ? "Verified Unique Shops"
-    : "Unique Shopee Shops";
   const today = marketDate("MY");
   const assignedRegistrations = report.kind==="ready"?report.assignedRegistrations:[];
   const registrations = [...new Map([...cases.flatMap(item => item.registrations),...assignedRegistrations].map(reg => [reg.number,reg])).values()]
@@ -157,10 +151,6 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
     ? [{...reg,expiresOn:reg.expiresOn,...trademarkExpiry(reg.expiresOn,today)}] : []);
   const expiring = datedRegistrations.filter(reg => reg.status !== "scheduled");
   const nextExpiry = datedRegistrations.find(reg => reg.status === "scheduled");
-  const successfulCases = outcomeCounts[0].count + outcomeCounts[1].count;
-  const successfulListings = filtered.reduce((sum, item) => sum + caseReportCounts(item).approved, 0);
-  const successRate = filtered.length && outcomeCounts.reduce((sum, item) => sum + item.count, 0) === filtered.length
-    ? `${Math.round(successfulCases / filtered.length * 100)}%` : "—";
 
   return <div className="fake-seller-module">
     <section className="fake-seller-hero dashboard-brand-banner">
@@ -200,51 +190,25 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
           </table>
         </details>
       </section>}
-      <section className="metric-grid protection-metrics" aria-label="Report summary">
-        <article className="metric"><span>Cases submitted</span><strong>{filtered.length}</strong><em>Selected period</em></article>
-        <article className="metric"><span>No of Fake Sellers</span><strong>{sellers.count.toLocaleString("en-MY")}</strong>
-          <em>{sellerNote}</em>
-          {sellers.source === "verified" && <small className="protection-metric-coverage">
-            {sellers.incompleteCases} {sellers.incompleteCases === 1 ? "Case" : "Cases"} Missing Shop IDs
-          </small>}
-        </article>
-        <article className="metric"><span>Reported Listings</span><strong>{listingCount}</strong><em>Selected period</em></article>
-        <article className="metric protection-success"><span>Success Reported Listings</span><strong>{successfulListings}</strong>
-          <em>Confirmed approvals</em></article>
-        <article className="metric"><span>Success rate</span><strong>{successRate}</strong><em>Case outcomes</em></article>
-      </section>
-      <section className="protection-breakdown card">
-        <div><p className="kicker">CASE OUTCOME</p><h3>Enforcement Result</h3></div>
-        {outcomeCounts.filter(({ label, count }) => label !== "Withdrawn" || count > 0).map(({ label, count }) => <Fragment key={label}>
-          <div className={`outcome ${label === "Approved" ? "outcome-approved" : ""}`}>
-            <span className={`case-status ${statusTone[label]}`}>{label}</span>
-            <b>{count}</b><small>{count === 1 ? "case" : "cases"}</small>
-            <i aria-hidden="true"><span style={{ width: filtered.length ? `${count / filtered.length * 100}%` : "0%" }}/></i>
-          </div>
-          {label === "Partially Approved" && <div className="outcome outcome-rejected-listings">
-            <span className="case-status rejected">Rejected Listings</span>
-            <b>{partialRejected}</b><small>In partially approved cases</small>
-            <i aria-hidden="true"><span style={{ width: listingCount ? `${partialRejected / listingCount * 100}%` : "0%" }}/></i>
-          </div>}
-        </Fragment>)}
-      </section>
+      <FakeSellerOverview cases={filtered} filters={
+        <div className="protection-filters" role="group" aria-label="Report filters">
+          <select aria-label="Reporting period" value={range} onChange={event => setRange(event.target.value)}>
+            <option value="all">All available dates</option><option value="7">Latest 7 days</option>
+            <option value="since">From date</option>
+          </select>
+          {range === "since" && <input type="date" aria-label="Cases created on or after"
+            value={fromDate} onChange={event => setFromDate(event.target.value)}/>}
+          <select aria-label="Case status" value={status} onChange={event => setStatus(event.target.value)}>
+            <option value="">All statuses</option>
+            {caseStatuses.map(value => <option key={value}>{value}</option>)}
+          </select>
+          <input type="search" aria-label="Search case, brand or store" value={query} onChange={event => setQuery(event.target.value)}
+            placeholder="Search case, brand or store"/>
+        </div>
+      }/>
       <section className="protection-list">
         <div className="protection-list-head">
-          <div><p className="kicker">REPORT LOG</p><h3>Cases Reported for This Project</h3></div>
-          <div className="protection-filters">
-            <select aria-label="Reporting period" value={range} onChange={event => setRange(event.target.value)}>
-              <option value="all">All available dates</option><option value="7">Latest 7 days</option>
-              <option value="since">From date</option>
-            </select>
-            {range === "since" && <input type="date" aria-label="Cases created on or after"
-              value={fromDate} onChange={event => setFromDate(event.target.value)}/>}
-            <select aria-label="Case status" value={status} onChange={event => setStatus(event.target.value)}>
-              <option value="">All</option>
-              {caseStatuses.map(value => <option key={value}>{value}</option>)}
-            </select>
-            <input type="search" aria-label="Search case, brand or store" value={query} onChange={event => setQuery(event.target.value)}
-              placeholder="Search case or brand"/>
-          </div>
+          <h3>Cases Reported</h3>
         </div>
         {filtered.length>0&&<div className="protection-bulk-toolbar">
           <label><input type="checkbox" checked={visibleKeys.length>0&&visibleSelected===visibleKeys.length}

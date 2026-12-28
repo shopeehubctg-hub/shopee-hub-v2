@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { caseResubmissionRatio, caseResubmissions, fakeSellerHistoryScope, fakeSellerOwnerIndex, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportSellerCoverage, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
+import { caseResubmissionRatio, caseResubmissions, fakeSellerHistoryScope, fakeSellerOwnerIndex, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportListingFunnel, reportSellerCoverage, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
   reportedSellerCount, reportedShop, safeFakeSellerLink, trademarkExpiry } from "../app/fake-seller-history.ts";
 import { lookupPublicShopNames, verifiedPublicShopName } from "../app/fake-seller-shop-lookup.ts";
 
@@ -204,4 +204,21 @@ test("the case ratio distinguishes zero matches from missing listing evidence", 
   assert.equal(caseResubmissionRatio([noRetry,{...noRetry}],2,0,0).label,"— / 2");
   assert.equal(caseResubmissionRatio([retry],2,0,1).note,"Confirmed Matches");
   assert.equal(caseResubmissionRatio([retry],0,0,1).description,"Listing decisions and case totals disagree");
+});
+
+test("listing funnel uses each case cohort once and counts only confirmed decisions", () => {
+  const approved = {url:"https://shopee.com.my/product/1/2",reviewStatus:"Approved"};
+  const pending = {url:"https://shopee.com.my/product/1/3",reviewStatus:"Pending"};
+  const unknown = {url:"https://shopee.com.my/product/1/4",reviewStatus:null};
+  const summary = {sellers:2,listings:5,approved:2,rejected:1};
+  const imported = {status:"Partially Approved",summary,links:[approved]};
+  const older = {status:"Under Review",links:[approved,pending,unknown]};
+
+  assert.deepEqual(reportListingFunnel([imported,older]), {
+    reported:8, decided:4, approved:3, rejected:1, unconfirmed:4, partialRejected:1,
+  });
+  assert.deepEqual(reportListingFunnel([]), {
+    reported:0, decided:0, approved:0, rejected:0, unconfirmed:0, partialRejected:0,
+  });
+  assert.equal(reportListingFunnel([{...imported,summary:{...summary,rejected:4}}]),null);
 });
