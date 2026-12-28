@@ -42,7 +42,7 @@ const auditedAliases = new Map([
   ["katamalaysia",{mark:"kata",caseBrand:"katamalaysia"}],
 ]);
 
-async function loadHistory(requestedStore: string | null, includeSummaries = false) {
+async function loadHistory(requestedStore: string | null) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentication required" }, { status: 401, headers });
   if (deploymentTarget() !== "staging") return Response.json({ error: "Report unavailable" }, { status: 404, headers });
@@ -96,7 +96,7 @@ async function loadHistory(requestedStore: string | null, includeSummaries = fal
     }
     const requestedIds = new Set(requestedStore === "all" ? allowed.keys() : [requestedStore]);
     const visibleStores = new Map([...allowed].filter(([id]) => requestedIds.has(id)));
-    const summaries = includeSummaries && requestedIds.size ? Array.from(await db.execute<BrandIpCaseSummary>(sql`
+    const summaries = requestedIds.size ? Array.from(await db.execute<BrandIpCaseSummary>(sql`
       select case_id as "caseId", store_id as "storeId", project as brand, status,
         (created_at at time zone 'Asia/Kuala_Lumpur')::date::text as "createdOn",
         (source_updated_at at time zone 'Asia/Kuala_Lumpur')::date::text as "observedOn",
@@ -107,6 +107,8 @@ async function loadHistory(requestedStore: string | null, includeSummaries = fal
       order by created_at desc,case_id desc limit ${maxHistoryRows + 1}
     `)) : [];
     if (summaries.length > maxHistoryRows) return Response.json({ error: "Too many case summaries." }, { status: 422, headers });
+    const importedCaseOwners = new Map(summaries.map(item=>[item.caseId,item.storeId]));
+    const scopedImportedCases = new Set(summaries.filter(item=>requestedIds.has(item.storeId)).map(item=>item.caseId));
     const assignments = requestedIds.size ? Array.from(await db.execute<FakeSellerRegistration & {storeId:string}>(sql`
       select r.trademark_id as number,r.trademark as mark,r.expiry_date::text as "expiresOn",a.store_id as "storeId"
       from private.active_trademark_store_assignments a
@@ -136,7 +138,9 @@ async function loadHistory(requestedStore: string | null, includeSummaries = fal
       candidateBrands.add(fakeSellerBrandKey(owner.brand_name));
     const marks = new Set(assignedRegistrations.map(entry=>markKey(entry.mark)));
     for (const [alias,{mark}] of auditedAliases) if(marks.has(mark)) marks.add(alias);
-    if (!candidateBrands.size&&!marks.size) return {db,member,cases:mergeBrandIpCaseSummaries([],summaries,visibleStores),assignedRegistrations,verified};
+    if (!candidateBrands.size&&!marks.size&&!scopedImportedCases.size) {
+      return {db,member,cases:mergeBrandIpCaseSummaries([],summaries,visibleStores),assignedRegistrations,verified};
+    }
 
     const inSet = (column:ReturnType<typeof sql>, values:Set<string>) => values.size
       ? sql`${column} in (${sql.join([...values].map(value=>sql`${value}`),sql`, `)})` : sql`false`;
@@ -157,10 +161,14 @@ async function loadHistory(requestedStore: string | null, includeSummaries = fal
       ) listing on true
       left join public.fake_seller_case_item_details d on d.case_id = l.case_id
         and d.shop_id = listing.ids[1] and d.product_id = listing.ids[2]
-        and d.region = 'MY' and d.source = 'shopee_case_export'
-        and l.evidence_status = 'portal_export_verified'
+        and d.region = 'MY' and (
+          (d.source = 'shopee_case_export' and l.evidence_status = 'portal_export_verified')
+          or (d.source = 'shopee_portal_case_management' and l.evidence_status = 'portal_case_management_verified')
+        )
       where ${inSet(sql`lower(btrim(l.brand_name))`,candidateBrands)} or
         ${inSet(sql`regexp_replace(regexp_replace(lower(btrim(d.portal_brand)), '[[:space:]]*[(](word|figurative) mark[)]$', ''), '[^a-z0-9]', '', 'g')`,marks)}
+        or (d.case_id is not null and l.evidence_status = 'portal_case_management_verified'
+          and ${inSet(sql`l.case_id`,scopedImportedCases)})
       order by c.case_creation_date desc nulls last, l.case_id desc, l.brand_name,
         l.reported_date desc nulls last, l.listing_url
       limit ${maxHistoryRows + 1}
@@ -177,14 +185,19 @@ async function loadHistory(requestedStore: string | null, includeSummaries = fal
     const cases = new Map<string, FakeSellerHistoryCase>();
     const attempts: Parameters<typeof markReportedAppeals>[0][number][]=[];
     const mizinoCaseOwners = genericMizinoCaseOwners(rows);
-    const importedCaseOwners = new Map(summaries.map(item=>[item.caseId,item.storeId]));
     for (const row of rows) {
       const url = safeFakeSellerLink(row.listing_url);
       if (!url) continue;
       const recordedOwner = ownerFor(row.brand_name,url);
+      const managementEvidence = row.evidence_status === "portal_case_management_verified";
+      const importedOwner = importedCaseOwners.get(row.case_id);
+      const legacyOwner = legacyOwners.get(row.brand_name);
+      if (managementEvidence && (!row.can_backfill || !importedOwner || !requestedIds.has(importedOwner)
+        || (recordedOwner !== undefined && recordedOwner !== importedOwner)
+        || (legacyOwner && legacyOwner !== importedOwner))) continue;
       const genericMizinoOwner = fakeSellerBrandKey(row.brand_name)==="mizino"
-        ? importedCaseOwners.get(row.case_id) ?? mizinoCaseOwners.get(row.case_id) ?? undefined : undefined;
-      const owner = recordedOwner === undefined ? genericMizinoOwner : recordedOwner;
+        ? importedOwner ?? mizinoCaseOwners.get(row.case_id) ?? undefined : undefined;
+      const owner = managementEvidence ? importedOwner : recordedOwner === undefined ? genericMizinoOwner : recordedOwner;
       if (owner === null || (owner && !requestedIds.has(owner))) continue;
       const portalMark = row.portal_brand && markKey(row.portal_brand);
       const caseMark = markKey(row.brand_name);
@@ -221,7 +234,7 @@ async function loadHistory(requestedStore: string | null, includeSummaries = fal
       cases.set(key, item);
     }
     const historical = Array.from(cases.values());
-    const visibleCases = includeSummaries ? mergeBrandIpCaseSummaries(historical,summaries,visibleStores) : historical;
+    const visibleCases = mergeBrandIpCaseSummaries(historical,summaries,visibleStores);
     const visibleLinks = new Set(visibleCases.flatMap(item=>item.links));
     markReportedAppeals(attempts.filter(attempt=>visibleLinks.has(attempt.link)));
     return {db,member,cases:visibleCases,assignedRegistrations,verified};
@@ -232,7 +245,7 @@ async function loadHistory(requestedStore: string | null, includeSummaries = fal
 }
 
 export async function GET(request: Request) {
-  const history=await loadHistory(new URL(request.url).searchParams.get("storeId"), true);
+  const history=await loadHistory(new URL(request.url).searchParams.get("storeId"));
   if(history instanceof Response) return history;
   return Response.json({cases:history.cases.map(item=>({...item,links:item.links.map(link=>({...link,shopName:null}))})),
     assignedRegistrations:history.assignedRegistrations,
@@ -264,7 +277,7 @@ export async function POST(request: Request) {
       return exportError("Select at least one listing to export.",400);
     }
     const ids=new Set<string>(input.listings.map(entry=>JSON.stringify(entry)));
-    const history=await loadHistory(input.storeId,true);
+    const history=await loadHistory(input.storeId);
     if(history instanceof Response) return history;
     const initial=selectExportListings(history.cases,ids);
     if(initial.length!==ids.size) return exportError("Some listings are no longer available. Refresh the report and select them again.",403);
@@ -291,7 +304,7 @@ export async function POST(request: Request) {
         for(const [id,name] of lookup.names) names.set(id,{name,source:"shopee_public_shop"});
       }
     }
-    const current=await loadHistory(input.storeId,true);
+    const current=await loadHistory(input.storeId);
     if(current instanceof Response) return current;
     const {db,member}=current;
     if(member.id!==history.member.id || member.permissionsVersion!==history.member.permissionsVersion) {
