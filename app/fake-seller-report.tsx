@@ -6,7 +6,6 @@ import { caseReportCounts, reportedSellerCount, reportedShop, trademarkExpiry,
   type FakeSellerHistoryCase, type FakeSellerHistoryLink, type FakeSellerRegistration } from "./fake-seller-history";
 import { FakeSellerTrademarkSettings } from "./fake-seller-trademark-settings";
 import { brandIpStatuses } from "./brand-ip-case-import";
-import { BrandIpCaseImport } from "./brand-ip-case-import-panel";
 import "./fake-seller-report.css";
 
 const statusTone: Record<string, string> = {
@@ -81,7 +80,6 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
 }) {
   const [report, setReport] = useState<Report>({ kind: "loading" });
   const [retry, setRetry] = useState(0);
-  const [canImportCaseStatus, setCanImportCaseStatus] = useState(false);
   const [status, setStatus] = useState("");
   const [range, setRange] = useState("all");
   const [fromDate, setFromDate] = useState("");
@@ -101,10 +99,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
         const params = new URLSearchParams({ storeId });
         const response = await fetch("/api/fake-seller-history?" + params, { cache: "no-store", signal: abort.signal });
         if (response.status === 401 || response.status === 403) {
-          if (!abort.signal.aborted) {
-            setCanImportCaseStatus(false);
-            setReport({ kind: "error", message: "You do not have access to this report." });
-          }
+          if (!abort.signal.aborted) setReport({ kind: "error", message: "You do not have access to this report." });
           return;
         }
         if (response.status === 422) {
@@ -112,10 +107,9 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
           return;
         }
         if (!response.ok) throw Error("Report unavailable");
-        const data: { cases: FakeSellerHistoryCase[]; assignedRegistrations?: FakeSellerRegistration[]; canImportCaseStatus?: boolean } = await response.json();
+        const data: { cases: FakeSellerHistoryCase[]; assignedRegistrations?: FakeSellerRegistration[] } = await response.json();
         if (!Array.isArray(data.cases)) throw Error("Invalid report");
         if (!abort.signal.aborted) {
-          setCanImportCaseStatus(data.canImportCaseStatus === true);
           setReport({ kind: "ready", cases: data.cases, assignedRegistrations: data.assignedRegistrations ?? [] });
         }
       } catch {
@@ -173,7 +167,6 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
       {canManageTrademarks&&<button type="button" className="trademark-settings-trigger"
         onClick={()=>setShowTrademarkSettings(true)}>Trademark Settings</button>}
     </section>
-    {canImportCaseStatus && <BrandIpCaseImport onSaved={() => setRetry(value => value + 1)}/>}
     {showTrademarkSettings&&canManageTrademarks&&<FakeSellerTrademarkSettings allStores={storeId==="all"}
       onClose={()=>setShowTrademarkSettings(false)} onSaved={()=>setRetry(value=>value+1)}/>}
     {report.kind === "loading" && <p className="card protection-empty" role="status">Loading reports…</p>}

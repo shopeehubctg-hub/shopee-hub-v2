@@ -114,9 +114,11 @@ export function FakeSellerTrademarkSettings({allStores,onClose,onSaved}: {allSto
               }}/><span>{store.name}</span>{pending===false?<small>Will Unmap</small>:assigned&&<small>Mapped</small>}</label>;
           })}</div>
           {[...changes.values()].includes(false)&&<p className="trademark-mapping-note">Unmapping a store removes access to reports shared through this mapping.</p>}
-          <button type="button" disabled={!changes.size} onClick={()=>void save()}>{saving?"Saving…":"Save Store Mapping"}</button>
         </fieldset>}
       </>}
     </div>
+    {allStores&&entry&&<footer className="trademark-settings-footer">
+      <button type="button" disabled={saving||!changes.size} onClick={()=>void save()}>{saving?"Saving…":"Save Store Mapping"}</button>
+    </footer>}
   </dialog>;
 }
