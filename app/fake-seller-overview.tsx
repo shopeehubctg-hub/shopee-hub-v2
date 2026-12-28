@@ -6,15 +6,14 @@ import "./fake-seller-overview.css";
 const number = new Intl.NumberFormat("en-MY");
 const share = new Intl.NumberFormat("en-MY", { style: "percent", maximumFractionDigits: 1 });
 const outcomeLabels = [
-  { label: "Approved", status: "approved", key: "approved", color: "#06845e", exit: 80 },
-  { label: "Rejected", status: "rejected", key: "rejected", color: "#c84745", exit: 240 },
-  { label: "Under Review", status: "review", key: "underReview", color: "#a86912", exit: 400 },
-  { label: "No Confirmed Decision", status: "unknown", key: "unconfirmed", color: "#667788", exit: 560 },
+  { label: "Approved", status: "approved", key: "approved", color: "#06845e", exit: 640 / 6 },
+  { label: "Rejected", status: "rejected", key: "rejected", color: "#c84745", exit: 320 },
+  { label: "Under Review", status: "review", key: "underReview", color: "#a86912", exit: 640 * 5 / 6 },
 ] as const;
 type ListingOutcome = typeof outcomeLabels[number] & { count: number };
 
 function ListingFunnel({ total, outcomes }: { total: number; outcomes: readonly ListingOutcome[] }) {
-  // The four streams divide the same 190-unit outlet in proportion to their count.
+  // Reserve outlet space for every reported listing, including those with missing review evidence.
   let outletLeft = 225;
   const streams = [];
   for (const outcome of outcomes) {
@@ -47,10 +46,12 @@ function ListingFunnel({ total, outcomes }: { total: number; outcomes: readonly 
             fill={stream.color} fillOpacity=".20" />
           <path d={`M${stream.left} 177H${stream.right}V184H${stream.left}Z
             M${endLeft} 247H${endRight}V251H${endLeft}Z`} fill={stream.color} />
-          <path className="seller-funnel-leader" d={`M${stream.exit} 253v24`} stroke={stream.color}
-            strokeWidth="1.5" strokeDasharray="3 4" />
         </g>;
       })}
+      {outcomes.map(outcome => <g key={outcome.status} className="seller-funnel-leader">
+        {outcome.count === 0 && <circle cx={outcome.exit} cy="249" r="3" fill="white" stroke={outcome.color} strokeWidth="1.5" />}
+        <path d={`M${outcome.exit} 255v22`} stroke={outcome.color} strokeWidth="1.5" strokeDasharray="3 4" />
+      </g>)}
     </svg>
     <dl className="seller-funnel-callouts">
       {outcomes.map(outcome => <div key={outcome.status} className="seller-funnel-callout"
@@ -107,7 +108,12 @@ export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSel
             <h4 id="seller-funnel-title">Reported Listings Funnel</h4>
             <p className="seller-chart-subtitle">By Listing Review Status</p>
             {listings && listings.reported > 0
-              ? <ListingFunnel total={listings.reported} outcomes={listingOutcomes} />
+              ? <>
+                <ListingFunnel total={listings.reported} outcomes={listingOutcomes} />
+                {listings.unconfirmed > 0 && <p className="seller-listing-coverage">
+                  Review status unavailable for {number.format(listings.unconfirmed)} of the reported listings.
+                </p>}
+              </>
               : <p className="seller-chart-empty">{listings ? "No reported listings in this view." : "Listing totals are unavailable."}</p>}
           </section>
           <section className="seller-listing-summary" aria-labelledby="seller-listing-summary-title">
