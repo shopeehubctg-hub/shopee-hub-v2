@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {build} from 'esbuild';
-await build({entryPoints:['app/package-batch-save.ts'],outfile:'node_modules/.batch-workspace-test/save.mjs',bundle:true,platform:'node',format:'esm'});
+await build({entryPoints:{save:'app/package-batch-save.ts',periods:'app/pricing-periods.ts'},outdir:'node_modules/.batch-workspace-test',outExtension:{'.js':'.mjs'},bundle:true,platform:'node',format:'esm'});
 const {batchCreatePayload,submitBatch}=await import('../node_modules/.batch-workspace-test/save.mjs');
+const {effectivePackagePrice,validateNormalMonthlyRule}=await import('../node_modules/.batch-workspace-test/periods.mjs');
 const id='93263e93-e6ea-4015-a191-62a655fb4dc2';
 const row={id:'row1',name:'Test',prices:{MY:{original:'120',normal:'100',campaign:'90'},SG:{original:'50',normal:'40',campaign:'35'}},skus:{Shopee:'00001',Lazada:'',TikTok:'T001'},items:[{sku:'a',quantity:'2'},{sku:'b',quantity:'3'}],dates:{normal:{mode:'months',months:['2026-10','2026-11'],start:'',end:''},campaign:{mode:'months',months:{'2026-10':['mid_month','payday'],'2026-11':['dday']},start:'',events:[]}}};
 test('payload preserves markets, amounts, multiple periods, platform and components',()=>{const p=batchCreatePayload(row,'store','Store',id);assert.equal(p.priceSchedules.length,10);assert.equal(p.priceSchedules[0].sellingPrice,100);assert.equal(p.platforms[0].packageSku,'00001');assert.equal(p.platforms[1].platform,'TikTok Shop');assert.equal(p.components[1].quantity,3);assert(p.batchUpload);assert.throws(()=>batchCreatePayload(row,'store','Store',''),/request ID/);});
@@ -157,4 +158,31 @@ test('monthly create saves explicit January D-Day lead-in without a December Nor
  assert.deepEqual(result.priceSchedules.filter(price=>price.market==='MY').map(row=>[row.priceType,row.effectiveFrom,row.effectiveTo]),[
   ['non_campaign','2027-01-01','2027-01-31'],['campaign','2026-12-29','2027-01-01'],
  ]);
+});
+
+test('Calculator Early Bird saves three prices inside the selected finite dates',()=>{
+ const schedule=structuredClone(row);
+ schedule.pricingMode='split_normal';
+ schedule.prices.MY.normalLate='95';
+ schedule.prices.SG.normalLate='38';
+ schedule.dates={
+  compact:true,
+  normal:{mode:'custom',months:[],start:'2027-02-10',end:'2027-02-19'},
+  campaign:{mode:'months',months:{},start:'',events:['mid_month']},
+ };
+ const payload=batchCreatePayload(schedule,'store','Store',id,true);
+ assert.equal(payload.longTerm,false);
+ assert.equal(payload.recurringCampaign,null);
+ const rule=validateNormalMonthlyRule(payload.normalMonthlyRule,payload.pricingMode,payload.priceSchedules);
+ const settings={_pricingMode:payload.pricingMode,_normalMonthlyRule:rule};
+ const price=(date,market)=>effectivePackagePrice(payload.priceSchedules,settings,date,market)?.sellingPrice;
+ for(const [market,early,campaign,late] of [['MY',100,90,95],['SG',40,35,38]]){
+  assert.deepEqual(['2027-02-09','2027-02-12','2027-02-14','2027-02-16','2027-02-20'].map(date=>price(date,market)),
+   [undefined,early,campaign,late,undefined]);
+ }
+ schedule.dates.campaign.events=[];
+ const withoutCampaign=batchCreatePayload(schedule,'store','Store',id,true);
+ assert.equal(withoutCampaign.campaignDisabled,true);
+ assert.deepEqual(withoutCampaign.normalMonthlyRule,rule);
+ assert.ok(withoutCampaign.priceSchedules.every(price=>price.priceType==='non_campaign'));
 });

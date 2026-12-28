@@ -53,8 +53,8 @@ function CampaignChoices({month,start,selected,onToggle,ongoing=false,dates}:{
  })}</div>;
 }
 
-export function PackageSellingSchedule({value,onChange,today,showCampaign=true,heading,pricing}:{
- value:BatchDates; onChange:(value:BatchDates)=>void; today:string; showCampaign?:boolean; heading?:ReactNode; pricing?:ReactNode;
+export function PackageSellingSchedule({value,onChange,today,showCampaign=true,splitNormal=value.normal.mode!=='custom',heading,pricing}:{
+ value:BatchDates; onChange:(value:BatchDates)=>void; today:string; showCampaign?:boolean; splitNormal?:boolean; heading?:ReactNode; pricing?:ReactNode;
 }) {
  const {normal,campaign} = value;
  const currentMonth=today.slice(0,7);
@@ -103,7 +103,7 @@ export function PackageSellingSchedule({value,onChange,today,showCampaign=true,h
   </div>
   <p className="selling-pricing-rule">
    {showCampaign
-    ? normal.mode==='custom'
+    ? !splitNormal
      ? <>Checked dates use the <strong>Campaign Day Price</strong>. Other days use the <strong>Normal Day Price</strong>.</>
      : <>Set Normal prices for days <strong>1–15</strong> and <strong>16–month end</strong>. Checked dates use the <strong>Campaign Day Price</strong>.</>
     : <>The <strong>same selling price</strong> applies on normal days and campaign days.</>}
