@@ -144,7 +144,6 @@ export function reportListingTotals(cases: readonly FakeSellerHistoryCase[]) {
   let approved = 0;
   let rejected = 0;
   let underReview = 0;
-  let partialRejected = 0;
   for (const item of cases) {
     const counts = caseReportCounts(item);
     if (![counts.listings, counts.approved, counts.rejected].every(count => Number.isSafeInteger(count) && count >= 0)
@@ -154,9 +153,8 @@ export function reportListingTotals(cases: readonly FakeSellerHistoryCase[]) {
     rejected += counts.rejected;
     // Imported summaries and legacy details can reflect different review dates.
     if (!item.summary) underReview += countVerifiedListingsUnderReview(item.links);
-    if (item.status === "Partially Approved") partialRejected += counts.rejected;
   }
-  return { reported, approved, rejected, underReview, unconfirmed: reported - approved - rejected - underReview, partialRejected };
+  return { reported, approved, rejected, underReview, unconfirmed: reported - approved - rejected - underReview };
 }
 
 function countVerifiedListingsUnderReview(links: readonly FakeSellerHistoryLink[]) {

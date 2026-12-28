@@ -103,34 +103,20 @@ export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSel
         </div>
       </dl>
       {submitted === 0 ? <p className="seller-chart-empty" role="status">No cases in this view.</p>
-        : <>
-          <section className="seller-funnel" aria-labelledby="seller-funnel-title">
+        : <section className="seller-funnel" aria-labelledby="seller-funnel-title">
+          <div className="seller-funnel-heading">
             <h4 id="seller-funnel-title">Reported Listings Funnel</h4>
             <p className="seller-chart-subtitle">By Listing Review Status</p>
-            {listings && listings.reported > 0
-              ? <>
-                <ListingFunnel total={listings.reported} outcomes={listingOutcomes} />
-                {listings.unconfirmed > 0 && <p className="seller-listing-coverage">
-                  Review status unavailable for {number.format(listings.unconfirmed)} of the reported listings.
-                </p>}
-              </>
-              : <p className="seller-chart-empty">{listings ? "No reported listings in this view." : "Listing totals are unavailable."}</p>}
-          </section>
-          <section className="seller-listing-summary" aria-labelledby="seller-listing-summary-title">
-            <h4 id="seller-listing-summary-title">Listing Summary</h4>
-            {listings ? <>
-              <dl className="seller-listing-notes">
-                <div><dt>Reported Listings</dt><dd>{number.format(listings.reported)}</dd></div>
-                {listingOutcomes.map(outcome => <div key={outcome.status}>
-                  <dt>{outcome.label}</dt><dd>{number.format(outcome.count)}</dd>
-                </div>)}
-              </dl>
-              {listings.partialRejected > 0 && <p className="seller-outcome-note">
-                <strong>{number.format(listings.partialRejected)}</strong> {listings.partialRejected === 1 ? "listing" : "listings"} rejected in partially approved cases
+          </div>
+          {listings && listings.reported > 0
+            ? <>
+              <ListingFunnel total={listings.reported} outcomes={listingOutcomes} />
+              {listings.unconfirmed > 0 && <p className="seller-listing-coverage">
+                Review status unavailable for {number.format(listings.unconfirmed)} of the reported listings.
               </p>}
-            </> : <p className="seller-chart-empty">Listing totals are unavailable.</p>}
-          </section>
-        </>}
+            </>
+            : <p className="seller-chart-empty">{listings ? "No reported listings in this view." : "Listing totals are unavailable."}</p>}
+        </section>}
     </div>
   </section>;
 }

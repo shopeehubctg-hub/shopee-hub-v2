@@ -215,12 +215,13 @@ test("listing totals use each case cohort once and count only confirmed decision
   const older = {status:"Under Review",links:[approved,pending,unknown]};
 
   assert.deepEqual(reportListingTotals([imported,older]), {
-    reported:8, approved:3, rejected:1, underReview:1, unconfirmed:3, partialRejected:1,
+    reported:8, approved:3, rejected:1, underReview:1, unconfirmed:3,
   });
   assert.deepEqual(reportListingTotals([]), {
-    reported:0, approved:0, rejected:0, underReview:0, unconfirmed:0, partialRejected:0,
+    reported:0, approved:0, rejected:0, underReview:0, unconfirmed:0,
   });
   assert.equal(reportListingTotals([{...imported,summary:{...summary,rejected:4}}]),null);
+  assert.equal(reportListingTotals([{...older,links:[{...pending,reviewStatus:"Under Review"}]}]).underReview,1);
   assert.equal(reportListingTotals([{...older,links:[pending,{...pending,reviewStatus:"Approved"}]}]).underReview,0);
   assert.equal(reportListingTotals([{...older,links:[{...pending,productId:"99"}]}]).underReview,0);
 });
@@ -236,7 +237,7 @@ test("listing decisions split partially approved cases and preserve unconfirmed 
     example(null,6,0,0),
   ]);
   assert.deepEqual(result, {
-    reported:992, approved:914, rejected:64, underReview:0, unconfirmed:14, partialRejected:32,
+    reported:992, approved:914, rejected:64, underReview:0, unconfirmed:14,
   });
 });
 
