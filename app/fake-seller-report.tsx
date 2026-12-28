@@ -325,7 +325,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
                   </td></tr>
                   <tr className="protection-detail-labels"><th scope="col">Select</th>
                     <th scope="col" colSpan={2}>Shop ID</th><th scope="col">Product ID</th><th scope="col" colSpan={3}>Listing Link</th>
-                    <th scope="col">Review Status</th><th scope="col" colSpan={2}>Shop Link</th></tr>
+                    <th scope="col" colSpan={2}>Review Status</th><th scope="col">Shop Link</th></tr>
                   {listingGroups.map(group=><Fragment key={group.key}>
                     {(group.key!=="other"||listingGroups.length>1)&&<tr className="protection-listing-group" data-group={group.key}>
                       <th colSpan={10}>
@@ -345,12 +345,12 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
                           onChange={event=>selectKeys([selectionKey(item,link)],event.target.checked)}/></td>
                         <td colSpan={2}>{link.shopId ?? "—"}</td><td>{link.productId ?? "—"}</td>
                         <td colSpan={3}><a className="protection-listing-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.url}</a></td>
-                        <td><div className="protection-case-status">
+                        <td colSpan={2}><div className="protection-case-status">
                           <span className={`case-status ${statusTone[review] ?? "review"}`}>{review}</span>
                           {review === "Rejected" && !!link.laterCaseIds?.length && <span className="case-follow-up matched"
                             title={`Later cases ${link.laterCaseIds.map(id=>`#${id}`).join(", ")}`}>Resubmitted</span>}
                         </div></td>
-                        <td colSpan={2}>{shop ? <a href={shop.href} target="_blank" rel="noopener noreferrer"
+                        <td>{shop ? <a href={shop.href} target="_blank" rel="noopener noreferrer"
                           aria-label={`Open Shopee Shop ${shop.id}`}>Open Shop ↗</a> : "—"}</td>
                       </tr>;
                     })}
