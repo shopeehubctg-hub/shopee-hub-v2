@@ -125,16 +125,23 @@ test('selling schedule asks for a month and keeps advanced dates out of the defa
   await env.click('Same Price Every Day');
   assert.equal(discounted().value,'277.50');
   await env.click('Normal Day Price & Campaign Day Price');
+  const calculatorPrices=()=>['Normal · 1st–15th','Campaign Day','Normal · 16th–End'].map(
+   label=>document.querySelector(`input[aria-label="Row 1 · MY · RM · ${label}"]`)?.value,
+  );
+  const monthlyPrices=calculatorPrices();
+  assert.ok(monthlyPrices.every(price=>Number(price)>0));
   await env.click('Long-term');
+  assert.deepEqual(calculatorPrices(),monthlyPrices);
   assert.equal(panel.querySelectorAll('input[type=date]').length,1);
   assert.equal(panel.querySelectorAll('.selling-month-picker').length,0);
   await env.click('Early Bird');
   assert.equal(panel.querySelectorAll('input[type=date]').length,2);
   assert.equal(panel.querySelectorAll('input[type=checkbox]').length,0);
   const earlyBirdHeaders=[...document.querySelectorAll('.batch-entry-table th')].map(header=>header.textContent);
-  assert.ok(earlyBirdHeaders.includes('Normal Day Price'));
-  assert.ok(earlyBirdHeaders.includes('Campaign Day Price'));
-  assert.ok(!earlyBirdHeaders.includes('Normal · 16th–End'));
+  assert.ok(earlyBirdHeaders.includes('Normal · 1st–15th'));
+  assert.ok(earlyBirdHeaders.includes('Campaign Day'));
+  assert.ok(earlyBirdHeaders.includes('Normal · 16th–End'));
+  assert.deepEqual(calculatorPrices(),monthlyPrices);
   const [start,end]=panel.querySelectorAll('input[type=date]');
   const setDate=async(input,value)=>act(async()=>{
    Object.getOwnPropertyDescriptor(env.dom.window.HTMLInputElement.prototype,'value').set.call(input,value);
@@ -144,9 +151,11 @@ test('selling schedule asks for a month and keeps advanced dates out of the defa
   await setDate(end,'2090-12-15');
   assert.match(panel.textContent,/10 Dec – 12 Dec 2090 · 3 days/);
   assert.match(panel.textContent,/14 Dec – 15 Dec 2090 · 2 days/);
-  assert.ok(document.querySelector('input[aria-label="Row 1 · MY · RM · Campaign Day Price"]'));
+  assert.deepEqual(calculatorPrices(),monthlyPrices);
   await env.click('Same Price Every Day');
   assert.equal(toolbar.querySelector('select[aria-label="Whole-month price from"]'),null);
+  await env.click('Normal Day Price & Campaign Day Price');
+  assert.deepEqual(calculatorPrices(),monthlyPrices);
   assert.ok(env.calls.every(call=>!call.options.method));
  }finally{await env.close();}
 });
