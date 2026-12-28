@@ -220,10 +220,11 @@ async function loadHistory(requestedStore: string | null, includeSummaries = fal
       if(row.can_backfill) verified.add(JSON.stringify([row.case_id,url]));
       cases.set(key, item);
     }
-    markReportedAppeals(attempts);
     const historical = Array.from(cases.values());
-    return {db,member,cases:includeSummaries ? mergeBrandIpCaseSummaries(historical,summaries,visibleStores) : historical,
-      assignedRegistrations,verified};
+    const visibleCases = includeSummaries ? mergeBrandIpCaseSummaries(historical,summaries,visibleStores) : historical;
+    const visibleLinks = new Set(visibleCases.flatMap(item=>item.links));
+    markReportedAppeals(attempts.filter(attempt=>visibleLinks.has(attempt.link)));
+    return {db,member,cases:visibleCases,assignedRegistrations,verified};
   } catch (error) {
     console.error("Fake Seller history unavailable", error instanceof Error ? error.name : "Unknown error");
     return Response.json({ error: "Fake Seller Reports are temporarily unavailable" }, { status: 503, headers });

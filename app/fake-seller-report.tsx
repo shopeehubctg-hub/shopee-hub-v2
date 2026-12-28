@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { marketDate } from "./markets";
-import { caseReportCounts, reportedSellerCount, reportedShop, trademarkExpiry,
+import { caseReportCounts, caseResubmissions, reportSellerCoverage, reportedShop, trademarkExpiry,
   type FakeSellerHistoryCase, type FakeSellerHistoryLink, type FakeSellerRegistration } from "./fake-seller-history";
 import { FakeSellerTrademarkSettings } from "./fake-seller-trademark-settings";
 import { brandIpStatuses } from "./brand-ip-case-import";
@@ -129,7 +129,6 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
     (range === "all" || (range === "since" ? !fromDate || (item.createdOn !== null && item.createdOn >= fromDate)
       : rangeStart !== null && item.createdOn !== null && Date.parse(item.createdOn) >= rangeStart)) &&
     `${item.caseId} ${item.brand} ${item.storeName ?? ""}`.toLowerCase().includes(text));
-  const links = filtered.flatMap(item => item.links);
   const visibleKeys=filtered.flatMap(item=>item.links.map(link=>selectionKey(item,link)));
   const visibleSelected=visibleKeys.filter(key=>selectedLinks.has(key)).length;
   const selectedCases=cases.flatMap(item=>{
@@ -146,8 +145,12 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
   const outcomeCounts = caseStatuses.map(label => ({ label, count: filtered.filter(item => item.status === label).length }));
   const partialRejected = filtered.reduce((sum, item) => sum + (item.status === "Partially Approved" ? caseReportCounts(item).rejected : 0), 0);
   const listingCount = filtered.reduce((sum, item) => sum + caseReportCounts(item).listings, 0);
-  const shopCount = filtered.some(item => item.summary && item.links.length !== item.summary.listings)
-    ? null : reportedSellerCount(links);
+  const sellers = reportSellerCoverage(filtered);
+  const sellerTotal = sellers.source === "minimum"
+    ? (sellers.count ? `≥${sellers.count.toLocaleString("en-MY")}` : "—") : sellers.count.toLocaleString("en-MY");
+  const sellerNote = sellers.source === "case" ? "Seller count reported by Shopee"
+    : sellers.source === "minimum" ? `${sellers.incompleteCases} ${sellers.incompleteCases === 1 ? "case has" : "cases have"} missing shop details`
+    : "Unique Shopee Shops";
   const today = marketDate("MY");
   const assignedRegistrations = report.kind==="ready"?report.assignedRegistrations:[];
   const registrations = [...new Map([...cases.flatMap(item => item.registrations),...assignedRegistrations].map(reg => [reg.number,reg])).values()]
@@ -179,19 +182,30 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
         {latestDate && <b>· Latest case {dateLabel(latestDate)}</b>}
       </div>
       {datedRegistrations.length > 0 && <section className="protection-expiry" aria-label="Trademark Expiry">
-        {expiring.length ? <ul>{expiring.map(reg => <li key={reg.number} className="protection-expiry-alert" data-status={reg.status}>
+        {expiring.length > 0 && <ul className="protection-expiry-alerts">{expiring.map(reg => <li key={reg.number} className="protection-expiry-alert" data-status={reg.status}>
           <strong>{reg.status === "expired" ? "Expired" : reg.status === "today" ? "Expires Today" : `Expires in ${reg.days} ${reg.days === 1 ? "Day" : "Days"}`}</strong>
           <span>{reg.mark} · {reg.number} · {dateLabel(reg.expiresOn)}</span>
-        </li>)}</ul> : nextExpiry && <p><strong>Next Trademark Expiry</strong><span>{nextExpiry.mark} · {dateLabel(nextExpiry.expiresOn)}</span></p>}
+        </li>)}</ul>}
         <details>
-          <summary>View Trademark Expiry Dates</summary>
-          <ul>{datedRegistrations.map(reg => <li key={reg.number}><span>{reg.mark} · {reg.number}</span><time dateTime={reg.expiresOn}>{dateLabel(reg.expiresOn)}</time></li>)}</ul>
+          <summary>
+            <span className="protection-expiry-summary">
+              <strong>{nextExpiry ? "Next Trademark Expiry" : "Trademark Expiry"}</strong>
+              {nextExpiry && <span>{nextExpiry.mark} · <time dateTime={nextExpiry.expiresOn}>{dateLabel(nextExpiry.expiresOn)}</time></span>}
+            </span>
+            <span className="protection-expiry-action"><span className="expiry-open-label">View All</span><span className="expiry-close-label">Hide List</span><i aria-hidden="true"/></span>
+          </summary>
+          <table className="protection-expiry-table">
+            <thead><tr><th scope="col">Trademark</th><th scope="col">Registration No.</th><th scope="col">Expiry Date</th></tr></thead>
+            <tbody>{datedRegistrations.map(reg => <tr key={reg.number}>
+              <th scope="row">{reg.mark}</th><td>{reg.number}</td><td><time dateTime={reg.expiresOn}>{dateLabel(reg.expiresOn)}</time></td>
+            </tr>)}</tbody>
+          </table>
         </details>
       </section>}
       <section className="metric-grid protection-metrics" aria-label="Report summary">
         <article className="metric"><span>Cases submitted</span><strong>{filtered.length}</strong><em>Selected period</em></article>
-        <article className="metric"><span>No of Fake Sellers</span><strong>{shopCount ?? "—"}</strong>
-          <em>{shopCount === null ? "Unique shops require listing details" : "Unique Shopee shops"}</em></article>
+        <article className="metric"><span>No of Fake Sellers</span><strong>{sellerTotal}</strong>
+          <em className={sellers.source==="minimum" ? "protection-metric-coverage" : undefined}>{sellerNote}</em></article>
         <article className="metric"><span>Reported Listings</span><strong>{listingCount}</strong><em>Selected period</em></article>
         <article className="metric protection-success"><span>Success Reported Listings</span><strong>{successfulListings}</strong>
           <em>Confirmed approvals</em></article>
@@ -238,15 +252,20 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
           <ListingsExport cases={selectedCases} storeId={storeId} filename="fake-seller-selected-listings.csv" label="Export Selected CSV"/>
         </div>}
         <div className="card table-card" role="region" aria-label="Fake Seller Case History" tabIndex={0}><table className="protection-table">
-          <colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
-          <thead><tr><th scope="col" colSpan={2}>Case ID</th><th scope="col" colSpan={2}>Brand / Project</th><th scope="col">Submitted</th>
+          <colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
+          <thead className="protection-main-head"><tr><th scope="col" colSpan={2}>Case ID</th><th scope="col" colSpan={2}>Brand / Project</th><th scope="col">Submitted</th>
             <th scope="col">Fake Sellers</th><th scope="col">Listings</th><th scope="col">Result</th>
-            <th scope="col">Approved Listings</th><th scope="col">Trademark Registration No.</th></tr></thead>
+            <th scope="col">Approved Listings</th></tr></thead>
           {filtered.map((item, index) => {
             const key = caseKey(item);
             const expandedId = `fake-seller-listings-${index}`;
             const open = key === openCase;
             const {approved, unknown, sellers, listings} = caseReportCounts(item);
+            const followUp = caseResubmissions(item.links);
+            const followUpLabel = followUp.resubmittedListings > 0 ? `${followUp.resubmittedListings} Resubmitted`
+              : followUp.earlier.length > 0 ? "Resubmitted Case"
+              : item.status === "Rejected" ? (item.links.length === listings && item.links.some(link=>link.reviewStatus==="Rejected"&&link.shopId&&link.productId)
+                ? "No Later Report Found" : "Follow-up Unknown") : "";
             const selected = item.links.filter(link => selectedLinks.has(selectionKey(item,link)));
             const selectCase = (checked:boolean) => selectKeys(item.links.map(link=>selectionKey(item,link)),checked);
             const listingGroups=open ? [
@@ -255,7 +274,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
               {key:"other",label:"Other Listings",links:item.links.filter(link=>!link.appeal)},
             ].filter(group=>group.links.length) : [];
             return <Fragment key={key}>
-              <tbody><tr className={open ? "protection-case-open" : undefined}>
+              <tbody><tr className={`protection-case-row${open ? " protection-case-open" : ""}`}>
                 <td colSpan={2}><div className="protection-case-id">
                   {item.links.length > 0 && <><input type="checkbox" aria-label={`Select All Listings for Case ${item.caseId}`}
                     checked={selected.length===item.links.length}
@@ -270,21 +289,23 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
                 </div></td>
                 <td colSpan={2}><b>{item.brand}</b><small>{item.storeName ?? "Store Unassigned"}</small></td>
                 <td>{item.createdOn ? dateLabel(item.createdOn) : "—"}</td>
-                <td>{sellers ?? "—"}</td>
-                <td>{listings}</td>
+                <td className="protection-case-count">{sellers ?? "—"}</td>
+                <td className="protection-case-count">{listings}</td>
                 <td>
-                  <span className={`case-status ${statusTone[item.status ?? ""] ?? "review"}`}>{item.status ?? "Unavailable"}</span>
+                  <div className="protection-case-status">
+                    <span className={`case-status ${statusTone[item.status ?? ""] ?? "review"}`}>{item.status ?? "Unavailable"}</span>
+                    {followUpLabel && <span className={`case-follow-up${followUp.later.length || followUp.earlier.length ? " matched" : ""}`}>{followUpLabel}</span>}
+                  </div>
                   {item.observedOn && <small>Checked {dateLabel(item.observedOn)}</small>}
                 </td>
-                <td>
+                <td className="protection-case-count">
                   {unknown === listings ? "—" : unknown ? `${approved} Confirmed` : `${approved} / ${listings}`}
                   {unknown > 0 && <small className="protection-listing-unknown">{unknown} Awaiting Status</small>}
                 </td>
-                <td>{item.registrations.length ? item.registrations.map(reg => <div key={reg.number}>{reg.number}</div>) : "—"}</td>
               </tr></tbody>
               <tbody id={expandedId} className="protection-expanded" aria-label={`Case ${item.caseId} Listings`} hidden={!open}>
                 {open && <>
-                  <tr className="protection-detail-toolbar"><td colSpan={10}>
+                  <tr className="protection-detail-toolbar"><td colSpan={9}>
                     <div>
                       <label><input type="checkbox" checked={selected.length === item.links.length && item.links.length > 0}
                         ref={node => {if (node) node.indeterminate = selected.length > 0 && selected.length < item.links.length;}}
@@ -293,13 +314,17 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
                       <ListingsExport cases={selected.length ? [{caseId:item.caseId,links:selected}] : []} storeId={storeId}
                         filename={`fake-seller-case-${item.caseId}-listings.csv`} label="Export CSV"/>
                     </div>
+                    {(followUp.later.length > 0 || followUp.earlier.length > 0) && <div className="protection-related-cases">
+                      {followUp.later.length > 0 && <span><b>Later Cases</b> {followUp.later.map(id=>`#${id}`).join(", ")}</span>}
+                      {followUp.earlier.length > 0 && <span><b>Resubmitted From</b> {followUp.earlier.map(id=>`#${id}`).join(", ")}</span>}
+                    </div>}
                   </td></tr>
                   <tr className="protection-detail-labels"><th scope="col">Select</th>
-                    <th scope="col" colSpan={2}>Shop ID</th><th scope="col">Product ID</th><th scope="col" colSpan={4}>Listing Link</th>
+                    <th scope="col" colSpan={2}>Shop ID</th><th scope="col">Product ID</th><th scope="col" colSpan={3}>Listing Link</th>
                     <th scope="col">Review Status</th><th scope="col">Shop Link</th></tr>
                   {listingGroups.map(group=><Fragment key={group.key}>
                     {(group.key!=="other"||listingGroups.length>1)&&<tr className="protection-listing-group" data-group={group.key}>
-                      <th colSpan={10}>
+                      <th colSpan={9}>
                         <span title={group.key==="success"?"The same listing was approved in a later Shopee report."
                           :group.key==="resubmitted"?"The same listing appears in a later report, with no confirmed later approval.":undefined}>
                           {group.label}
@@ -315,7 +340,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
                           checked={selectedLinks.has(selectionKey(item,link))}
                           onChange={event=>selectKeys([selectionKey(item,link)],event.target.checked)}/></td>
                         <td colSpan={2}>{link.shopId ?? "—"}</td><td>{link.productId ?? "—"}</td>
-                        <td colSpan={4}><a className="protection-listing-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.url}</a></td>
+                        <td colSpan={3}><a className="protection-listing-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.url}</a></td>
                         <td><span className={`case-status ${statusTone[review] ?? "review"}`}>{review}</span></td>
                         <td>{shop ? <a href={shop.href} target="_blank" rel="noopener noreferrer"
                           aria-label={`Open Shopee Shop ${shop.id}`}>Open Shop ↗</a> : "—"}</td>
@@ -326,11 +351,10 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
               </tbody>
             </Fragment>;
           })}
-          {!filtered.length && <tbody><tr><td colSpan={10} className="protection-empty">
+          {!filtered.length && <tbody><tr><td colSpan={9} className="protection-empty">
             {cases.length ? "No cases match these filters." : "No reports available for this store."}
           </td></tr></tbody>}
         </table></div>
-        <p className="report-note">Trademark Registration No. lists Malaysian registrations for the matched brand.</p>
       </section>
     </>}
   </div>;

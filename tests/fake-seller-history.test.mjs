@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fakeSellerHistoryScope, fakeSellerOwnerIndex, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
+import { caseResubmissions, fakeSellerHistoryScope, fakeSellerOwnerIndex, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportSellerCoverage, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
   reportedSellerCount, reportedShop, safeFakeSellerLink, trademarkExpiry } from "../app/fake-seller-history.ts";
 import { lookupPublicShopNames, verifiedPublicShopName } from "../app/fake-seller-shop-lookup.ts";
 
@@ -45,6 +45,19 @@ test("reported sellers deduplicate shop IDs across cases and retain unknown cove
   assert.equal(reportedSellerCount(links), 2);
   assert.equal(reportedSellerCount([]), 0);
   assert.equal(reportedSellerCount([...links, { url: "https://shopee.com.my/?url=-i.456.999" }]), null);
+});
+
+test("seller totals retain a deduplicated lower bound when imported summaries lack shop IDs", () => {
+  const detail = (shop, item) => ({url:`https://shopee.com.my/product/${shop}/${item}`});
+  const known = [{links:[detail(11,1),detail(12,2)]},{links:[detail(11,3)]}];
+  const summaryOnly = {links:[],summary:{sellers:3,listings:4}};
+  assert.deepEqual(reportSellerCoverage(known),{count:2,incompleteCases:0,source:"shops"});
+  assert.deepEqual(reportSellerCoverage([...known,summaryOnly]),{count:3,incompleteCases:1,source:"minimum"});
+  assert.deepEqual(reportSellerCoverage([summaryOnly]),{count:3,incompleteCases:1,source:"case"});
+  assert.deepEqual(reportSellerCoverage([{links:[detail(11,1)],summary:{sellers:2,listings:4}}]),
+    {count:2,incompleteCases:1,source:"minimum"});
+  assert.deepEqual(reportSellerCoverage([{links:[{url:"https://shopee.com.my/unknown"}]}]),
+    {count:0,incompleteCases:1,source:"minimum"});
 });
 
 test("shop links use the listing's numeric Shopee Malaysia shop ID", () => {
@@ -164,6 +177,8 @@ test("appeal groups require a later case for the same listing, registration and 
   markReportedAppeals([retry,sameDay,original,differentMark,elsewhere]);
   assert.equal(original.link.appeal,"resubmitted");
   assert.equal(retry.link.appeal,"resubmitted");
+  assert.deepEqual(caseResubmissions([original.link]),{resubmittedListings:1, earlier:[], later:["105"]});
+  assert.deepEqual(caseResubmissions([retry.link]),{resubmittedListings:0, earlier:["101"], later:[]});
   for(const unrelated of [sameDay,elsewhere,differentMark]) assert.equal(unrelated.link.appeal,undefined);
 
   const approved=attempt("106","2026-10-04","Approved");
@@ -171,4 +186,6 @@ test("appeal groups require a later case for the same listing, registration and 
   for(const report of [original,retry,approved]) assert.equal(report.link.appeal,"success");
   assert.equal(original.link.reviewStatus,"Rejected");
   assert.equal(approved.link.reviewStatus,"Approved");
+  assert.deepEqual(caseResubmissions([retry.link]),{resubmittedListings:1, earlier:["101"], later:["106"]});
+  assert.deepEqual(caseResubmissions([approved.link]),{resubmittedListings:0, earlier:["101","105"], later:[]});
 });

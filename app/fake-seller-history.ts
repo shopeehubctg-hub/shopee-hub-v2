@@ -8,6 +8,8 @@ export type FakeSellerHistoryLink = {
   shopId: string | null;
   productId: string | null;
   appeal?: ReportedAppeal;
+  laterCaseIds?: string[];
+  earlierRejectedCaseIds?: string[];
 };
 
 export type ReportedAppeal = "success" | "resubmitted";
@@ -39,12 +41,30 @@ export function markReportedAppeals(attempts: readonly AppealAttempt[]) {
       if(earlier.length) {
         const result=attempt.link.reviewStatus==="Approved" ? "success" : "resubmitted";
         attempt.link.appeal=result;
-        for(const rejection of earlier) rejection.link.appeal=result;
+        attempt.link.earlierRejectedCaseIds=[...new Set(earlier.map(rejection=>rejection.caseId))];
+        for(const rejection of earlier) {
+          rejection.link.appeal=result;
+          const caseIds=rejection.link.laterCaseIds??(rejection.link.laterCaseIds=[]);
+          if(!caseIds.includes(attempt.caseId))caseIds.push(attempt.caseId);
+        }
         if(result==="success") rejections=rejections.filter(rejection=>!earlier.includes(rejection));
       }
       if(attempt.link.reviewStatus==="Rejected") rejections.push(attempt);
     }
   }
+}
+
+export function caseResubmissions(links: readonly FakeSellerHistoryLink[]) {
+  const earlier = new Set<string>();
+  const later = new Set<string>();
+  let resubmittedListings = 0;
+  for (const link of links) {
+    for (const id of link.earlierRejectedCaseIds ?? []) earlier.add(id);
+    if (!link.laterCaseIds?.length) continue;
+    resubmittedListings++;
+    for (const id of link.laterCaseIds) later.add(id);
+  }
+  return {resubmittedListings, earlier:[...earlier], later:[...later]};
 }
 
 export type FakeSellerRegistration = {number: string; mark: string; expiresOn: string | null};
@@ -233,4 +253,29 @@ export function reportedSellerCount(links: readonly { url: string }[]) {
     shops.add(shop.id);
   }
   return shops.size;
+}
+
+export function reportSellerCoverage(cases: readonly FakeSellerHistoryCase[]) {
+  const shops = new Set<string>();
+  let incompleteCases = 0;
+  let largestCaseCount = 0;
+  for (const item of cases) {
+    const caseShops = new Set<string>();
+    let hasUnknownShop = false;
+    for (const link of item.links) {
+      const shop = reportedShop(link.url);
+      if (!shop) { hasUnknownShop = true; continue; }
+      caseShops.add(shop.id);
+      shops.add(shop.id);
+    }
+    const summary = item.summary;
+    if (summary) largestCaseCount = Math.max(largestCaseCount, summary.sellers);
+    if (hasUnknownShop || (summary && (summary.listings !== item.links.length || summary.sellers !== caseShops.size))) {
+      incompleteCases++;
+    }
+  }
+  if (cases.length === 1 && cases[0].summary && !cases[0].links.length) {
+    return {count:cases[0].summary.sellers, incompleteCases, source:"case" as const};
+  }
+  return {count:Math.max(shops.size, largestCaseCount), incompleteCases, source:incompleteCases ? "minimum" as const : "shops" as const};
 }
