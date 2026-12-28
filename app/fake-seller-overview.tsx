@@ -20,15 +20,16 @@ export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSel
   const sellers = reportSellerCoverage(cases);
   const sellerNote = sellers.source === "case" ? "Seller Count Reported by Shopee"
     : sellers.source === "verified" ? "Verified Unique Shops" : "Unique Shopee Shops";
-  const outcomes = brandIpStatuses.map(label => ({
+  const unknownCases = submitted - brandIpStatuses.reduce((total, label) => total + (byStatus.get(label) ?? 0), 0);
+  const caseRate = submitted && !unknownCases ? share.format(approvedOrPartial / submitted) : "—";
+  const listingOutcomes = brandIpStatuses.map(label => ({
     label,
     status: caseTones[label],
-    count: byStatus.get(label) ?? 0,
+    count: listings?.byCaseStatus.get(label) ?? 0,
   }));
-  const unknown = submitted - outcomes.reduce((total, outcome) => total + outcome.count, 0);
-  const caseRate = submitted && !unknown ? share.format(approvedOrPartial / submitted) : "—";
-  const visibleOutcomes = [...outcomes.filter(outcome => outcome.status !== "withdrawn" || outcome.count > 0),
-    ...(unknown ? [{ label: "Outcome Unavailable", status: "unknown", count: unknown }] : [])];
+  const unknownListings = (listings?.reported ?? 0) - listingOutcomes.reduce((total, outcome) => total + outcome.count, 0);
+  const visibleOutcomes = [...listingOutcomes.filter(outcome => outcome.status !== "withdrawn" || outcome.count > 0),
+    ...(unknownListings ? [{ label: "Outcome Unavailable", status: "unknown", count: unknownListings }] : [])];
   const stages = [
     { key: "reported", label: "Cases Submitted", count: submitted },
     { key: "decided", label: "Cases With Decisions", count: decided },
@@ -57,7 +58,7 @@ export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSel
         <div className="seller-overview-metric">
           <dt>Case Success Rate</dt>
           <dd><strong>{caseRate}</strong>
-            {submitted > 0 && <small>{unknown ? "Some Case Outcomes Are Unavailable"
+            {submitted > 0 && <small>{unknownCases ? "Some Case Outcomes Are Unavailable"
               : `${number.format(approvedOrPartial)} of ${number.format(submitted)} Approved or Partially Approved`}</small>}
           </dd>
         </div>
@@ -86,18 +87,22 @@ export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSel
               <p className="seller-outcome-note">Decisions include Approved, Partially Approved and Rejected.</p>
             </section>
             <section className="seller-outcomes" aria-labelledby="seller-outcome-title">
-              <h4 id="seller-outcome-title">Case Outcomes</h4>
-              <p className="seller-chart-subtitle">Share of Cases Submitted</p>
-              <div className="seller-outcome-bar" aria-hidden="true">
-                {visibleOutcomes.filter(outcome => outcome.count > 0).map(outcome => <span key={outcome.status}
-                  data-status={outcome.status} style={{ width: percentWidth(outcome.count, submitted) }}/>)}
-              </div>
-              <dl className="seller-outcome-list">
-                {visibleOutcomes.map(outcome => <div key={outcome.status} data-status={outcome.status}>
-                  <dt><span className="seller-outcome-dot" aria-hidden="true"/>{outcome.label}</dt>
-                  <dd><strong>{number.format(outcome.count)}</strong><small>{share.format(outcome.count / submitted)}</small></dd>
-                </div>)}
-              </dl>
+              <h4 id="seller-outcome-title">Reported Listings by Case Outcome</h4>
+              <p className="seller-chart-subtitle">Listings grouped by the status of their case.</p>
+              {listings ? <>
+                {listings.reported > 0 && <div className="seller-outcome-bar" aria-hidden="true">
+                  {visibleOutcomes.filter(outcome => outcome.count > 0).map(outcome => <span key={outcome.status}
+                    data-status={outcome.status} style={{ width: percentWidth(outcome.count, listings.reported) }}/>)}
+                </div>}
+                <dl className="seller-outcome-list">
+                  {visibleOutcomes.map(outcome => <div key={outcome.status} data-status={outcome.status}>
+                    <dt><span className="seller-outcome-dot" aria-hidden="true"/>{outcome.label}</dt>
+                    <dd><strong>{number.format(outcome.count)}</strong>
+                      <small>{listings.reported ? share.format(outcome.count / listings.reported) : "—"}</small>
+                    </dd>
+                  </div>)}
+                </dl>
+              </> : <p className="seller-chart-empty">Listing totals are unavailable.</p>}
             </section>
           </div>
           <section className="seller-listing-summary" aria-labelledby="seller-listing-summary-title">

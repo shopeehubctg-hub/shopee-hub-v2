@@ -216,11 +216,31 @@ test("listing totals use each case cohort once and count only confirmed decision
 
   assert.deepEqual(reportListingTotals([imported,older]), {
     reported:8, approved:3, rejected:1, unconfirmed:4, partialRejected:1,
+    byCaseStatus:new Map([["Partially Approved",5],["Under Review",3]]),
   });
   assert.deepEqual(reportListingTotals([]), {
     reported:0, approved:0, rejected:0, unconfirmed:0, partialRejected:0,
+    byCaseStatus:new Map(),
   });
   assert.equal(reportListingTotals([{...imported,summary:{...summary,rejected:4}}]),null);
+});
+
+test("reported listing groups count listings under each case status, independently of listing approvals", () => {
+  const example = (status,listings,approved,rejected) => ({status,links:[],summary:{listings,approved,rejected,sellers:1}});
+  const result = reportListingTotals([
+    example("Approved",912,912,0),
+    example("Partially Approved",34,2,32),
+    example("Rejected",32,0,32),
+    example("Under Review",3,0,0),
+    example("Withdrawn",5,0,0),
+    example(null,6,0,0),
+  ]);
+  assert.equal(result.reported,992);
+  assert.equal(result.approved,914);
+  assert.deepEqual([...result.byCaseStatus], [
+    ["Approved",912],["Partially Approved",34],["Rejected",32],["Under Review",3],["Withdrawn",5],
+  ]);
+  assert.equal(result.reported - [...result.byCaseStatus.values()].reduce((total,count) => total + count,0),6);
 });
 
 test("the case outcome funnel uses case statuses and preserves non-decision states in the cohort", () => {

@@ -140,6 +140,7 @@ export function reportCaseOutcomeCounts(cases: readonly Pick<FakeSellerHistoryCa
 }
 
 export function reportListingTotals(cases: readonly FakeSellerHistoryCase[]) {
+  const byCaseStatus = new Map<string, number>();
   let reported = 0;
   let approved = 0;
   let rejected = 0;
@@ -151,9 +152,10 @@ export function reportListingTotals(cases: readonly FakeSellerHistoryCase[]) {
     reported += counts.listings;
     approved += counts.approved;
     rejected += counts.rejected;
+    if (item.status) byCaseStatus.set(item.status, (byCaseStatus.get(item.status) ?? 0) + counts.listings);
     if (item.status === "Partially Approved") partialRejected += counts.rejected;
   }
-  return { reported, approved, rejected, unconfirmed: reported - approved - rejected, partialRejected };
+  return { reported, approved, rejected, unconfirmed: reported - approved - rejected, partialRejected, byCaseStatus };
 }
 
 export function reportedListingApprovals(links: readonly Pick<FakeSellerHistoryLink, "reviewStatus">[]) {
