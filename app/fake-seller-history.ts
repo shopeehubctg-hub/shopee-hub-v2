@@ -129,7 +129,17 @@ export function caseReportCounts(item: FakeSellerHistoryCase) {
   return { sellers: reportedSellerCount(item.links), listings: item.links.length, ...reportedListingApprovals(item.links) };
 }
 
-export function reportListingFunnel(cases: readonly FakeSellerHistoryCase[]) {
+export function reportCaseOutcomeCounts(cases: readonly Pick<FakeSellerHistoryCase, "status">[]) {
+  const byStatus = new Map<string, number>();
+  for (const { status } of cases) {
+    if (status) byStatus.set(status, (byStatus.get(status) ?? 0) + 1);
+  }
+  const approvedOrPartial = (byStatus.get("Approved") ?? 0) + (byStatus.get("Partially Approved") ?? 0);
+  const decided = approvedOrPartial + (byStatus.get("Rejected") ?? 0);
+  return { byStatus, submitted: cases.length, decided, approvedOrPartial };
+}
+
+export function reportListingTotals(cases: readonly FakeSellerHistoryCase[]) {
   let reported = 0;
   let approved = 0;
   let rejected = 0;
@@ -143,8 +153,7 @@ export function reportListingFunnel(cases: readonly FakeSellerHistoryCase[]) {
     rejected += counts.rejected;
     if (item.status === "Partially Approved") partialRejected += counts.rejected;
   }
-  const decided = approved + rejected;
-  return { reported, decided, approved, rejected, unconfirmed: reported - decided, partialRejected };
+  return { reported, approved, rejected, unconfirmed: reported - approved - rejected, partialRejected };
 }
 
 export function reportedListingApprovals(links: readonly Pick<FakeSellerHistoryLink, "reviewStatus">[]) {

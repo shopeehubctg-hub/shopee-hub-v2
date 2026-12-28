@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { caseResubmissionRatio, caseResubmissions, fakeSellerHistoryScope, fakeSellerOwnerIndex, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportListingFunnel, reportSellerCoverage, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
+import { caseResubmissionRatio, caseResubmissions, fakeSellerHistoryScope, fakeSellerOwnerIndex, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportCaseOutcomeCounts, reportListingTotals, reportSellerCoverage, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
   reportedSellerCount, reportedShop, safeFakeSellerLink, trademarkExpiry } from "../app/fake-seller-history.ts";
 import { lookupPublicShopNames, verifiedPublicShopName } from "../app/fake-seller-shop-lookup.ts";
 
@@ -206,7 +206,7 @@ test("the case ratio distinguishes zero matches from missing listing evidence", 
   assert.equal(caseResubmissionRatio([retry],0,0,1).description,"Listing decisions and case totals disagree");
 });
 
-test("listing funnel uses each case cohort once and counts only confirmed decisions", () => {
+test("listing totals use each case cohort once and count only confirmed decisions", () => {
   const approved = {url:"https://shopee.com.my/product/1/2",reviewStatus:"Approved"};
   const pending = {url:"https://shopee.com.my/product/1/3",reviewStatus:"Pending"};
   const unknown = {url:"https://shopee.com.my/product/1/4",reviewStatus:null};
@@ -214,11 +214,29 @@ test("listing funnel uses each case cohort once and counts only confirmed decisi
   const imported = {status:"Partially Approved",summary,links:[approved]};
   const older = {status:"Under Review",links:[approved,pending,unknown]};
 
-  assert.deepEqual(reportListingFunnel([imported,older]), {
-    reported:8, decided:4, approved:3, rejected:1, unconfirmed:4, partialRejected:1,
+  assert.deepEqual(reportListingTotals([imported,older]), {
+    reported:8, approved:3, rejected:1, unconfirmed:4, partialRejected:1,
   });
-  assert.deepEqual(reportListingFunnel([]), {
-    reported:0, decided:0, approved:0, rejected:0, unconfirmed:0, partialRejected:0,
+  assert.deepEqual(reportListingTotals([]), {
+    reported:0, approved:0, rejected:0, unconfirmed:0, partialRejected:0,
   });
-  assert.equal(reportListingFunnel([{...imported,summary:{...summary,rejected:4}}]),null);
+  assert.equal(reportListingTotals([{...imported,summary:{...summary,rejected:4}}]),null);
+});
+
+test("the case outcome funnel uses case statuses and preserves non-decision states in the cohort", () => {
+  const cases = ["Approved", "Partially Approved", "Rejected", "Under Review", "Withdrawn", "Pending", null]
+    .map(status => ({ status, links: [{ reviewStatus: "Approved" }] }));
+  const { byStatus, submitted, decided, approvedOrPartial } = reportCaseOutcomeCounts(cases);
+  assert.equal(submitted, 7);
+  assert.equal(decided, 3);
+  assert.equal(approvedOrPartial, 2);
+  assert.equal(byStatus.get("Under Review"), 1);
+  assert.equal(byStatus.get("Withdrawn"), 1);
+
+  const rejectedOnly = reportCaseOutcomeCounts(cases.filter(item => item.status === "Rejected"));
+  assert.equal(rejectedOnly.decided, 1);
+  assert.equal(rejectedOnly.approvedOrPartial, 0);
+
+  const empty = reportCaseOutcomeCounts([]);
+  assert.deepEqual([empty.submitted, empty.decided, empty.approvedOrPartial], [0, 0, 0]);
 });
