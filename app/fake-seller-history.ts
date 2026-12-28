@@ -140,10 +140,10 @@ export function reportCaseOutcomeCounts(cases: readonly Pick<FakeSellerHistoryCa
 }
 
 export function reportListingTotals(cases: readonly FakeSellerHistoryCase[]) {
-  const byCaseStatus = new Map<string, number>();
   let reported = 0;
   let approved = 0;
   let rejected = 0;
+  let underReview = 0;
   let partialRejected = 0;
   for (const item of cases) {
     const counts = caseReportCounts(item);
@@ -152,10 +152,27 @@ export function reportListingTotals(cases: readonly FakeSellerHistoryCase[]) {
     reported += counts.listings;
     approved += counts.approved;
     rejected += counts.rejected;
-    if (item.status) byCaseStatus.set(item.status, (byCaseStatus.get(item.status) ?? 0) + counts.listings);
+    // Imported summaries and legacy details can reflect different review dates.
+    if (!item.summary) underReview += countVerifiedListingsUnderReview(item.links);
     if (item.status === "Partially Approved") partialRejected += counts.rejected;
   }
-  return { reported, approved, rejected, unconfirmed: reported - approved - rejected, partialRejected, byCaseStatus };
+  return { reported, approved, rejected, underReview, unconfirmed: reported - approved - rejected - underReview, partialRejected };
+}
+
+function countVerifiedListingsUnderReview(links: readonly FakeSellerHistoryLink[]) {
+  const listings = new Map<string, { count: number; underReview: boolean }>();
+  for (const link of links) {
+    const identity = reportedListingIdentity(link.url);
+    if (!identity) continue;
+    const key = `${identity.shopId}/${identity.productId}`;
+    const previous = listings.get(key);
+    listings.set(key, {
+      count: (previous?.count ?? 0) + 1,
+      underReview: identity.shopId === link.shopId && identity.productId === link.productId
+        && (link.reviewStatus === "Under Review" || link.reviewStatus === "Pending"),
+    });
+  }
+  return [...listings.values()].filter(listing => listing.count === 1 && listing.underReview).length;
 }
 
 export function reportedListingApprovals(links: readonly Pick<FakeSellerHistoryLink, "reviewStatus">[]) {

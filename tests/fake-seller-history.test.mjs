@@ -208,24 +208,24 @@ test("the case ratio distinguishes zero matches from missing listing evidence", 
 
 test("listing totals use each case cohort once and count only confirmed decisions", () => {
   const approved = {url:"https://shopee.com.my/product/1/2",reviewStatus:"Approved"};
-  const pending = {url:"https://shopee.com.my/product/1/3",reviewStatus:"Pending"};
-  const unknown = {url:"https://shopee.com.my/product/1/4",reviewStatus:null};
+  const pending = {url:"https://shopee.com.my/product/1/3",shopId:"1",productId:"3",reviewStatus:"Pending"};
+  const unknown = {url:"https://shopee.com.my/product/1/4",reviewStatus:null,pendingDetails:true};
   const summary = {sellers:2,listings:5,approved:2,rejected:1};
-  const imported = {status:"Partially Approved",summary,links:[approved]};
+  const imported = {status:"Partially Approved",summary,links:[approved,pending]};
   const older = {status:"Under Review",links:[approved,pending,unknown]};
 
   assert.deepEqual(reportListingTotals([imported,older]), {
-    reported:8, approved:3, rejected:1, unconfirmed:4, partialRejected:1,
-    byCaseStatus:new Map([["Partially Approved",5],["Under Review",3]]),
+    reported:8, approved:3, rejected:1, underReview:1, unconfirmed:3, partialRejected:1,
   });
   assert.deepEqual(reportListingTotals([]), {
-    reported:0, approved:0, rejected:0, unconfirmed:0, partialRejected:0,
-    byCaseStatus:new Map(),
+    reported:0, approved:0, rejected:0, underReview:0, unconfirmed:0, partialRejected:0,
   });
   assert.equal(reportListingTotals([{...imported,summary:{...summary,rejected:4}}]),null);
+  assert.equal(reportListingTotals([{...older,links:[pending,{...pending,reviewStatus:"Approved"}]}]).underReview,0);
+  assert.equal(reportListingTotals([{...older,links:[{...pending,productId:"99"}]}]).underReview,0);
 });
 
-test("reported listing groups count listings under each case status, independently of listing approvals", () => {
+test("listing decisions split partially approved cases and preserve unconfirmed outcomes", () => {
   const example = (status,listings,approved,rejected) => ({status,links:[],summary:{listings,approved,rejected,sellers:1}});
   const result = reportListingTotals([
     example("Approved",912,912,0),
@@ -235,12 +235,9 @@ test("reported listing groups count listings under each case status, independent
     example("Withdrawn",5,0,0),
     example(null,6,0,0),
   ]);
-  assert.equal(result.reported,992);
-  assert.equal(result.approved,914);
-  assert.deepEqual([...result.byCaseStatus], [
-    ["Approved",912],["Partially Approved",34],["Rejected",32],["Under Review",3],["Withdrawn",5],
-  ]);
-  assert.equal(result.reported - [...result.byCaseStatus.values()].reduce((total,count) => total + count,0),6);
+  assert.deepEqual(result, {
+    reported:992, approved:914, rejected:64, underReview:0, unconfirmed:14, partialRejected:32,
+  });
 });
 
 test("the case outcome funnel uses case statuses and preserves non-decision states in the cohort", () => {

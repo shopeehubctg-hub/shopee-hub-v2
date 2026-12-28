@@ -5,14 +5,64 @@ import "./fake-seller-overview.css";
 
 const number = new Intl.NumberFormat("en-MY");
 const share = new Intl.NumberFormat("en-MY", { style: "percent", maximumFractionDigits: 1 });
-const caseTones = {
-  Approved: "approved",
-  "Partially Approved": "partial",
-  Rejected: "rejected",
-  "Under Review": "review",
-  Withdrawn: "withdrawn",
-};
-const percentWidth = (count: number, total: number) => total ? `${count / total * 100}%` : "0%";
+const outcomeLabels = [
+  { label: "Approved", status: "approved", key: "approved", color: "#06845e", exit: 80 },
+  { label: "Rejected", status: "rejected", key: "rejected", color: "#c84745", exit: 240 },
+  { label: "Under Review", status: "review", key: "underReview", color: "#a86912", exit: 400 },
+  { label: "No Confirmed Decision", status: "unknown", key: "unconfirmed", color: "#667788", exit: 560 },
+] as const;
+type ListingOutcome = typeof outcomeLabels[number] & { count: number };
+
+function ListingFunnel({ total, outcomes }: { total: number; outcomes: readonly ListingOutcome[] }) {
+  // The four streams divide the same 190-unit outlet in proportion to their count.
+  let outletLeft = 225;
+  const streams = [];
+  for (const outcome of outcomes) {
+    const width = 190 * outcome.count / total;
+    const left = outletLeft;
+    outletLeft += width;
+    if (width > 0) streams.push({ ...outcome, width, left, right: outletLeft });
+  }
+
+  return <div className="seller-broken-funnel">
+    <div className="seller-funnel-entry">
+      <strong>{number.format(total)}</strong><span>Reported Listings</span>
+    </div>
+    <svg className="seller-funnel-art" viewBox="0 0 640 280" aria-hidden="true" focusable="false">
+      <path d="M225 151H415V183Q415 199 320 199T225 183Z" fill="#edf4f7" stroke="#c6dce5" />
+      <path d="M151 39Q158 75 184 105C218 131 421 143 455 105Q481 75 489 39Z" fill="#e4f1f5" stroke="#aacbd8" strokeWidth="1.5" />
+      <path d="M191 116C246 149 392 147 448 117Q435 139 415 151C387 172 253 168 225 149Q205 134 191 116Z"
+        fill="#d5ebf1" stroke="#aacbd8" strokeWidth="1.5" />
+      <ellipse cx="320" cy="39" rx="169" ry="28" fill="#f7fbfc" stroke="#aacbd8" strokeWidth="1.5" />
+      <ellipse cx="320" cy="39" rx="142" ry="17" fill="none" stroke="#cbdee6" strokeDasharray="3 5" />
+      <path d="M210 76C236 106 385 116 438 86" fill="none" stroke="#b6d3de" strokeWidth="1.5" />
+      <path d="M255 69C268 91 285 98 312 107M224 62C228 68 234 76 243 84"
+        fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" opacity=".9" />
+      {streams.map(stream => {
+        const endLeft = stream.exit - stream.width * 0.23;
+        const endRight = stream.exit + stream.width * 0.23;
+        return <g key={stream.status}>
+          <path d={`M${stream.left} 181 C${stream.left} 221 ${endLeft} 207 ${endLeft} 247
+            H${endRight} C${endRight} 207 ${stream.right} 221 ${stream.right} 181Z`}
+            fill={stream.color} fillOpacity=".20" />
+          <path d={`M${stream.left} 177H${stream.right}V184H${stream.left}Z
+            M${endLeft} 247H${endRight}V251H${endLeft}Z`} fill={stream.color} />
+          <path className="seller-funnel-leader" d={`M${stream.exit} 253v24`} stroke={stream.color}
+            strokeWidth="1.5" strokeDasharray="3 4" />
+        </g>;
+      })}
+    </svg>
+    <dl className="seller-funnel-callouts">
+      {outcomes.map(outcome => <div key={outcome.status} className="seller-funnel-callout"
+        data-status={outcome.status} data-empty={outcome.count === 0}>
+        <dt><span className="seller-funnel-callout-marker" aria-hidden="true"/><span>{outcome.label}</span></dt>
+        <dd className="seller-funnel-callout-values">
+          <strong>{number.format(outcome.count)}</strong><small>{share.format(outcome.count / total)}</small>
+        </dd>
+      </div>)}
+    </dl>
+  </div>;
+}
 
 export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSellerHistoryCase[]; filters: ReactNode }) {
   const listings = reportListingTotals(cases);
@@ -22,14 +72,7 @@ export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSel
     : sellers.source === "verified" ? "Verified Unique Shops" : "Unique Shopee Shops";
   const unknownCases = submitted - brandIpStatuses.reduce((total, label) => total + (byStatus.get(label) ?? 0), 0);
   const caseRate = submitted && !unknownCases ? share.format(approvedOrPartial / submitted) : "—";
-  const listingOutcomes = brandIpStatuses.map(label => ({
-    label,
-    status: caseTones[label],
-    count: listings?.byCaseStatus.get(label) ?? 0,
-  }));
-  const unknownListings = (listings?.reported ?? 0) - listingOutcomes.reduce((total, outcome) => total + outcome.count, 0);
-  const visibleOutcomes = [...listingOutcomes.filter(outcome => outcome.status !== "withdrawn" || outcome.count > 0),
-    ...(unknownListings ? [{ label: "Outcome Unavailable", status: "unknown", count: unknownListings }] : [])];
+  const listingOutcomes = listings ? outcomeLabels.map(outcome => ({ ...outcome, count: listings[outcome.key] })) : [];
 
   return <section className="seller-overview" aria-labelledby="seller-overview-title">
     <header className="seller-insights">
@@ -62,31 +105,9 @@ export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSel
         : <>
           <section className="seller-funnel" aria-labelledby="seller-funnel-title">
             <h4 id="seller-funnel-title">Reported Listings Funnel</h4>
-            <p className="seller-chart-subtitle">Share of Reported Listings by Case Outcome</p>
+            <p className="seller-chart-subtitle">By Listing Review Status</p>
             {listings && listings.reported > 0
-              ? <div className="seller-listing-funnel">
-                  <div className="seller-funnel-intake">
-                    <div className="seller-funnel-intake-shape">
-                      <strong>{number.format(listings.reported)}</strong>
-                      <span>Reported Listings</span>
-                    </div>
-                  </div>
-                  <dl className="seller-funnel-branches">
-                    {visibleOutcomes.map(outcome => <div key={outcome.status} className="seller-funnel-branch"
-                      data-status={outcome.status} data-empty={outcome.count === 0}>
-                      <dt><span className="seller-funnel-marker" aria-hidden="true"/><span>{outcome.label}</span></dt>
-                      <dd>
-                        <span className="seller-funnel-branch-scale" aria-hidden="true">
-                          <span style={{ width: percentWidth(outcome.count, listings.reported) }}/>
-                        </span>
-                        <span className="seller-funnel-branch-values">
-                          <strong>{number.format(outcome.count)}</strong>
-                          <small>{share.format(outcome.count / listings.reported)}</small>
-                        </span>
-                      </dd>
-                    </div>)}
-                  </dl>
-                </div>
+              ? <ListingFunnel total={listings.reported} outcomes={listingOutcomes} />
               : <p className="seller-chart-empty">{listings ? "No reported listings in this view." : "Listing totals are unavailable."}</p>}
           </section>
           <section className="seller-listing-summary" aria-labelledby="seller-listing-summary-title">
@@ -94,9 +115,9 @@ export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSel
             {listings ? <>
               <dl className="seller-listing-notes">
                 <div><dt>Reported Listings</dt><dd>{number.format(listings.reported)}</dd></div>
-                <div><dt>Approved Listings</dt><dd>{number.format(listings.approved)}</dd></div>
-                <div><dt>Rejected Listings</dt><dd>{number.format(listings.rejected)}</dd></div>
-                <div><dt>No Confirmed Decision</dt><dd>{number.format(listings.unconfirmed)}</dd></div>
+                {listingOutcomes.map(outcome => <div key={outcome.status}>
+                  <dt>{outcome.label}</dt><dd>{number.format(outcome.count)}</dd>
+                </div>)}
               </dl>
               {listings.partialRejected > 0 && <p className="seller-outcome-note">
                 <strong>{number.format(listings.partialRejected)}</strong> {listings.partialRejected === 1 ? "listing" : "listings"} rejected in partially approved cases
