@@ -30,6 +30,7 @@
 }
 
 .seller-insights .protection-filters {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   min-width: 0;
@@ -367,8 +368,19 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
   }
 
-  .seller-insights .protection-filters input[type="search"] {
+  .seller-insights .protection-filters {
+    display: grid;
     flex: 1 1 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .seller-insights .protection-filters > :is(select, input) {
     width: 100%;
+    min-width: 0;
+  }
+
+  .seller-insights .protection-filters input[type="search"],
+  .seller-insights .protection-filters:has(input[type="date"]) select[aria-label="Case status"] {
+    grid-column: 1 / -1;
   }
 }
