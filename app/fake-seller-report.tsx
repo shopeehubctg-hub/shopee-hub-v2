@@ -146,10 +146,8 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
   const partialRejected = filtered.reduce((sum, item) => sum + (item.status === "Partially Approved" ? caseReportCounts(item).rejected : 0), 0);
   const listingCount = filtered.reduce((sum, item) => sum + caseReportCounts(item).listings, 0);
   const sellers = reportSellerCoverage(filtered);
-  const sellerTotal = sellers.source === "minimum"
-    ? (sellers.count ? `≥${sellers.count.toLocaleString("en-MY")}` : "—") : sellers.count.toLocaleString("en-MY");
   const sellerNote = sellers.source === "case" ? "Seller count reported by Shopee"
-    : sellers.source === "minimum" ? `${sellers.incompleteCases} ${sellers.incompleteCases === 1 ? "case has" : "cases have"} missing shop details`
+    : sellers.source === "verified" ? "Verified Unique Shops"
     : "Unique Shopee Shops";
   const today = marketDate("MY");
   const assignedRegistrations = report.kind==="ready"?report.assignedRegistrations:[];
@@ -204,8 +202,12 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
       </section>}
       <section className="metric-grid protection-metrics" aria-label="Report summary">
         <article className="metric"><span>Cases submitted</span><strong>{filtered.length}</strong><em>Selected period</em></article>
-        <article className="metric"><span>No of Fake Sellers</span><strong>{sellerTotal}</strong>
-          <em className={sellers.source==="minimum" ? "protection-metric-coverage" : undefined}>{sellerNote}</em></article>
+        <article className="metric"><span>No of Fake Sellers</span><strong>{sellers.count.toLocaleString("en-MY")}</strong>
+          <em>{sellerNote}</em>
+          {sellers.source === "verified" && <small className="protection-metric-coverage">
+            {sellers.incompleteCases} {sellers.incompleteCases === 1 ? "Case" : "Cases"} Missing Shop IDs
+          </small>}
+        </article>
         <article className="metric"><span>Reported Listings</span><strong>{listingCount}</strong><em>Selected period</em></article>
         <article className="metric protection-success"><span>Success Reported Listings</span><strong>{successfulListings}</strong>
           <em>Confirmed approvals</em></article>
@@ -262,7 +264,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
             const open = key === openCase;
             const {approved, unknown, sellers, listings} = caseReportCounts(item);
             const followUp = caseResubmissions(item.links);
-            const followUpLabel = followUp.resubmittedListings > 0 ? `${followUp.resubmittedListings} Resubmitted`
+            const followUpLabel = followUp.resubmittedListings > 0 ? "Resubmitted"
               : followUp.earlier.length > 0 ? "Resubmitted Case"
               : item.status === "Rejected" ? (item.links.length === listings && item.links.some(link=>link.reviewStatus==="Rejected"&&link.shopId&&link.productId)
                 ? "No Later Report Found" : "Follow-up Unknown") : "";
@@ -294,7 +296,10 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
                 <td>
                   <div className="protection-case-status">
                     <span className={`case-status ${statusTone[item.status ?? ""] ?? "review"}`}>{item.status ?? "Unavailable"}</span>
-                    {followUpLabel && <span className={`case-follow-up${followUp.later.length || followUp.earlier.length ? " matched" : ""}`}>{followUpLabel}</span>}
+                    {followUpLabel && <span className={`case-follow-up${followUp.later.length || followUp.earlier.length ? " matched" : ""}`}
+                      title={followUp.resubmittedListings ? `${followUp.resubmittedListings} ${followUp.resubmittedListings === 1 ? "listing" : "listings"} in later reports` : undefined}>
+                      {followUpLabel}
+                    </span>}
                   </div>
                   {item.observedOn && <small>Checked {dateLabel(item.observedOn)}</small>}
                 </td>
@@ -341,7 +346,11 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
                           onChange={event=>selectKeys([selectionKey(item,link)],event.target.checked)}/></td>
                         <td colSpan={2}>{link.shopId ?? "—"}</td><td>{link.productId ?? "—"}</td>
                         <td colSpan={3}><a className="protection-listing-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.url}</a></td>
-                        <td><span className={`case-status ${statusTone[review] ?? "review"}`}>{review}</span></td>
+                        <td><div className="protection-case-status">
+                          <span className={`case-status ${statusTone[review] ?? "review"}`}>{review}</span>
+                          {review === "Rejected" && !!link.laterCaseIds?.length && <span className="case-follow-up matched"
+                            title={`Later cases ${link.laterCaseIds.map(id=>`#${id}`).join(", ")}`}>Resubmitted</span>}
+                        </div></td>
                         <td>{shop ? <a href={shop.href} target="_blank" rel="noopener noreferrer"
                           aria-label={`Open Shopee Shop ${shop.id}`}>Open Shop ↗</a> : "—"}</td>
                       </tr>;

@@ -258,7 +258,6 @@ export function reportedSellerCount(links: readonly { url: string }[]) {
 export function reportSellerCoverage(cases: readonly FakeSellerHistoryCase[]) {
   const shops = new Set<string>();
   let incompleteCases = 0;
-  let largestCaseCount = 0;
   for (const item of cases) {
     const caseShops = new Set<string>();
     let hasUnknownShop = false;
@@ -269,7 +268,6 @@ export function reportSellerCoverage(cases: readonly FakeSellerHistoryCase[]) {
       shops.add(shop.id);
     }
     const summary = item.summary;
-    if (summary) largestCaseCount = Math.max(largestCaseCount, summary.sellers);
     if (hasUnknownShop || (summary && (summary.listings !== item.links.length || summary.sellers !== caseShops.size))) {
       incompleteCases++;
     }
@@ -277,5 +275,5 @@ export function reportSellerCoverage(cases: readonly FakeSellerHistoryCase[]) {
   if (cases.length === 1 && cases[0].summary && !cases[0].links.length) {
     return {count:cases[0].summary.sellers, incompleteCases, source:"case" as const};
   }
-  return {count:Math.max(shops.size, largestCaseCount), incompleteCases, source:incompleteCases ? "minimum" as const : "shops" as const};
+  return {count:shops.size, incompleteCases, source:incompleteCases ? "verified" as const : "shops" as const};
 }

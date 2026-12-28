@@ -47,17 +47,17 @@ test("reported sellers deduplicate shop IDs across cases and retain unknown cove
   assert.equal(reportedSellerCount([...links, { url: "https://shopee.com.my/?url=-i.456.999" }]), null);
 });
 
-test("seller totals retain a deduplicated lower bound when imported summaries lack shop IDs", () => {
+test("partial seller totals count only distinct known shops, without including summary-only estimates", () => {
   const detail = (shop, item) => ({url:`https://shopee.com.my/product/${shop}/${item}`});
   const known = [{links:[detail(11,1),detail(12,2)]},{links:[detail(11,3)]}];
   const summaryOnly = {links:[],summary:{sellers:3,listings:4}};
   assert.deepEqual(reportSellerCoverage(known),{count:2,incompleteCases:0,source:"shops"});
-  assert.deepEqual(reportSellerCoverage([...known,summaryOnly]),{count:3,incompleteCases:1,source:"minimum"});
+  assert.deepEqual(reportSellerCoverage([...known,summaryOnly]),{count:2,incompleteCases:1,source:"verified"});
   assert.deepEqual(reportSellerCoverage([summaryOnly]),{count:3,incompleteCases:1,source:"case"});
   assert.deepEqual(reportSellerCoverage([{links:[detail(11,1)],summary:{sellers:2,listings:4}}]),
-    {count:2,incompleteCases:1,source:"minimum"});
+    {count:1,incompleteCases:1,source:"verified"});
   assert.deepEqual(reportSellerCoverage([{links:[{url:"https://shopee.com.my/unknown"}]}]),
-    {count:0,incompleteCases:1,source:"minimum"});
+    {count:0,incompleteCases:1,source:"verified"});
 });
 
 test("shop links use the listing's numeric Shopee Malaysia shop ID", () => {

@@ -3,7 +3,7 @@
 .fake-seller-module .table-card { max-width: 100%; overflow: auto; }
 .fake-seller-module .protection-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .fake-seller-module .protection-metrics .metric { min-width: 0; }
-.fake-seller-module .protection-metrics .protection-metric-coverage { color: var(--muted); }
+.fake-seller-module .protection-metrics .protection-metric-coverage { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
 .fake-seller-module .protection-table td small { color: var(--muted); }
 
 .protection-expiry {
@@ -70,8 +70,8 @@
 .protection-table col:nth-child(8) { width: 22%; }
 .protection-table col:nth-child(9) { width: 14%; }
 .fake-seller-module .protection-main-head th { font-size: 12px; color: #536577; }
-.fake-seller-module .protection-case-row > td { padding-block: 12px; font-size: 15px; line-height: 1.42; color: var(--ink); }
-.fake-seller-module .protection-case-row small { display: block; margin-top: 3px; font-size: 12px; }
+.fake-seller-module .protection-case-row > td { padding-block: 11px; font-size: 13px; line-height: 1.42; color: var(--ink); }
+.fake-seller-module .protection-case-row small { display: block; margin-top: 3px; font-size: 11px; }
 .protection-case-count { font-variant-numeric: tabular-nums; }
 .protection-case-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .protection-case-status .case-status { font-size: 12px; }
