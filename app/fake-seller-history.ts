@@ -179,6 +179,28 @@ export function reportedShop(value: string) {
 
 export const fakeSellerBrandKey = (name: string) => name.trim().toLowerCase();
 
+export const mizinoReportStores = {
+  mixEnzyme: "shopee-mizino-official-store",
+  other: "shopee-mizino-premium",
+} as const;
+
+// A generic Mizino label can cover either store. Use the verified listing titles
+// only when every listing in the generic case points to the same store.
+export function genericMizinoCaseOwners(rows: Iterable<{case_id:string;brand_name:string;product_name:string|null}>) {
+  const owners = new Map<string, string | null>();
+  for (const row of rows) {
+    if (fakeSellerBrandKey(row.brand_name) !== "mizino") continue;
+    const title = row.product_name?.normalize("NFKC").trim().toLowerCase() ?? "";
+    const compact = title.replace(/[^a-z0-9]/g, "");
+    const mixEnzyme = /mix(?:ed)?enzyme|enzyme(?:mix|blend)|blendedenzyme/.test(compact);
+    const premiumProduct = /slimpro|chocolate|placenta/.test(compact) && !/enzyme|酵素/.test(title);
+    const owner = mixEnzyme ? mizinoReportStores.mixEnzyme : premiumProduct ? mizinoReportStores.other : null;
+    if (!owners.has(row.case_id)) owners.set(row.case_id, owner);
+    else if (owners.get(row.case_id) !== owner) owners.set(row.case_id, null);
+  }
+  return owners;
+}
+
 export type FakeSellerOwnership = { brand_name: string; store_id: string; canonical_url: string | null };
 
 export function fakeSellerOwnerIndex(rows: FakeSellerOwnership[]) {

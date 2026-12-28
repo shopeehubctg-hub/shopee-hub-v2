@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fakeSellerHistoryScope, fakeSellerOwnerIndex, markReportedAppeals, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
+import { fakeSellerHistoryScope, fakeSellerOwnerIndex, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
   reportedSellerCount, reportedShop, safeFakeSellerLink, trademarkExpiry } from "../app/fake-seller-history.ts";
 import { lookupPublicShopNames, verifiedPublicShopName } from "../app/fake-seller-shop-lookup.ts";
 
@@ -68,6 +68,29 @@ test("exact listing ownership wins over shared brands and ambiguous listings fai
   assert.equal(owner("SHARED","https://shopee.com.my/product/123/789"),null);
   assert.equal(owner("Other",url),null);
   assert.equal(owner("Unmapped",url),undefined);
+});
+
+test("verified generic Mizino titles map a case only when its listings agree", () => {
+  const row = (case_id,product_name,brand_name="Mizino")=>({case_id,product_name,brand_name});
+  const owners = genericMizinoCaseOwners([
+    row("1","MI ZNO Mix Enzyme 酵素"),
+    row("1","Mizino Enzyme Blend"),
+    row("2","Mizino SlimPro Premium Chocolate"),
+    row("3","Mizino Mixed Enzyme"),
+    row("3","Mizino SlimPro"),
+    row("4","Mizino Mix Enzyme"),
+    row("4",null),
+    row("5","Mizino Enzyme"),
+    row("6","Mizino Placenta","Another Brand"),
+    row("7","Mizino"),
+  ]);
+  assert.equal(owners.get("1"),mizinoReportStores.mixEnzyme);
+  assert.equal(owners.get("2"),mizinoReportStores.other);
+  assert.equal(owners.get("3"),null);
+  assert.equal(owners.get("4"),null);
+  assert.equal(owners.get("5"),null);
+  assert.equal(owners.has("6"),false);
+  assert.equal(owners.get("7"),null);
 });
 
 test("approved listings count only verified approvals and keep missing review statuses unknown", () => {

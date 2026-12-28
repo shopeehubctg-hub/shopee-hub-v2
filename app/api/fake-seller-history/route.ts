@@ -3,7 +3,7 @@ import { getDb } from "../../../db";
 import { customerUsers, stores, tenants } from "../../../db/schema";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { deploymentTarget } from "../../deployment-isolation";
-import { fakeSellerBrandKey, fakeSellerHistoryScope, fakeSellerHistoryTenant, fakeSellerOwnerIndex, markReportedAppeals, reportedCasesCsv, safeFakeSellerLink,
+import { fakeSellerBrandKey, fakeSellerHistoryScope, fakeSellerHistoryTenant, fakeSellerOwnerIndex, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportedCasesCsv, safeFakeSellerLink,
   mergeBrandIpCaseSummaries, type BrandIpCaseSummary, type FakeSellerHistoryCase, type FakeSellerHistoryLink, type FakeSellerOwnership, type FakeSellerRegistration } from "../../fake-seller-history";
 import { lookupPublicShopNames } from "../../fake-seller-shop-lookup";
 import { canAccessModule } from "../../module-access";
@@ -29,6 +29,7 @@ type HistoryRow = {
   portal_brand: string | null;
   brand_ip_id: string | null;
   shop_name: string | null;
+  product_name: string | null;
   shop_id: string | null;
   product_id: string | null;
   can_backfill: boolean;
@@ -130,6 +131,7 @@ async function loadHistory(requestedStore: string | null, includeSummaries = fal
       .map(store=>[store.id,store.id])));
     const ownerFor = fakeSellerOwnerIndex([...ownership]);
     const candidateBrands = new Set([...scope.keys()].map(fakeSellerBrandKey));
+    if (Object.values(mizinoReportStores).some(id=>requestedIds.has(id))) candidateBrands.add("mizino");
     for (const owner of ownership) if (allowed.has(owner.store_id) && (requestedStore === "all" || requestedStore === owner.store_id))
       candidateBrands.add(fakeSellerBrandKey(owner.brand_name));
     const marks = new Set(assignedRegistrations.map(entry=>markKey(entry.mark)));
@@ -141,7 +143,7 @@ async function loadHistory(requestedStore: string | null, includeSummaries = fal
     const rows = await db.execute<HistoryRow>(sql`
       select l.case_id, l.brand_name, c.case_creation_date::text, c.creation_date_basis, c.case_status,
         c.status_observed_on::text, l.listing_url, l.reported_date::text, l.evidence_status,
-        d.review_status, d.listing_status, d.portal_brand, d.brand_ip_id, nullif(btrim(d.shop_name),'') as shop_name,
+        d.review_status, d.listing_status, d.portal_brand, d.brand_ip_id, d.product_name, nullif(btrim(d.shop_name),'') as shop_name,
         listing.ids[1] as shop_id, listing.ids[2] as product_id, d.case_id is not null as can_backfill
       from public.fake_seller_reported_links_history l
       join public.fake_seller_case_history c on c.case_id = l.case_id
@@ -174,11 +176,16 @@ async function loadHistory(requestedStore: string | null, includeSummaries = fal
     }
     const cases = new Map<string, FakeSellerHistoryCase>();
     const attempts: Parameters<typeof markReportedAppeals>[0][number][]=[];
+    const mizinoCaseOwners = genericMizinoCaseOwners(rows);
+    const importedCaseOwners = new Map(summaries.map(item=>[item.caseId,item.storeId]));
     for (const row of rows) {
       const url = safeFakeSellerLink(row.listing_url);
       if (!url) continue;
-      const owner = ownerFor(row.brand_name,url);
-      if (owner === null || (owner && requestedStore !== "all" && requestedStore !== owner)) continue;
+      const recordedOwner = ownerFor(row.brand_name,url);
+      const genericMizinoOwner = fakeSellerBrandKey(row.brand_name)==="mizino"
+        ? importedCaseOwners.get(row.case_id) ?? mizinoCaseOwners.get(row.case_id) ?? undefined : undefined;
+      const owner = recordedOwner === undefined ? genericMizinoOwner : recordedOwner;
+      if (owner === null || (owner && !requestedIds.has(owner))) continue;
       const portalMark = row.portal_brand && markKey(row.portal_brand);
       const caseMark = markKey(row.brand_name);
       const alias = portalMark && auditedAliases.get(portalMark);
