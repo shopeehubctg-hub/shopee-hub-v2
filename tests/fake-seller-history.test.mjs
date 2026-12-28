@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { caseResubmissions, fakeSellerHistoryScope, fakeSellerOwnerIndex, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportSellerCoverage, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
+import { caseResubmissionRatio, caseResubmissions, fakeSellerHistoryScope, fakeSellerOwnerIndex, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportSellerCoverage, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
   reportedSellerCount, reportedShop, safeFakeSellerLink, trademarkExpiry } from "../app/fake-seller-history.ts";
 import { lookupPublicShopNames, verifiedPublicShopName } from "../app/fake-seller-shop-lookup.ts";
 
@@ -188,4 +188,20 @@ test("appeal groups require a later case for the same listing, registration and 
   assert.equal(approved.link.reviewStatus,"Approved");
   assert.deepEqual(caseResubmissions([retry.link]),{resubmittedListings:1, earlier:["101"], later:["106"]});
   assert.deepEqual(caseResubmissions([approved.link]),{resubmittedListings:0, earlier:["101","105"], later:[]});
+});
+
+test("the case ratio distinguishes zero matches from missing listing evidence", () => {
+  const retry = { reviewStatus:"Rejected", shopId:"1", productId:"21", laterCaseIds:["105","106"], resubmissionMatchable:true };
+  const noRetry = { reviewStatus:"Rejected", shopId:"1", productId:"22", resubmissionMatchable:true };
+  const approved = { reviewStatus:"Approved", shopId:"1", productId:"23", earlierRejectedCaseIds:["101"] };
+  assert.equal(caseResubmissionRatio([retry,noRetry,approved],2,0,caseResubmissions([retry,noRetry,approved]).resubmittedListings).label,"1 / 2");
+  assert.equal(caseResubmissions([retry,{...retry},approved]).resubmittedListings,1);
+  assert.equal(caseResubmissionRatio([noRetry],1,0,0).label,"0 / 1");
+  assert.equal(caseResubmissionRatio([approved],0,0,0).description,"No rejected listings");
+  assert.equal(caseResubmissionRatio([approved],0,1,0).description,"Rejected listing count unavailable");
+  assert.equal(caseResubmissionRatio([],2,0,0).label,"— / 2");
+  assert.equal(caseResubmissionRatio([{...noRetry,resubmissionMatchable:undefined}],1,0,0).label,"— / 1");
+  assert.equal(caseResubmissionRatio([noRetry,{...noRetry}],2,0,0).label,"— / 2");
+  assert.equal(caseResubmissionRatio([retry],2,0,1).note,"Confirmed Matches");
+  assert.equal(caseResubmissionRatio([retry],0,0,1).description,"Listing decisions and case totals disagree");
 });

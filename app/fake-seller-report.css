@@ -59,18 +59,23 @@
 .protection-expiry-alert strong { color: #87570e; }
 .protection-expiry-alert[data-status="expired"] strong { color: var(--red); }
 
-.fake-seller-module .protection-table { min-width: 910px; table-layout: fixed; }
-.protection-table col:nth-child(1) { width: 5%; }
-.protection-table col:nth-child(2) { width: 8%; }
-.protection-table col:nth-child(3) { width: 3%; }
-.protection-table col:nth-child(4) { width: 16%; }
-.protection-table col:nth-child(5) { width: 14%; }
-.protection-table col:nth-child(6) { width: 10%; }
-.protection-table col:nth-child(7) { width: 8%; }
-.protection-table col:nth-child(8) { width: 22%; }
-.protection-table col:nth-child(9) { width: 14%; }
-.fake-seller-module .protection-main-head th { font-size: 12px; color: #536577; }
-.fake-seller-module .protection-case-row > td { padding-block: 11px; font-size: 13px; line-height: 1.42; color: var(--ink); }
+.fake-seller-module .protection-table { min-width: 960px; table-layout: fixed; }
+.fake-seller-module .protection-table col:nth-child(1) { width: 5%; }
+.fake-seller-module .protection-table col:nth-child(2) { width: 10%; }
+.fake-seller-module .protection-table col:nth-child(3) { width: 4%; }
+.fake-seller-module .protection-table col:nth-child(4) { width: 15%; }
+.fake-seller-module .protection-table col:nth-child(5) { width: 10%; }
+.fake-seller-module .protection-table col:nth-child(6) { width: 8%; }
+.fake-seller-module .protection-table col:nth-child(7) { width: 8%; }
+.fake-seller-module .protection-table col:nth-child(8) { width: 15%; }
+.fake-seller-module .protection-table col:nth-child(9) { width: 11%; }
+.fake-seller-module .protection-table col:nth-child(10) { width: 14%; }
+.fake-seller-module .protection-main-head th { padding-inline: 12px; font-size: 12px; color: #536577; }
+.fake-seller-module .protection-case-row > td { padding: 11px 12px; font-size: 13px; line-height: 1.42; color: var(--ink); }
+.fake-seller-module .protection-main-head th:nth-last-child(-n + 2),
+.fake-seller-module .protection-case-row > td:nth-last-child(-n + 2) { text-align: right; }
+.fake-seller-module .protection-main-head th.protection-case-resubmissions { text-wrap: balance; }
+.fake-seller-module td.protection-case-resubmissions { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fake-seller-module .protection-case-row small { display: block; margin-top: 3px; font-size: 11px; }
 .protection-case-count { font-variant-numeric: tabular-nums; }
 .protection-case-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }

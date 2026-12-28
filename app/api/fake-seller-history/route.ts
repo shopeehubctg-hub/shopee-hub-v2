@@ -229,6 +229,7 @@ async function loadHistory(requestedStore: string | null) {
       if(knownStoreId && requestedIds.has(knownStoreId) && row.can_backfill && row.brand_ip_id?.trim()
         && row.creation_date_basis==="portal_creation_date" && row.case_creation_date) {
         attempts.push({caseId:item.caseId,storeId:knownStoreId,brand:item.brand,brandIpId:row.brand_ip_id.trim(),createdOn:row.case_creation_date,link});
+        if (link.reviewStatus === "Rejected" && row.shop_id && row.product_id) link.resubmissionMatchable = true;
       }
       if(row.can_backfill) verified.add(JSON.stringify([row.case_id,url]));
       cases.set(key, item);

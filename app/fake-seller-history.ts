@@ -10,6 +10,7 @@ export type FakeSellerHistoryLink = {
   appeal?: ReportedAppeal;
   laterCaseIds?: string[];
   earlierRejectedCaseIds?: string[];
+  resubmissionMatchable?: boolean;
 };
 
 export type ReportedAppeal = "success" | "resubmitted";
@@ -57,14 +58,37 @@ export function markReportedAppeals(attempts: readonly AppealAttempt[]) {
 export function caseResubmissions(links: readonly FakeSellerHistoryLink[]) {
   const earlier = new Set<string>();
   const later = new Set<string>();
-  let resubmittedListings = 0;
+  const resubmittedListings = new Set<string>();
   for (const link of links) {
     for (const id of link.earlierRejectedCaseIds ?? []) earlier.add(id);
-    if (!link.laterCaseIds?.length) continue;
-    resubmittedListings++;
+    if (link.reviewStatus !== "Rejected" || !link.laterCaseIds?.length) continue;
+    resubmittedListings.add(JSON.stringify([link.shopId, link.productId]));
     for (const id of link.laterCaseIds) later.add(id);
   }
-  return {resubmittedListings, earlier:[...earlier], later:[...later]};
+  return {resubmittedListings:resubmittedListings.size, earlier:[...earlier], later:[...later]};
+}
+
+export function caseResubmissionRatio(links: readonly FakeSellerHistoryLink[], rejected: number, unknown: number,
+  resubmitted: number): {label: string; description: string; note?: string} {
+  const rejectedLinks = links.filter(link => link.reviewStatus === "Rejected");
+  if (resubmitted > rejected || rejectedLinks.length > rejected) {
+    return { label: "—", description: "Listing decisions and case totals disagree" };
+  }
+  if (!rejected) {
+    return { label: "—", description: unknown ? "Rejected listing count unavailable" : "No rejected listings" };
+  }
+
+  const matchableListings = new Set(rejectedLinks.filter(link => link.resubmissionMatchable)
+    .map(link => JSON.stringify([link.shopId, link.productId])));
+  const complete = !unknown && matchableListings.size === rejected;
+  if (!complete && !resubmitted) {
+    return { label: `— / ${rejected}`, description: `Resubmission details unavailable for ${rejected} confirmed rejected listings` };
+  }
+  return {
+    label: `${resubmitted} / ${rejected}`,
+    description: `${resubmitted} of ${rejected} rejected listings matched to later reports in the available Shopee records${complete ? "" : ". Some listing evidence is unavailable."}`,
+    note: complete ? undefined : "Confirmed Matches",
+  };
 }
 
 export type FakeSellerRegistration = {number: string; mark: string; expiresOn: string | null};
