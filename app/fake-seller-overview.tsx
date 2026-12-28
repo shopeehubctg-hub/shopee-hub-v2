@@ -16,7 +16,7 @@ const percentWidth = (count: number, total: number) => total ? `${count / total 
 
 export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSellerHistoryCase[]; filters: ReactNode }) {
   const listings = reportListingTotals(cases);
-  const { byStatus, submitted, decided, approvedOrPartial } = reportCaseOutcomeCounts(cases);
+  const { byStatus, submitted, approvedOrPartial } = reportCaseOutcomeCounts(cases);
   const sellers = reportSellerCoverage(cases);
   const sellerNote = sellers.source === "case" ? "Seller Count Reported by Shopee"
     : sellers.source === "verified" ? "Verified Unique Shops" : "Unique Shopee Shops";
@@ -30,11 +30,6 @@ export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSel
   const unknownListings = (listings?.reported ?? 0) - listingOutcomes.reduce((total, outcome) => total + outcome.count, 0);
   const visibleOutcomes = [...listingOutcomes.filter(outcome => outcome.status !== "withdrawn" || outcome.count > 0),
     ...(unknownListings ? [{ label: "Outcome Unavailable", status: "unknown", count: unknownListings }] : [])];
-  const stages = [
-    { key: "reported", label: "Cases Submitted", count: submitted },
-    { key: "decided", label: "Cases With Decisions", count: decided },
-    { key: "approved", label: "Approved or Partially Approved", count: approvedOrPartial },
-  ];
 
   return <section className="seller-overview" aria-labelledby="seller-overview-title">
     <header className="seller-insights">
@@ -65,46 +60,35 @@ export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSel
       </dl>
       {submitted === 0 ? <p className="seller-chart-empty" role="status">No cases in this view.</p>
         : <>
-          <div className="seller-overview-grid">
-            <section className="seller-funnel" aria-labelledby="seller-funnel-title">
-              <h4 id="seller-funnel-title">Case Outcome Funnel</h4>
-              <p className="seller-chart-subtitle">Share of Submitted Cases</p>
-              <ol className="seller-funnel-stages" role="list">
-                {stages.map(stage => <li key={stage.key} className="seller-funnel-stage"
-                  data-stage={stage.key} data-empty={stage.count === 0}>
-                  <div className="seller-funnel-label">
-                    <span>{stage.label}</span>
-                    <div className="seller-funnel-value">
-                      <strong>{number.format(stage.count)}</strong>
-                      <small>{share.format(stage.count / submitted)}</small>
+          <section className="seller-funnel" aria-labelledby="seller-funnel-title">
+            <h4 id="seller-funnel-title">Reported Listings Funnel</h4>
+            <p className="seller-chart-subtitle">Share of Reported Listings by Case Outcome</p>
+            {listings && listings.reported > 0
+              ? <div className="seller-listing-funnel">
+                  <div className="seller-funnel-intake">
+                    <div className="seller-funnel-intake-shape">
+                      <strong>{number.format(listings.reported)}</strong>
+                      <span>Reported Listings</span>
                     </div>
                   </div>
-                  <div className="seller-funnel-bar" aria-hidden="true">
-                    <span style={{ width: percentWidth(stage.count, submitted) }}/>
-                  </div>
-                </li>)}
-              </ol>
-              <p className="seller-outcome-note">Decisions include Approved, Partially Approved and Rejected.</p>
-            </section>
-            <section className="seller-outcomes" aria-labelledby="seller-outcome-title">
-              <h4 id="seller-outcome-title">Reported Listings by Case Outcome</h4>
-              <p className="seller-chart-subtitle">Listings grouped by the status of their case.</p>
-              {listings ? <>
-                {listings.reported > 0 && <div className="seller-outcome-bar" aria-hidden="true">
-                  {visibleOutcomes.filter(outcome => outcome.count > 0).map(outcome => <span key={outcome.status}
-                    data-status={outcome.status} style={{ width: percentWidth(outcome.count, listings.reported) }}/>)}
-                </div>}
-                <dl className="seller-outcome-list">
-                  {visibleOutcomes.map(outcome => <div key={outcome.status} data-status={outcome.status}>
-                    <dt><span className="seller-outcome-dot" aria-hidden="true"/>{outcome.label}</dt>
-                    <dd><strong>{number.format(outcome.count)}</strong>
-                      <small>{listings.reported ? share.format(outcome.count / listings.reported) : "—"}</small>
-                    </dd>
-                  </div>)}
-                </dl>
-              </> : <p className="seller-chart-empty">Listing totals are unavailable.</p>}
-            </section>
-          </div>
+                  <dl className="seller-funnel-branches">
+                    {visibleOutcomes.map(outcome => <div key={outcome.status} className="seller-funnel-branch"
+                      data-status={outcome.status} data-empty={outcome.count === 0}>
+                      <dt><span className="seller-funnel-marker" aria-hidden="true"/><span>{outcome.label}</span></dt>
+                      <dd>
+                        <span className="seller-funnel-branch-scale" aria-hidden="true">
+                          <span style={{ width: percentWidth(outcome.count, listings.reported) }}/>
+                        </span>
+                        <span className="seller-funnel-branch-values">
+                          <strong>{number.format(outcome.count)}</strong>
+                          <small>{share.format(outcome.count / listings.reported)}</small>
+                        </span>
+                      </dd>
+                    </div>)}
+                  </dl>
+                </div>
+              : <p className="seller-chart-empty">{listings ? "No reported listings in this view." : "Listing totals are unavailable."}</p>}
+          </section>
           <section className="seller-listing-summary" aria-labelledby="seller-listing-summary-title">
             <h4 id="seller-listing-summary-title">Listing Summary</h4>
             {listings ? <>
