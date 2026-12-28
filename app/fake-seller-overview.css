@@ -5,7 +5,7 @@
   --seller-partial: #35758b;
   --seller-rejected: #b73735;
   --seller-review: #9b6409;
-  --seller-withdrawn: #758394;
+  --seller-withdrawn: #657384;
   --seller-unknown: #667283;
   display: grid;
   gap: 12px;
@@ -128,7 +128,7 @@
 }
 
 .seller-listing-funnel {
-  --seller-funnel-rail: #a3b8c3;
+  --seller-funnel-rail: #7a919e;
   --seller-funnel-spine: 18px;
   --seller-funnel-intake-width: 154px;
   --seller-funnel-connection: 12px;
