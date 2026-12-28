@@ -68,8 +68,9 @@ export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSel
             <h4 id="seller-funnel-title">Listing Enforcement Funnel</h4>
             <p className="seller-chart-subtitle">Share of Reported Listings</p>
             {listings && listings.reported > 0 ? <>
-              <ol className="seller-funnel-stages">
-                {stages.map(stage => <li key={stage.key} className="seller-funnel-stage" data-stage={stage.key}>
+              <ol className="seller-funnel-stages" role="list">
+                {stages.map(stage => <li key={stage.key} className="seller-funnel-stage"
+                  data-stage={stage.key} data-empty={stage.count === 0}>
                   <div className="seller-funnel-label">
                     <span>{stage.label}</span>
                     <div className="seller-funnel-value">
