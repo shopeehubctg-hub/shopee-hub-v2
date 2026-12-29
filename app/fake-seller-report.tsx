@@ -13,7 +13,6 @@ const statusTone: Record<string, string> = {
   Approved: "approved", "Partially Approved": "partial", Rejected: "rejected", "Under Review": "review",
 };
 const caseStatuses = brandIpStatuses;
-const listingStatus = (link: FakeSellerHistoryLink) => link.reviewStatus ?? (link.pendingDetails ? "Pending" : "Unavailable");
 
 const caseKey = (item: FakeSellerHistoryCase) => JSON.stringify([item.caseId,item.brand,item.storeName]);
 const selectionKey = (item: FakeSellerHistoryCase, link: FakeSellerHistoryLink) => JSON.stringify([caseKey(item),link.url]);
@@ -302,7 +301,8 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
                     </tr>}
                     {group.links.map((link,index) => {
                       const shop = reportedShop(link.url);
-                      const review = listingStatus(link);
+                      const review = link.reviewStatus === "Approved" || link.reviewStatus === "Rejected"
+                        ? link.reviewStatus : "Under Review";
                       return <tr className="protection-listing-row" key={link.url}>
                         <td><input type="checkbox" aria-label={`Select Listing ${link.productId ?? index+1}`}
                           checked={selectedLinks.has(selectionKey(item,link))}

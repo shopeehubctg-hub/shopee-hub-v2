@@ -206,7 +206,7 @@ test("the case ratio distinguishes zero matches from missing listing evidence", 
   assert.equal(caseResubmissionRatio([retry],0,0,1).description,"Listing decisions and case totals disagree");
 });
 
-test("listing totals use each case cohort once and count only confirmed decisions", () => {
+test("listing totals count every listing without an approval or rejection as under review", () => {
   const approved = {url:"https://shopee.com.my/product/1/2",reviewStatus:"Approved"};
   const pending = {url:"https://shopee.com.my/product/1/3",shopId:"1",productId:"3",reviewStatus:"Pending"};
   const unknown = {url:"https://shopee.com.my/product/1/4",reviewStatus:null,pendingDetails:true};
@@ -215,18 +215,17 @@ test("listing totals use each case cohort once and count only confirmed decision
   const older = {status:"Under Review",links:[approved,pending,unknown]};
 
   assert.deepEqual(reportListingTotals([imported,older]), {
-    reported:8, approved:3, rejected:1, underReview:1, unconfirmed:3,
+    reported:8, approved:3, rejected:1, underReview:4,
   });
   assert.deepEqual(reportListingTotals([]), {
-    reported:0, approved:0, rejected:0, underReview:0, unconfirmed:0,
+    reported:0, approved:0, rejected:0, underReview:0,
   });
   assert.equal(reportListingTotals([{...imported,summary:{...summary,rejected:4}}]),null);
   assert.equal(reportListingTotals([{...older,links:[{...pending,reviewStatus:"Under Review"}]}]).underReview,1);
-  assert.equal(reportListingTotals([{...older,links:[pending,{...pending,reviewStatus:"Approved"}]}]).underReview,0);
-  assert.equal(reportListingTotals([{...older,links:[{...pending,productId:"99"}]}]).underReview,0);
+  assert.equal(reportListingTotals([{...older,links:[{...unknown,pendingDetails:false}]}]).underReview,1);
 });
 
-test("listing decisions split partially approved cases and preserve unconfirmed outcomes", () => {
+test("listing decisions split partially approved cases and balance to the reported total", () => {
   const example = (status,listings,approved,rejected) => ({status,links:[],summary:{listings,approved,rejected,sellers:1}});
   const result = reportListingTotals([
     example("Approved",912,912,0),
@@ -237,7 +236,7 @@ test("listing decisions split partially approved cases and preserve unconfirmed 
     example(null,6,0,0),
   ]);
   assert.deepEqual(result, {
-    reported:992, approved:914, rejected:64, underReview:0, unconfirmed:14,
+    reported:992, approved:914, rejected:64, underReview:14,
   });
 });
 

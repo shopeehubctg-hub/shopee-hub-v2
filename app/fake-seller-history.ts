@@ -143,7 +143,6 @@ export function reportListingTotals(cases: readonly FakeSellerHistoryCase[]) {
   let reported = 0;
   let approved = 0;
   let rejected = 0;
-  let underReview = 0;
   for (const item of cases) {
     const counts = caseReportCounts(item);
     if (![counts.listings, counts.approved, counts.rejected].every(count => Number.isSafeInteger(count) && count >= 0)
@@ -151,26 +150,8 @@ export function reportListingTotals(cases: readonly FakeSellerHistoryCase[]) {
     reported += counts.listings;
     approved += counts.approved;
     rejected += counts.rejected;
-    // Imported summaries and legacy details can reflect different review dates.
-    if (!item.summary) underReview += countVerifiedListingsUnderReview(item.links);
   }
-  return { reported, approved, rejected, underReview, unconfirmed: reported - approved - rejected - underReview };
-}
-
-function countVerifiedListingsUnderReview(links: readonly FakeSellerHistoryLink[]) {
-  const listings = new Map<string, { count: number; underReview: boolean }>();
-  for (const link of links) {
-    const identity = reportedListingIdentity(link.url);
-    if (!identity) continue;
-    const key = `${identity.shopId}/${identity.productId}`;
-    const previous = listings.get(key);
-    listings.set(key, {
-      count: (previous?.count ?? 0) + 1,
-      underReview: identity.shopId === link.shopId && identity.productId === link.productId
-        && (link.reviewStatus === "Under Review" || link.reviewStatus === "Pending"),
-    });
-  }
-  return [...listings.values()].filter(listing => listing.count === 1 && listing.underReview).length;
+  return { reported, approved, rejected, underReview: reported - approved - rejected };
 }
 
 export function reportedListingApprovals(links: readonly Pick<FakeSellerHistoryLink, "reviewStatus">[]) {
