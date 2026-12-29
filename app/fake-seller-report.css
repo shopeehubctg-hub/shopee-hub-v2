@@ -492,6 +492,72 @@
   outline-offset: -2px;
 }
 
+.protection-case-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 12px;
+  padding: 8px clamp(10px, 2.4vw, 17px);
+  border-block-start: 1px solid var(--fs-line);
+  color: var(--fs-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.protection-case-pagination label,
+.protection-case-page-controls,
+.protection-case-page-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.protection-case-page-buttons { gap: 4px; }
+
+.protection-case-pagination :is(select, button) {
+  min-block-size: 34px;
+  margin: 0;
+  border: 1px solid var(--fs-line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--fs-brand);
+  font: inherit;
+}
+
+.protection-case-pagination select {
+  min-inline-size: 62px;
+  padding-inline-start: 8px;
+  color: var(--ink);
+}
+
+.protection-case-pagination button {
+  display: grid;
+  min-inline-size: 34px;
+  padding: 0;
+  place-items: center;
+}
+
+.protection-case-pagination :is(select, button):enabled { cursor: pointer; }
+.protection-case-pagination button:disabled { color: var(--fs-secondary); opacity: .45; }
+.protection-case-pagination button:not(:disabled):hover { background: var(--fs-tint); }
+
+.protection-case-pagination :is(select, button):focus-visible {
+  outline: 2px solid var(--fs-brand);
+  outline-offset: 2px;
+}
+
+.protection-case-pagination button i {
+  inline-size: 7px;
+  block-size: 7px;
+  border-block-start: 2px solid currentColor;
+  border-inline-end: 2px solid currentColor;
+  transform: translateX(-1px) rotate(45deg);
+}
+
+.protection-case-pagination button:first-child i { transform: translateX(1px) rotate(-135deg); }
+
 .fake-seller-analytics-report .protection-main-head th {
   padding-block: 9px;
   background: var(--fs-tint);
@@ -541,6 +607,9 @@
 .fake-seller-analytics-report .trademark-settings-header h2 { letter-spacing: -.02em; }
 
 @container fs-case-history (max-width: 500px) {
+  .protection-case-pagination :is(select, button) { min-block-size: 44px; }
+  .protection-case-pagination button { min-inline-size: 44px; }
+
   .fake-seller-analytics-report .protection-list-head {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -586,6 +655,8 @@
 }
 
 @media (pointer: coarse) {
+  .protection-case-pagination :is(select, button) { min-block-size: 44px; }
+  .protection-case-pagination button { min-inline-size: 44px; }
   .fake-seller-analytics-report :is(.trademark-settings-trigger, .protection-export, .protection-filter-clear),
   .fake-seller-analytics-report .protection-filters :is(select, input) { min-height: 44px; }
   .fake-seller-analytics-report .protection-case-toggle { flex-basis: 44px; min-height: 44px; }
