@@ -4,7 +4,7 @@ import {canonicalStoreId} from "../../live-calendar-model";
 import {restStoreAccessIds} from "../../store-access";
 import {supabaseRest} from "../../supabase-rest";
 import {effectivePermissionModules} from "../../permission-management";
-import {buildVoucherReport, voucherTypes, type VoucherCoverage, type VoucherObservation, type VoucherType} from "../../voucher-performance-data";
+import {buildVoucherReport, voucherOverviewSummary, voucherTypes, type VoucherCoverage, type VoucherObservation, type VoucherType} from "../../voucher-performance-data";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +31,7 @@ async function scopedRows<T>(table: string, filters: URLSearchParams, select: st
 
 const response = (data: unknown, status = 200) =>
   Response.json(data, {status, headers: {"Cache-Control": "private, no-store"}});
+const malaysiaMonth = new Intl.DateTimeFormat("en-CA", {year: "numeric", month: "2-digit", timeZone: "Asia/Kuala_Lumpur"});
 
 export async function GET(request: Request) {
   try {
@@ -42,6 +43,7 @@ export async function GET(request: Request) {
     const storeId = params.get("store") ?? "all";
     const period = params.get("period") ?? "all";
     const type = params.get("type") ?? "all";
+    const summaryOnly = params.get("view") === "summary";
     if (!storeId || storeId.length > 200 || (period !== "all" && period !== "last-three" && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(period))
       || (type !== "all" && !voucherTypes.some(value => value === type))) return response({error: "Invalid report filters."}, 400);
 
@@ -82,7 +84,9 @@ export async function GET(request: Request) {
       scopedRows<VoucherCoverage>("voucher_performance_coverage",filters,
         "store_id,cohort_month,coverage,observed_at","store_id,cohort_month,observed_at"),
     ]) : [[],[]];
-    return response({stores: allowed, ...buildVoucherReport(scope,observations,coverage,period,type as "all" | VoucherType)});
+    const report = buildVoucherReport(scope, observations, coverage, summaryOnly ? "all" : period, summaryOnly ? "all" : type as "all" | VoucherType);
+    if (summaryOnly) return response({summary: voucherOverviewSummary(report.comparison, malaysiaMonth.format(new Date()))});
+    return response({stores: allowed, ...report});
   } catch {
     return response({error: "Could not load voucher performance. Please try again."}, 503);
   }

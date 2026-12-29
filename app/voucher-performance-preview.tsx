@@ -2,18 +2,13 @@
 
 import {useEffect, useState, type CSSProperties} from "react";
 import {knownTotal, type VoucherReport, type VoucherStore} from "./voucher-performance-data";
+import {dateForVoucherMonth as dateFor, formatVoucherMonth as monthName, formatVoucherMoney as money,
+  formatVoucherSavings as savings, formatVoucherCount as count} from "./voucher-performance-format";
 import "./voucher-performance-preview.css";
 
-const monthFormatter = new Intl.DateTimeFormat("en-MY", {month: "short", year: "numeric", timeZone: "UTC"});
 const shortMonthFormatter = new Intl.DateTimeFormat("en-MY", {month: "short", timeZone: "UTC"});
 const periodFormatter = new Intl.DateTimeFormat("en-MY", {day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kuala_Lumpur"});
-const moneyFormatter = new Intl.NumberFormat("en-MY", {style: "currency", currency: "MYR", currencyDisplay: "narrowSymbol"});
 const axisFormatter = new Intl.NumberFormat("en-MY", {notation: "compact", maximumFractionDigits: 2});
-const dateFor = (month: string) => new Date(month + "-01T00:00:00Z");
-const monthName = (month: string) => monthFormatter.format(dateFor(month));
-const money = (cents: number | null) => cents === null ? "—" : moneyFormatter.format(cents / 100).replace(/\u00a0/g, " ");
-const savings = (halfCents: number | null) => money(halfCents === null ? null : Math.round(halfCents / 2));
-const count = (value: number | null) => value === null ? "—" : value.toLocaleString("en-MY");
 const pageSize = 12;
 const chartSteps = [0, 1, 2, 3, 4];
 const filterTypes = [["all", "All Voucher Types"], ["fixed", "Fixed Amount"], ["percentage", "Percentage"]] as const;
@@ -121,9 +116,11 @@ function VoucherActivity({months, selected, metric, compareCounts, onCompareCoun
   </section>;
 }
 
-export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
-  const [period, setPeriod] = useState("all");
-  const [store, setStore] = useState("all");
+export function VoucherPerformancePreview({refreshKey, initialStore = "all", initialPeriod = "all"}: {
+  refreshKey: number; initialStore?: string; initialPeriod?: string;
+}) {
+  const [period, setPeriod] = useState(initialPeriod);
+  const [store, setStore] = useState(initialStore);
   const [type, setType] = useState("all");
   const [chartMetric, setChartMetric] = useState<VoucherMetric>("savingsHalfCents");
   const [compareCounts, setCompareCounts] = useState(false);
@@ -148,7 +145,7 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
         if (response.status === 403) setStores([]);
         if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : "Could not load voucher performance.");
         setStores(data.stores);
-        if (period === "all") setMonths(data.months);
+        setMonths(data.months);
         setDetailMonth("");
         setVoucherQuery("");
         setVisibleRows(pageSize);

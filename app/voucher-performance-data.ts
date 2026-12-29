@@ -87,3 +87,16 @@ export function buildVoucherReport(stores: VoucherStore[], observations: Voucher
 }
 
 export type VoucherReport = ReturnType<typeof buildVoucherReport> & {stores: VoucherStore[]};
+
+export function voucherOverviewSummary(comparison: VoucherReport["comparison"], throughMonth: string) {
+  const latest = comparison.find(row => row.available && row.month <= throughMonth);
+  if (!latest) return null;
+  return {
+    month: latest.month,
+    used: latest.used,
+    savingsHalfCents: latest.savingsHalfCents,
+    partial: latest.storesVerified < latest.storesExpected || latest.missingUsed > 0 || latest.missingSavings > 0,
+  };
+}
+
+export type VoucherOverviewSummary = NonNullable<ReturnType<typeof voucherOverviewSummary>>;

@@ -1,0 +1,97 @@
+.overview-flow > .overview-voucher-performance,
+#overview-sales .overview-analysis > .overview-voucher-performance {
+  container-type: inline-size;
+  min-width: 0;
+  border: 1px solid var(--overview-edge);
+  border-radius: var(--overview-radius);
+  background: var(--overview-wash);
+  box-shadow: none;
+}
+
+.overview-voucher-layout {
+  display: grid;
+  gap: 12px 20px;
+  min-width: 0;
+  align-items: center;
+}
+
+.overview-voucher-heading h2 {
+  margin: 0;
+  color: var(--overview-heading);
+  font-size: 18px;
+  font-weight: 680;
+  line-height: 1.24;
+  letter-spacing: -.024em;
+}
+
+.overview-voucher-heading p,
+.overview-voucher-metrics dt,
+.overview-voucher-status p,
+.overview-voucher-coverage {
+  margin: 0;
+  color: var(--overview-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.overview-voucher-heading p { margin-top: 4px; }
+
+.overview-voucher-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+  margin: 0;
+  align-items: start;
+}
+
+.overview-voucher-metrics dt { font-weight: 650; }
+.overview-voucher-metrics dd {
+  margin: 2px 0 0;
+  color: var(--overview-blue);
+  font-size: clamp(16px, 5cqi, 23px);
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: -.025em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.overview-voucher-metrics > div:first-child dd { color: var(--green); }
+.overview-voucher-link,
+.overview-voucher-status button {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 44px;
+  align-items: center;
+  gap: 7px;
+  color: var(--overview-blue);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+
+.overview-voucher-link { text-decoration: none; }
+.overview-voucher-link:hover { text-decoration: underline; }
+.overview-voucher-link span { font-size: 20px; line-height: 1; }
+.overview-voucher-status button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.overview-voucher-link:focus-visible,
+.overview-voucher-status button:focus-visible { outline: 2px solid var(--overview-blue); outline-offset: 3px; }
+
+@container (min-width: 500px) {
+  .overview-voucher-layout { grid-template-columns: minmax(155px, 1fr) minmax(245px, 1.2fr); }
+  .overview-voucher-coverage { grid-column: 1 / -1; }
+}
+
+@container (min-width: 660px) {
+  .overview-voucher-layout { grid-template-columns: minmax(150px, 1fr) minmax(250px, 1.15fr) auto; }
+  .overview-voucher-coverage { grid-column: 1 / -1; }
+  .overview-voucher-link { justify-self: end; }
+}

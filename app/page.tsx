@@ -25,6 +25,7 @@ import { OverviewLiveLeaderboard, type OverviewRankingHighlight } from "./overvi
 import { SalesByRegion } from "./sales-by-region";
 import type { SalesRegionReport } from "./store-sales-model";
 import { OverviewMobileNavigation } from "./overview-mobile-navigation";
+import { OverviewVoucherPerformance } from "./overview-voucher-performance";
 import "./overview-mobile.css";
 const PackageControl=lazy(()=>import("./package-control").then(module=>({default:module.PackageControl})));
 const PriceCalculator=lazy(()=>import("./price-calculator").then(module=>({default:module.PriceCalculator})));
@@ -133,6 +134,7 @@ function startLoadTiming(requestKind:"bootstrap"|"module",section:string,storeId
 
 export default function Home() {
   const [requestedSection, setRequestedSection] = useState("overview");
+  const [voucherReportSelection, setVoucherReportSelection] = useState<{store?: string; month?: string}>({});
   const [stagingPreview,setStagingPreview] = useState(false);
   const [sidebarCollapsed,setSidebarCollapsed] = useState(false);
   const [shellData, setShellData] = useState<(DashboardResponse & { user: { email:string } }) | null>(null);
@@ -243,6 +245,12 @@ export default function Home() {
     setStagingPreview(window.location.hostname==="shopee-hub-v2-260731-git-cod-e05b8d-shopeehubctg-5199s-projects.vercel.app");
     const params = new URLSearchParams(window.location.search);
     const sectionFromUrl=params.get("section");
+    if (sectionFromUrl === VOUCHER_PREVIEW_SECTION) {
+      const store = params.get("voucherStore");
+      const month = params.get("voucherMonth");
+      setVoucherReportSelection({store: store && store.length <= 200 ? store : undefined,
+        month: month && /^20\d{2}-(0[1-9]|1[0-2])$/.test(month) ? month : undefined});
+    }
     const initialSection=sectionFromUrl==="payment_gateway" || sectionFromUrl==="health" ? "overview" : sectionFromUrl;
     if(initialSection&&(PORTAL_MODULES.some(module=>module.id===initialSection)||["account","permissions","live_sales_monitor",VOUCHER_PREVIEW_SECTION].includes(initialSection)))setSection(initialSection);
     const draftKey = params.get("packageDraft");
@@ -463,8 +471,11 @@ export default function Home() {
   const canViewLeaderboard = salesOverview && allowedSections.includes("overview_leaderboard");
   const showPaymentInsights = salesOverview && allowedSections.includes("overview_payment_gateway");
   const canViewSales = salesOverview && allowedSections.includes("overview_store_sales");
-  const paymentInsights = showPaymentInsights &&
-    <PaymentGateway key={storeId} storeId={storeId} storePlatform={store?.platform} refreshKey={dataRevision}/>;
+  const showVoucherSummary = salesOverview && canViewVoucherPreview && Boolean(storeId);
+  const paymentInsights = (showVoucherSummary || showPaymentInsights) && <>
+    {showVoucherSummary && <OverviewVoucherPerformance key={data?.user.email} storeId={storeId} refreshKey={dataRevision}/>}
+    {showPaymentInsights && <PaymentGateway key={storeId} storeId={storeId} storePlatform={store?.platform} refreshKey={dataRevision}/>}
+  </>;
   const regionScope=JSON.stringify([data?.user.email,storeId,dataRevision]);
   const receiveRegionSales=useCallback((report:SalesRegionReport|null)=>{
     setRegionSnapshot(report?{scope:regionScope,report}:null);
@@ -529,7 +540,8 @@ export default function Home() {
       </header>}
 
       <DashboardModuleBoundary key={section}><Suspense fallback={<ModuleLoading/>}>
-      {section === VOUCHER_PREVIEW_SECTION && canViewVoucherPreview && <VoucherPerformancePreview refreshKey={dataRevision} />}
+      {section === VOUCHER_PREVIEW_SECTION && canViewVoucherPreview && <VoucherPerformancePreview refreshKey={dataRevision}
+        initialStore={voucherReportSelection.store} initialPeriod={voucherReportSelection.month} />}
       {needsModuleData&&!storeId?<div className="card" role="status">No stores are available. Select or add a store to view this module.</div>:!moduleReady?(currentModule?.error?<div className="card" role="alert"><p>{currentModule.error}</p><button type="button" onClick={()=>setModuleRetry(value=>value+1)}>Retry module</button></div>:<ModuleLoading/>):<>
       {section === "overview" && <div className="overview-flow">
         <div className={`overview-performance${canViewSales && (regionReport || showStoreHealth || canViewLeaderboard) ? " has-rail" : ""}`}>
@@ -546,7 +558,7 @@ export default function Home() {
           </div>
         </div>
         {!canViewSales && paymentInsights}
-        {!canViewSales && !canViewLeaderboard && !showStoreHealth && !showPaymentInsights &&
+        {!canViewSales && !canViewLeaderboard && !showStoreHealth && !showPaymentInsights && !showVoucherSummary &&
           <p className="card" role="status">No Overview reports are available for this account.</p>}
         <OverviewMobileNavigation sales={canViewSales} leaderboard={canViewLeaderboard}
           health={showStoreHealth} payments={showPaymentInsights}/>

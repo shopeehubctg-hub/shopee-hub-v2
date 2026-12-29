@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, {beforeEach} from "node:test";
 import {build} from "esbuild";
-import {buildVoucherReport} from "../app/voucher-performance-data.ts";
+import {buildVoucherReport, voucherOverviewSummary} from "../app/voucher-performance-data.ts";
 
 const stubs = {
   "chatgpt-auth": "export const getChatGPTUser = async () => globalThis.voucherTest.actor;",
@@ -132,6 +132,29 @@ test("only the latest cumulative usage is counted in the original issuance month
 test("an active store grant still requires module access", async () => {
   fixture.moduleAccess = false;
   assert.equal((await request("store=shop-a")).status, 403);
+});
+
+test("Overview receives only the latest scoped voucher metrics and their coverage", async () => {
+  const detail = await (await request("store=shop-a&period=2026-10")).json();
+  const snapshot = await (await request("store=shop-a&view=summary")).json();
+  assert.deepEqual(snapshot, {summary: {month:"2026-10", used:detail.comparison[0].used,
+    savingsHalfCents:detail.comparison[0].savingsHalfCents, partial:true}});
+  assert.deepEqual(await (await request("store=shop-d&view=summary")).json(), {summary:null});
+  assert.equal((await request("store=shop-c&view=summary")).status, 403);
+  fixture.moduleAccess = false;
+  assert.equal((await request("view=summary")).status, 403);
+});
+
+test("Overview skips future and unverified empty months and preserves verified zeros", () => {
+  const report = buildVoucherReport([{id:"shop-a",name:"Authorized Store"}], [
+    {...fixture.observations[0],cohort_month:"2027-01-01"},
+  ], [
+    {store_id:"shop-a",cohort_month:"2026-12-01",coverage:"pending",observed_at:"2026-12-01T00:00:00Z"},
+    {store_id:"shop-a",cohort_month:"2026-11-01",coverage:"complete",observed_at:"2026-12-01T00:00:00Z"},
+  ], "all", "all");
+  assert.deepEqual(voucherOverviewSummary(report.comparison,"2026-12"), {
+    month:"2026-11", used:0, savingsHalfCents:0, partial:false,
+  });
 });
 
 test("upcoming vouchers use the latest claim start independently of issuance month", () => {
