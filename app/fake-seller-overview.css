@@ -272,6 +272,27 @@
 }
 
 @container seller-overview (max-width: 440px) {
+  .seller-funnel {
+    gap: 10px;
+    padding-block: 12px;
+  }
+
+  .seller-funnel-context {
+    gap: 8px;
+  }
+
+  .seller-overview-metric {
+    padding-block: 6px;
+  }
+
+  .seller-broken-funnel {
+    min-block-size: 150px;
+  }
+
+  .seller-funnel-callouts {
+    grid-template-rows: repeat(3, minmax(50px, 1fr));
+  }
+
   .seller-insights .protection-filters {
     display: grid;
     flex: 1 1 100%;
