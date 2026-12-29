@@ -38,7 +38,7 @@
 
 .overview-voucher-metrics {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   gap: 12px 18px;
   margin: 0;
   align-items: start;
@@ -86,12 +86,13 @@
 .overview-voucher-status button:focus-visible { outline: 2px solid var(--overview-blue); outline-offset: 3px; }
 
 @container (min-width: 500px) {
-  .overview-voucher-layout { grid-template-columns: minmax(155px, 1fr) minmax(245px, 1.2fr); }
-  .overview-voucher-coverage { grid-column: 1 / -1; }
+  .overview-voucher-layout { grid-template-columns: minmax(155px, 1fr) minmax(270px, 1.2fr); }
+  .overview-voucher-link { grid-column: 2; grid-row: 2; justify-self: end; }
+  .overview-voucher-coverage { grid-column: 1; grid-row: 2; }
 }
 
-@container (min-width: 660px) {
-  .overview-voucher-layout { grid-template-columns: minmax(150px, 1fr) minmax(250px, 1.15fr) auto; }
+@container (min-width: 742px) {
+  .overview-voucher-layout { grid-template-columns: minmax(150px, 1fr) minmax(270px, 1.15fr) auto; }
   .overview-voucher-coverage { grid-column: 1 / -1; }
-  .overview-voucher-link { justify-self: end; }
+  .overview-voucher-link { grid-column: 3; grid-row: 1; }
 }
