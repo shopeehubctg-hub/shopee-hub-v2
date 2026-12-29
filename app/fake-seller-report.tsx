@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { marketDate } from "./markets";
-import { caseReportCounts, caseResubmissionRatio, caseResubmissions, fakeSellerAnnualCases, reportedShop, trademarkExpiry,
+import { caseReportCounts, caseResubmissionRatio, caseResubmissions, fakeSellerAnnualCases, findFakeSellerCases, reportedShop, trademarkExpiry,
   type FakeSellerHistoryCase, type FakeSellerHistoryLink, type FakeSellerRegistration } from "./fake-seller-history";
 import { FakeSellerOverview } from "./fake-seller-overview";
 import { FakeSellerTrademarkSettings } from "./fake-seller-trademark-settings";
@@ -81,10 +81,11 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
   const [report, setReport] = useState<Report>({ kind: "loading" });
   const [retry, setRetry] = useState(0);
   const [status, setStatus] = useState("");
-  const [range, setRange] = useState("7");
+  const [range, setRange] = useState("all");
   const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [query, setQuery] = useState("");
-  const [openCase, setOpenCase] = useState("");
+  const [openCase, setOpenCase] = useState<string | null>(null);
   const [selectedLinks,setSelectedLinks] = useState<Set<string>>(() => new Set());
   const [showTrademarkSettings,setShowTrademarkSettings] = useState(false);
 
@@ -92,7 +93,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
     if (!storeId) return;
     const abort = new AbortController();
     setReport({ kind: "loading" });
-    setOpenCase("");
+    setOpenCase(null);
     setSelectedLinks(new Set());
     void (async () => {
       try {
@@ -123,13 +124,22 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
 
   const cases = report.kind === "ready" ? report.cases : [];
   const latestDate = cases.reduce((latest, item) => item.createdOn && item.createdOn > latest ? item.createdOn : latest, "");
-  const rangeStart = range === "since" && fromDate ? Date.parse(fromDate)
-    : latestDate ? Date.parse(latestDate) - (range === "30" ? 29 : 6) * 86_400_000 : null;
-  const text = query.trim().toLowerCase();
-  const filtered = cases.filter(item => (!status || item.status === status) &&
-    rangeStart !== null && item.createdOn !== null && Date.parse(item.createdOn) >= rangeStart &&
-    `${item.caseId} ${item.brand} ${item.storeName ?? ""}`.toLowerCase().includes(text));
-  const visibleKeys=filtered.flatMap(item=>item.links.map(link=>selectionKey(item,link)));
+  const recent = range === "7" || range === "30";
+  const rangeStart = recent && latestDate
+    ? new Date(Date.parse(latestDate) - (Number(range) - 1) * 86_400_000).toISOString().slice(0, 10) : "";
+  const invalidDates = range === "custom" && !!fromDate && !!toDate && fromDate > toDate;
+  const { results, listingSearch } = findFakeSellerCases(cases, {
+    from: range === "custom" ? fromDate : rangeStart,
+    to: range === "custom" ? toDate : recent ? latestDate : "",
+    status, query,
+  });
+  const filtered = invalidDates ? [] : results;
+  const defaultOpenCase = listingSearch && filtered.length ? caseKey(filtered[0].item) : "";
+  const filtersActive = range !== "all" || !!status || !!query.trim();
+  function clearFilters() {
+    setRange("all"); setFromDate(""); setToDate(""); setStatus(""); setQuery(""); setOpenCase(null);
+  }
+  const visibleKeys=filtered.flatMap(({item,links})=>links.map(link=>selectionKey(item,link)));
   const visibleSelected=visibleKeys.filter(key=>selectedLinks.has(key)).length;
   const selectedCases=cases.flatMap(item=>{
     const links=item.links.filter(link=>selectedLinks.has(selectionKey(item,link)));
@@ -199,23 +209,31 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
         <div className="protection-list-head">
           <h3>Cases Reported</h3>
           <div className="protection-filters" role="group" aria-label="Case history filters">
-            <select aria-label="Reporting period" value={range} onChange={event => setRange(event.target.value)}>
-              <option value="7">Latest 7 Days</option><option value="30">Latest 30 Days</option><option value="since">From Date</option>
+            <select aria-label="Reporting period" value={range} onChange={event => { setRange(event.target.value); setOpenCase(null); }}>
+              <option value="all">All Dates</option><option value="7">Latest 7 Days</option>
+              <option value="30">Latest 30 Days</option><option value="custom">Custom Range</option>
             </select>
-            {range === "since" && <input type="date" aria-label="Cases created on or after"
-              value={fromDate} onChange={event => setFromDate(event.target.value)}/>}
-            <select aria-label="Case status" value={status} onChange={event => setStatus(event.target.value)}>
+            <select aria-label="Case status" value={status} onChange={event => { setStatus(event.target.value); setOpenCase(null); }}>
               <option value="">All Statuses</option>
               {caseStatuses.map(value => <option key={value}>{value}</option>)}
             </select>
-            <input type="search" aria-label="Search case, brand or store" value={query} onChange={event => setQuery(event.target.value)}
-              placeholder="Search case, brand or store"/>
+            <input type="search" aria-label="Search case ID, brand, store or listing link" value={query}
+              onChange={event => { setQuery(event.target.value); setOpenCase(null); }}
+              placeholder="Search Case ID, Brand or Listing Link"/>
+            {filtersActive && <button type="button" className="protection-filter-clear" onClick={clearFilters}>Clear Filters</button>}
+            {range === "custom" && <div className="protection-filter-dates">
+              <label>From <input type="date" aria-label="From date" value={fromDate} max={toDate || undefined}
+                onChange={event => { setFromDate(event.target.value); setOpenCase(null); }}/></label>
+              <label>To <input type="date" aria-label="To date" value={toDate} min={fromDate || undefined}
+                onChange={event => { setToDate(event.target.value); setOpenCase(null); }}/></label>
+            </div>}
+            {invalidDates && <p className="protection-filter-error" role="alert">From Date must be on or before To Date.</p>}
           </div>
         </div>
         {filtered.length>0&&<div className="protection-bulk-toolbar">
-          <label><input type="checkbox" checked={visibleKeys.length>0&&visibleSelected===visibleKeys.length}
+          <label><input type="checkbox" disabled={!visibleKeys.length} checked={visibleKeys.length>0&&visibleSelected===visibleKeys.length}
             ref={node=>{if(node)node.indeterminate=visibleSelected>0&&visibleSelected<visibleKeys.length;}}
-            onChange={event=>selectKeys(visibleKeys,event.target.checked)}/> Select All Cases</label>
+            onChange={event=>selectKeys(visibleKeys,event.target.checked)}/> {listingSearch ? "Select Matching Listings" : "Select All Cases"}</label>
           <span aria-live="polite">{selectedLinks.size} Listings Selected{selectedCases.length>0&&` Across ${selectedCases.length} Cases`}</span>
           <ListingsExport cases={selectedCases} storeId={storeId} filename="fake-seller-selected-listings.csv" label="Export Selected CSV"/>
         </div>}
@@ -226,26 +244,26 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
             <th scope="col">Approved Listings</th>
             <th scope="col" className="protection-case-resubmissions">Resubmitted / Rejected</th>
           </tr></thead>
-          {filtered.map((item, index) => {
+          {filtered.map(({ item, links }, index) => {
             const key = caseKey(item);
             const expandedId = `fake-seller-listings-${index}`;
-            const open = key === openCase;
+            const open = key === (openCase ?? defaultOpenCase);
             const {approved, rejected, unknown, sellers, listings} = caseReportCounts(item);
             const followUp = caseResubmissions(item.links);
             const resubmissions = caseResubmissionRatio(item.links, rejected, unknown, followUp.resubmittedListings);
-            const selected = item.links.filter(link => selectedLinks.has(selectionKey(item,link)));
-            const selectCase = (checked:boolean) => selectKeys(item.links.map(link=>selectionKey(item,link)),checked);
+            const selected = links.filter(link => selectedLinks.has(selectionKey(item,link)));
+            const selectCase = (checked:boolean) => selectKeys(links.map(link=>selectionKey(item,link)),checked);
             const listingGroups=open ? [
-              {key:"success",label:"Success Appeal",links:item.links.filter(link=>link.appeal==="success")},
-              {key:"resubmitted",label:"Resubmitted",links:item.links.filter(link=>link.appeal==="resubmitted")},
-              {key:"other",label:"Other Listings",links:item.links.filter(link=>!link.appeal)},
+              {key:"success",label:"Success Appeal",links:links.filter(link=>link.appeal==="success")},
+              {key:"resubmitted",label:"Resubmitted",links:links.filter(link=>link.appeal==="resubmitted")},
+              {key:"other",label:"Other Listings",links:links.filter(link=>!link.appeal)},
             ].filter(group=>group.links.length) : [];
             return <Fragment key={key}>
               <tbody><tr className={`protection-case-row${open ? " protection-case-open" : ""}`}>
                 <td colSpan={2}><div className="protection-case-id">
-                  {item.links.length > 0 && <><input type="checkbox" aria-label={`Select All Listings for Case ${item.caseId}`}
-                    checked={selected.length===item.links.length}
-                    ref={node=>{if(node)node.indeterminate=selected.length>0&&selected.length<item.links.length;}}
+                  {links.length > 0 && <><input type="checkbox" aria-label={`${listingSearch ? "Select Matching Listings" : "Select All Listings"} for Case ${item.caseId}`}
+                    checked={selected.length===links.length}
+                    ref={node=>{if(node)node.indeterminate=selected.length>0&&selected.length<links.length;}}
                     onChange={event=>selectCase(event.target.checked)}/>
                   <button type="button" className="protection-case-toggle" aria-expanded={open} aria-controls={expandedId}
                     aria-label={`${open ? "Collapse" : "Expand"} Case ${item.caseId} Listings`}
@@ -277,10 +295,10 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
                 {open && <>
                   <tr className="protection-detail-toolbar"><td colSpan={10}>
                     <div>
-                      <label><input type="checkbox" checked={selected.length === item.links.length && item.links.length > 0}
-                        ref={node => {if (node) node.indeterminate = selected.length > 0 && selected.length < item.links.length;}}
+                      <label><input type="checkbox" checked={selected.length === links.length && links.length > 0}
+                        ref={node => {if (node) node.indeterminate = selected.length > 0 && selected.length < links.length;}}
                         onChange={event => selectCase(event.target.checked)}/> Select All</label>
-                      <span>{selected.length} of {item.links.length} Selected</span>
+                      <span>{selected.length} of {links.length} {listingSearch ? "Matching Listings Selected" : "Selected"}</span>
                       <ListingsExport cases={selected.length ? [{caseId:item.caseId,links:selected}] : []} storeId={storeId}
                         filename={`fake-seller-case-${item.caseId}-listings.csv`} label="Export CSV"/>
                     </div>
@@ -327,7 +345,8 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
             </Fragment>;
           })}
           {!filtered.length && <tbody><tr><td colSpan={10} className="protection-empty">
-            {cases.length ? "No cases match these filters." : "No reports available for this store."}
+            {cases.length ? listingSearch ? "No available listing records match this link and the selected filters."
+              : "No cases match these filters." : "No reports available for this store."}
           </td></tr></tbody>}
         </table></div>
       </section>
