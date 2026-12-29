@@ -2,6 +2,7 @@
 
 import { allDayPriceLabel, catalogDateRange, catalogPackagePeriod, catalogPriceLayout, catalogPrices, catalogRecurringCampaigns, packagePriceColumns } from "./package-catalog-pricing";
 import { PackageCatalogThumb } from "./package-catalog-thumb";
+import { ActiveListingsExport } from "./package-active-listings-export";
 import { PackageImageFields, type PackageImageSelection, type PackageImageValidation } from "./package-image-fields";
 import { packageImageDestination } from "./package-image-destination";
 import { PACKAGE_IMAGE_SLOTS, packageImageMarkets, packageImageSlotTarget, type PackageImageSlot } from "./package-image-markets";
@@ -84,7 +85,7 @@ function packageDuration(item:PackageItem):"long-term"|"monthly"|"unknown" {
 const durationLabel=(item:PackageItem)=>({"long-term":"Long Term","monthly":"Monthly","unknown":"Not recorded"}[packageDuration(item)]);
 
 type KitExportPreview = { packageCount:number; rowCount:number; signature:string };
-type Props = { canTrackPackageUpdates?: boolean; initialHistoryId?: string; draftOwner?:string; calculatorBatch?:CalculatorBatch|null; onCalculatorExit?:()=>void; highlightedIds?:string[]; storeId:string; storeName:string; storePlatform?:string; canCreate?:boolean; allowSamplePreview?:boolean; staging?:boolean; prefills?:PackagePrefill[]; standaloneCreate?:boolean; draftStorageKey?:string; onPrefillsAccepted?:()=>void };
+type Props = { canTrackPackageUpdates?: boolean; canExportActiveListings?: boolean; initialHistoryId?: string; draftOwner?:string; calculatorBatch?:CalculatorBatch|null; onCalculatorExit?:()=>void; highlightedIds?:string[]; storeId:string; storeName:string; storePlatform?:string; canCreate?:boolean; allowSamplePreview?:boolean; staging?:boolean; prefills?:PackagePrefill[]; standaloneCreate?:boolean; draftStorageKey?:string; onPrefillsAccepted?:()=>void };
 type StoredBatch = { prefills:PackagePrefill[]; storeId?:string; requestIds?:Record<string,string> };
 
 const PLATFORM_NAMES:PlatformName[] = ["Shopee","Lazada","TikTok Shop"];
@@ -180,7 +181,7 @@ function shortMonthLabel(month:string) {
   const parsed=/^\d{4}-\d{2}$/.test(month)?new Date(month+"-01T00:00:00Z"):null;
   return parsed&&!Number.isNaN(parsed.getTime())?parsed.toLocaleString("en-US",{month:"short",year:"numeric",timeZone:"UTC"}):month;
 }
-export function PackageControl({ canTrackPackageUpdates = false, initialHistoryId, draftOwner,calculatorBatch,onCalculatorExit,highlightedIds=[],storeId, storeName, storePlatform, canCreate=true, allowSamplePreview=false, staging=false, prefills=[], standaloneCreate:initialStandaloneCreate=false, draftStorageKey, onPrefillsAccepted }:Props) {
+export function PackageControl({ canTrackPackageUpdates = false, canExportActiveListings = false, initialHistoryId, draftOwner,calculatorBatch,onCalculatorExit,highlightedIds=[],storeId, storeName, storePlatform, canCreate=true, allowSamplePreview=false, staging=false, prefills=[], standaloneCreate:initialStandaloneCreate=false, draftStorageKey, onPrefillsAccepted }:Props) {
   const [batchStore,setBatchStore] = useState<string|null>(null);
   const [resumeDraft,setResumeDraft] = useState<CreateDraft|null>(null);
   const [localDraftState,setLocalDraftState] = useState<{key:string;drafts:CreateDraft[];failed:boolean}|null>(null);
@@ -1735,7 +1736,8 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
     && loadedStoreId === storeId && source === "database" && bulkImageTargets.length > 0;
   const folderShortcuts = !sampleMode && hasSelectedStore && loadedStoreId === storeId ? uploadFolderShortcuts : [];
   const deviceDrafts = localDraftState?.key === packageDraftKey ? localDraftState : null;
-  const showTools = folderShortcuts.length > 0 || !staging || canBulkUpload;
+  const canExportListings = canExportActiveListings && !sampleMode && hasPackageScope;
+  const showTools = canExportListings || folderShortcuts.length > 0 || !staging || canBulkUpload;
 
   async function discardLocalDraft(draft:CreateDraft, label:string, trigger:HTMLButtonElement) {
     if (!packageDraftKey || discardingDraft || !deviceDrafts?.drafts.includes(draft)) return;
@@ -1772,7 +1774,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   if(canCreate&&hasSelectedStore&&!sampleMode&&(batchStore===storeId||activeCalculator?.storeId===storeId||selectedDraft))return <PackageBatchPreview calculatorBatch={activeCalculator??undefined} draftOwner={draftOwner} initialDraft={selectedDraft??undefined} staging={staging} key={JSON.stringify([draftOwner,storeId,activeCalculator?.id,selectedDraft?.revision])} storeId={storeId} storeName={storeName} defaultMarket={marketFromPlatform(storePlatform)} onExit={(notice)=>{if(calculatorBatch)onCalculatorExit?.();setBatchStore(null);setResumeDraft(null);if(notice){setBatchListView(true);setShowCreate(false);setMessage(notice);setMessageType("success");setFilter("all");setSearch("");}void load();}}/>;
   return <div className={`package-control package-workspace${standaloneCreate?" standalone-create":""}`}>
     <section className="package-workspace-frame" aria-label="Package workspace">
-      <header className="package-workspace-header">
+      <header className="package-workspace-header dashboard-brand-banner">
         <div className="package-workspace-title">
           <h2>Packages &amp; Pricing</h2>
           <p className="package-summary-scope">
@@ -1802,6 +1804,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
           {showTools && <details className="package-workspace-disclosure" name="package-workspace-actions" onKeyDown={dismissWorkspaceDisclosure}>
             <summary>Tools</summary>
             <div className="package-workspace-popover">
+              {canExportListings && <ActiveListingsExport key={storeId} storeId={storeId} />}
               {canBulkUpload && <button type="button" aria-expanded={bulkImageStore === storeId} aria-controls="existing-package-bulk-images" onClick={event => {
                 setBulkImageStore(current => current === storeId ? null : storeId);
                 setBulkImageProject("");

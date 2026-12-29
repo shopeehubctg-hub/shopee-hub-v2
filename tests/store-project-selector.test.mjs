@@ -10,6 +10,14 @@ test('Calculator and Package modes use authorized country tabs and preserve cano
  // Stage keeps its canonical Project API; the shared selector consumes only returned authorized IDs.
  globalThis.fetch=async url=>{assert.equal(url,'/api/store-projects');return Response.json({projects});};
  await act(()=>root.render(React.createElement(StoreProjectSelector,{stores,storeId:'my',projectEndpoint:'/api/store-projects',revision:1,onSelect:id=>selected=id})));await act(async()=>{});assert.deepEqual([...document.querySelectorAll('.project-market-tabs button')].map(button=>button.textContent),['MY','SG']);
+ await act(()=>root.render(React.createElement(StoreProjectSelector,{stores,storeId:'all',hideMarketTabs:true,projectEndpoint:'/api/store-projects',revision:1,onSelect:id=>selected=id})));
+ const project=document.querySelector('[aria-label="Project selector"]');
+ await act(()=>{project.value='p';project.dispatchEvent(new dom.window.Event('change',{bubbles:true}));});
+ assert.equal(selected,'my','Packages selects the authorized home storefront');
+ assert.equal(document.querySelector('[aria-label="Store country"]'),null);
+ await act(()=>root.render(React.createElement(StoreProjectSelector,{stores:[stores[1]],storeId:'all',hideMarketTabs:true,projectEndpoint:'/api/store-projects',revision:1,onSelect:id=>selected=id})));
+ await act(()=>{project.value='p';project.dispatchEvent(new dom.window.Event('change',{bubbles:true}));});
+ assert.equal(selected,'sg','a user assigned only Singapore can still choose the project');
  // A denied refresh cannot leave an earlier Project/country whitelist visible or expose a server error.
  globalThis.fetch=async()=>Response.json({error:'private server detail'},{status:403});
  await act(()=>root.render(React.createElement(StoreProjectSelector,{stores,storeId:'my',projectEndpoint:'/api/store-projects',revision:2,onSelect:()=>{}})));await act(async()=>{});

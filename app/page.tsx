@@ -1,5 +1,6 @@
 "use client";
 import {CalculatorCountryAvailability} from "./calculator-country-availability";
+import {PortalSignOut} from "./portal-sign-out";
 import {SidebarNavigation} from "./sidebar-navigation";
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -16,6 +17,7 @@ import { PORTAL_MODULES, type PortalModuleId } from "./module-permissions";
 import { DashboardLoading } from "./dashboard-loading";
 import { projectDriveFolders } from "./project-drive-folders";
 import { DashboardModuleBoundary, ModuleLoading } from "./dashboard-module-boundary";
+import { FeatureAnnouncementDialog } from "./feature-announcement-dialog";
 import { PackageUpdates } from "./package-updates";
 import { canUsePackageUpdates, type PackageUpdate } from "./package-updates-model";
 import { OverviewStoreHealth, type OverviewHealthHighlight } from "./overview-store-health";
@@ -24,11 +26,11 @@ import { SalesByRegion } from "./sales-by-region";
 import type { SalesRegionReport } from "./store-sales-model";
 import { OverviewMobileNavigation } from "./overview-mobile-navigation";
 import "./overview-mobile.css";
-import { FeatureAnnouncementDialog } from "./feature-announcement-dialog";
 const PackageControl=lazy(()=>import("./package-control").then(module=>({default:module.PackageControl})));
 const PriceCalculator=lazy(()=>import("./price-calculator").then(module=>({default:module.PriceCalculator})));
 const DesignChecker=lazy(()=>import("./design-checker").then(module=>({default:module.DesignChecker})));
 const FakeSellerReport=lazy(()=>import("./fake-seller-report").then(module=>({default:module.FakeSellerReport})));
+const BrandIpCaseReport=lazy(()=>import("./brand-ip-case-report").then(module=>({default:module.BrandIpCaseReport})));
 const PermissionSettings=lazy(()=>import("./permission-settings").then(module=>({default:module.PermissionSettings})));
 const LiveCalendar=lazy(()=>import("./live-calendar").then(module=>({default:module.LiveCalendar})));
 const AccountPanel=lazy(()=>import("./account-panel").then(module=>({default:module.AccountPanel})));
@@ -36,6 +38,8 @@ const OverviewStoreSales=lazy(()=>import("./overview-store-sales").then(module=>
 const OverviewSales=lazy(()=>import("./overview-sales").then(module=>({default:module.OverviewSales})));
 const LateShipmentOrders=lazy(()=>import("./late-shipment-orders").then(module=>({default:module.LateShipmentOrders})));
 const PaymentGateway=lazy(()=>import("./payment-gateway").then(module=>({default:module.PaymentGateway})));
+const VoucherPerformancePreview=lazy(()=>import("./voucher-performance-preview").then(module=>({default:module.VoucherPerformancePreview})));
+const VOUCHER_PREVIEW_SECTION = "voucher_performance";
 const SNAPSHOT_SECTIONS=new Set(["overview","advertising","actions","calculator","health"]);
 
 import {StoreProjectSelector} from "./store-project-selector";
@@ -152,8 +156,15 @@ export default function Home() {
   );
   const allowedSections = shellData?.access?.enabledModules ?? [];
   const canOpenOverview = allowedSections.includes("overview");
+  const canViewVoucherPreview = shellData?.environment === "staging" && canOpenOverview;
   const fallbackSection = allowedSections[0];
-  const section = (requestedSection === "live_sales_monitor" ? castEnvironment : requestedSection === "account" ? shellData?.access?.role === "superadmin" : requestedSection === "permissions" ? shellData?.access?.canManagePermissions : requestedSection === "overview" ? canOpenOverview : allowedSections.includes(requestedSection as PortalModuleId))
+  const canViewRequestedSection = requestedSection === VOUCHER_PREVIEW_SECTION ? canViewVoucherPreview
+    : requestedSection === "live_sales_monitor" ? castEnvironment
+    : requestedSection === "account" ? shellData?.access?.role === "superadmin"
+    : requestedSection === "permissions" ? shellData?.access?.canManagePermissions
+    : requestedSection === "overview" ? canOpenOverview
+    : allowedSections.includes(requestedSection as PortalModuleId);
+  const section = canViewRequestedSection
     ? requestedSection : fallbackSection ?? (shellData?.access?.canManagePermissions ? "permissions" : "");
   const [storeId, setStoreId] = useState("");
   const [storeSelectionMade,setStoreSelectionMade] = useState(false);
@@ -233,7 +244,7 @@ export default function Home() {
     const params = new URLSearchParams(window.location.search);
     const sectionFromUrl=params.get("section");
     const initialSection=sectionFromUrl==="payment_gateway" || sectionFromUrl==="health" ? "overview" : sectionFromUrl;
-    if(initialSection&&(PORTAL_MODULES.some(module=>module.id===initialSection)||["account","permissions","live_sales_monitor"].includes(initialSection)))setSection(initialSection);
+    if(initialSection&&(PORTAL_MODULES.some(module=>module.id===initialSection)||["account","permissions","live_sales_monitor",VOUCHER_PREVIEW_SECTION].includes(initialSection)))setSection(initialSection);
     const draftKey = params.get("packageDraft");
     if (params.get("section") === "packages") setSection("packages");
     const batchId=params.get("calculatorBatch");
@@ -473,17 +484,19 @@ export default function Home() {
     const allowed = new Set(data?.access?.enabledModules ?? []);
     const items: (readonly [string, string])[] = PORTAL_MODULES.filter(({ id }) => id !== "health" && allowed.has(id)).map(({ id, label }) => [id, id === "packages" ? "Packages & Pricing" : label] as const);
     if (canWatchCast) items.push(["live_sales_monitor", "Live Sales Monitor"] as const);
+    if (canViewVoucherPreview) items.push([VOUCHER_PREVIEW_SECTION, "Voucher Performance"] as const);
     if (data?.access?.role === "superadmin") items.push(["account", "Account"] as const);
     if (data?.access?.canManagePermissions) items.push(["permissions", "Permission Settings"] as const);
     return items;
-  }, [data?.access, canWatchCast]);
+  }, [data?.access, canWatchCast, canViewVoucherPreview]);
   if (!data && !loadError) return <DashboardLoading />;
   if (!data || !section || loadError) return <main className="login-shell"><section className="login-card" aria-busy={false}>
     <img src="/shopee-hub-logo-transparent.png" alt="ShopeeHub"/>
-    <h1>{loadError ? "Dashboard unavailable" : !data ? "Loading your dashboard…" : "No modules assigned"}</h1>
+    <h1>{loadError ? "Dashboard Unavailable" : !data ? "Loading Your Dashboard…" : "No Modules Assigned"}</h1>
     <p role={loadError ? "alert" : "status"}>{loadError || (!data ? "Preparing your account and workspace." : "Please contact your administrator to request access.")}</p>
     {loadError && <button onClick={()=>load()} disabled={loading}>Try again</button>}
     {(loadError || data) && <a href="/login">Back to sign in</a>}
+    {shellData?.environment === "staging" && <PortalSignOut />}
   </section></main>;
   return <main className={`app-shell${sidebarCollapsed?" sidebar-collapsed":""}${section==="overview"?" overview-shell":""}${section==="advertising"&&allStoresSelected?" advertising-all-shell":""}`}>
     <FeatureAnnouncementDialog />
@@ -499,11 +512,12 @@ export default function Home() {
       <SidebarNavigation items={nav} section={section} onSelect={setSection} userKey={data.user.email} collapsed={sidebarCollapsed}/>
       <div className="fleet contact-card"><p>Contact Shopee Hub Specialist</p><strong>{allStoresSelected ? "Select a project" : (store?.contacts.length ? store.name : "Link unavailable")}</strong><div>{!allStoresSelected && store?.contacts.map(contact=><a key={contact.href} href={contact.href} target="_blank" rel="noopener noreferrer" title={contact.project}>{store.contacts.length > 1 ? contact.project : "Contact"} →</a>)}{!allStoresSelected && store?.storeGroupLink && <a href={store.storeGroupLink} target="_blank" rel="noopener noreferrer">Store group →</a>}</div></div>
       <p className="access">{data.access?.role === "superadmin" ? "Super Admin access" : "Private access"}<br/><b>{data.user.email}</b></p>
+      {shellData?.environment === "staging" && <PortalSignOut />}
     </aside>
 
     <section className="workspace">
-      {section!=="permissions"&&<header className="header">
-        <div>{section==="overview" ? <><h1>Overview</h1><p className="overview-context">{allStoresSelected ? "All Stores" : store?.name ?? "Selected Store"}{isStaging && <span data-environment="staging"> · STAGING</span>}</p></> : <><p className="kicker">{section==="account"?"SHOPEE HUB":"SHOPEE HUB PERFORMANCE"}{isStaging&&<span data-environment="staging"> · STAGING</span>}</p><h1>{section==="account"?"Account":section==="packages"&&!storeSelectionMade?"No Store Selected":allStoresSelected ? "All Stores" : (store?.name ?? (isStaging?"Selected Store":"J Packaging"))}</h1></>}</div>
+      {section!=="permissions"&&section!==VOUCHER_PREVIEW_SECTION&&<header className="header">
+        <div>{section==="overview" ? <><h1>Overview</h1><p className="overview-context">{allStoresSelected ? "All Stores" : store?.name ?? "Selected Store"}{isStaging && <span data-environment="staging"> · STAGING</span>}</p></> : <><p className="kicker">{section==="account"?"SHOPEE HUB":"SHOPEE HUB PERFORMANCE"}{isStaging&&<span data-environment="staging"> · STAGING</span>}</p><h1 className={store?.name&&!allStoresSelected&&section!=="account"?"dashboard-store-title":undefined}>{section==="account"?"Account":section==="packages"&&!storeSelectionMade?"No Store Selected":allStoresSelected ? "All Stores" : (store?.name ?? (isStaging?"Selected Store":"J Packaging"))}</h1></>}</div>
         {section!=="account"&&<div className="toolbar">
           <StoreProjectSelector stores={data?.stores??[]} storeId={storeId} onSelect={selectStore} revision={dataRevision} projectEndpoint="/api/store-projects" hideMarketTabs={section==="packages"} placeholder={section==="packages"&&!storeSelectionMade}/>
           <button onClick={()=>load(storeId,true)} disabled={loading}>{loading?"Updating…":"Update data"}</button>
@@ -513,6 +527,7 @@ export default function Home() {
       </header>}
 
       <DashboardModuleBoundary key={section}><Suspense fallback={<ModuleLoading/>}>
+      {section === VOUCHER_PREVIEW_SECTION && canViewVoucherPreview && <VoucherPerformancePreview refreshKey={dataRevision} />}
       {needsModuleData&&!storeId?<div className="card" role="status">No stores are available. Select or add a store to view this module.</div>:!moduleReady?(currentModule?.error?<div className="card" role="alert"><p>{currentModule.error}</p><button type="button" onClick={()=>setModuleRetry(value=>value+1)}>Retry module</button></div>:<ModuleLoading/>):<>
       {section === "overview" && <div className="overview-flow">
         <div className={`overview-performance${canViewSales && (regionReport || showStoreHealth || canViewLeaderboard) ? " has-rail" : ""}`}>
@@ -537,10 +552,13 @@ export default function Home() {
       {section==="packages" && <div className="page"><PackageControl canTrackPackageUpdates={canTrackPackageUpdates} key={packageActivityId ?? "packages"} initialHistoryId={packageActivityId} draftOwner={shellData?.user.email} calculatorBatch={calculatorBatch?.owner===shellData?.user.email && calculatorBatch?.storeId===storeId ? calculatorBatch : null} onCalculatorExit={closeCalculatorBatch} highlightedIds={highlightedPackageIds} staging={isStaging} storePlatform={store?.platform} allowSamplePreview={data.access?.role==="superadmin"} storeId={storeSelectionMade?storeId:""} storeName={!storeSelectionMade?"No Store Selected":allStoresSelected?"All Accessible Stores":(store?.name ?? "Selected Store")} prefills={packagePrefills} standaloneCreate={standalonePackageCreate} draftStorageKey={packageDraftKey ? `package-draft:${packageDraftKey}` : undefined} onPrefillsAccepted={()=>setPackagePrefills([])} /></div>}
       {section==="calculator" && <div className="page" aria-label="Price Calculator"><CalculatorCountryAvailability platform={allStoresSelected?undefined:store?.platform} onOpenPackages={allowedSections.includes("packages")?()=>setSection("packages"):undefined}><PriceCalculator onPricesUpdated={finishPriceUpdate} staging={isStaging} storeId={allStoresSelected?"":store?.id??""} storeName={allStoresSelected?"":(store?.name??"")} productProfile={allStoresSelected?null:data?.productProfile} platformVoucher={allStoresSelected?null:data?.platformVoucher??null} coFundVouchers={allStoresSelected?[]:data?.coFundVouchers} coFundVerified={data?.coFundVerified} coFundObservedAt={data?.coFundObservedAt} onCreatePackages={openPackageDraft} /></CalculatorCountryAvailability></div>}
       {section==="design" && <div className="page"><DesignChecker key={storeId} storeId={storeId}/></div>}
-      {section==="protection" && <div className="page"><FakeSellerReport key={`${data.user.email}:${storeId}`} storeId={storeId}
+      {section==="protection" && <div className="page">
+        {isStaging && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("caseStatus")==="1"
+          ? <BrandIpCaseReport key={storeId} storeId={storeId} storeName={allStoresSelected ? "All Stores" : store?.name ?? "Selected store"} refreshKey={dataRevision}/>
+          : <FakeSellerReport key={`${shellData?.user.email}:${storeId}`} storeId={storeId}
         storeName={allStoresSelected ? "All Stores" : store?.name ?? "Selected store"} refreshKey={dataRevision}
-        canManageTrademarks={isStaging && data.access?.role==="superadmin"}
-        canViewWeeklyListingProgress={data.access?.role==="superadmin"}/></div>}
+        canManageTrademarks={isStaging&&data.access?.role==="superadmin"}
+        canViewWeeklyListingProgress={data.access?.role==="superadmin"}/>}</div>}
       {section==="permissions" && data?.access?.canManagePermissions && <div className="page"><PermissionSettings staging={isStaging} accountSetupPreview initialEnabledModules={data.access.clientEnabledModules} onStoreChanged={()=>load(storeId && storeId!=="all" ? storeId : undefined,true)}/></div>}
       {section==="account" && data?.access?.role==="superadmin" && <div className="page"><AccountPanel /></div>}
       {section==="live_sales_monitor" && (canWatchCast
@@ -632,7 +650,7 @@ export default function Home() {
         {!allStoresSelected && <section className="campaign-section" aria-label="Individual Ads"><div className="campaign-heading"><div><h3>Individual ads</h3></div></div><div className="card individual-ads-empty" role="status"><p>Individual ad data is temporarily unavailable.</p></div></section>}
       </div>}
 
-      {section==="orders" && <LateShipmentOrders key={`${storeId}:${dataRevision}`} storeId={storeId}/>}
+      {section==="orders" && <LateShipmentOrders key={`${storeId}:${dataRevision}`} storeId={storeId} canPreview={stagingPreview&&shellData?.environment==="staging"&&shellData?.access?.role==="superadmin"}/>}
 
 
       {section==="actions" && <div className="page"><div className="page-title"><div><p className="kicker">CLIENT ACTION CENTER</p><h2>What we need from the client</h2></div><span className="warning-pill">{visibleClientActions.length} open items</span></div>{adFunds.topUpOwner === "shopee_hub" && adFunds.needsTopUp && <div className="managed-note">Top-up {formatRinggit(adFunds.recommendedTopUp)} · Managed by Shopee Hub</div>}{visibleClientActions.length ? <div className="action-list">{visibleClientActions.map((a:any)=><article className="card action" key={a.title}><div className={`type ${a.type.toLowerCase()}`}>{a.type.slice(0,1)}</div><div><span className="category">{a.type}</span><h3>{a.title}</h3><p>{a.client} · Due {a.due}</p>{a.message&&<p className="action-message">{a.message}</p>}</div>{a.href?<a className="action-link" href={a.href} target="_blank" rel="noopener noreferrer">{a.action}</a>:<button>{a.action}</button>}</article>)}</div> : <article className="card empty-actions"><h3>No client action needed</h3><p>当前没有需要客户处理的事项。</p></article>}</div>}

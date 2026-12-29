@@ -205,6 +205,20 @@ export function FakeSellerOverview({ cases, year, recordedDates, capture, canVie
                 <p className="sa-note">Submission dates are unavailable for these listings.</p>
               </section>}
         </div>}
+      {!!capture?.sharedCases?.length && <details className="seller-overview-shared">
+        <summary>
+          <span>Store-Attributed Cases</span>
+          <small>{number.format(capture.sharedCases.length)} {capture.sharedCases.length === 1 ? "Case" : "Cases"}</small>
+        </summary>
+        <div className="seller-overview-shared-list">
+          <table aria-label="Store-Attributed Case Details">
+            <thead><tr><th scope="col">Case ID</th><th scope="col">Reported Listings</th></tr></thead>
+            <tbody>{capture.sharedCases.map(item => <tr key={item.caseId}>
+              <th scope="row">#{item.caseId}</th><td>{number.format(item.reported)}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </details>}
     </div>
   </section>;
 }

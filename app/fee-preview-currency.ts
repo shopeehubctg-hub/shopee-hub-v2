@@ -7,8 +7,16 @@ export type PreviewRateSource={records:SourceRateMapping[];fxRates?:Array<{servi
 const emptySource:PreviewRateSource={records:[]};
 export function sourceProjectRate(row:AccountStoreRow,month:string,data:PreviewRateSource=emptySource){
  if(row.previewRateDefaultsEligible!==true)return undefined;
- const matches=data.records.filter(record=>record.rosterKey===row.rosterKey&&record.project===row.project&&record.currency===row.currency&&(!row.market||record.market===row.market)&&record.effectiveMonth<=month&&(row.currency==='MYR'||record.market==='SG'));
- return matches.length===1?matches[0]:undefined;
+ const matches=data.records.filter(record=>record.rosterKey===row.rosterKey&&record.project===row.project&&
+  (!row.market||record.market===row.market)&&record.effectiveMonth<=month);
+ const eligible=matches.filter(record=>{
+  if(record.currency===row.currency&&(row.currency==='MYR'||record.market==='SG'))return true;
+  // A legacy Internal SG unit can keep a MYR ledger with audited SGD sales and fixed FX.
+  return row.market==='SG'&&row.currency==='MYR'&&row.salesCurrency==='SGD'&&
+   record.market==='SG'&&record.currency==='SGD'&&record.clientType==='Internal'&&
+   record.fxPolicy==='fixed'&&record.fxRate==='3.2';
+ });
+ return eligible.length===1?eligible[0]:undefined;
 }
 export function projectSalesCurrency(row:AccountStoreRow):AccountCurrency{return row.salesCurrency??row.currency;}
 function bnmStore(row:AccountStoreRow){return row.previewMarketFxEligible===true&&((row.market==='TH'&&projectSalesCurrency(row)==='THB')||(row.market==='PH'&&projectSalesCurrency(row)==='PHP'));}
@@ -29,8 +37,11 @@ export function calculateProjectPreview(row:AccountStoreRow,month:string,plan:Fe
  if(plan.rule.type==='fixed')return {...base,status:'ready',calculation:calculateFee(plan.rule,'')};
  if(amount!=='')cents(amount);
  if(base.inputCurrency===outputCurrency){return amount!==''?{...base,status:'ready',calculation:calculateFee(plan.rule,amount)}:{...base,status:'pending_amount'};}
- const mapping=sourceProjectRate(row,month,data);const fxPolicy=bnmStore(row)?'bnm-service-average':row.fxPolicy==='fixed'||row.fxPolicy==='bnm-service-average'?row.fxPolicy:mapping?.fxPolicy??'pending';let fxRate:string|undefined;let fxReference:string|undefined;
- if(fxPolicy==='fixed')fxRate=row.fxRate??mapping?.fxRate;
+ const mapping=sourceProjectRate(row,month,data);
+ const policy=row.fxPolicy??(bnmStore(row)?'bnm-service-average':mapping?.fxPolicy);
+ const fxPolicy:FxPolicy=policy==='fixed'||policy==='bnm-service-average'?policy:'pending';
+ let fxRate:string|undefined;let fxReference:string|undefined;
+ if(fxPolicy==='fixed')fxRate=row.fxPolicy?(row.fxRate??undefined):(row.fxRate??mapping?.fxRate);
  if(fxPolicy==='bnm-service-average'){
   const provided=row.previewServiceFxRate;
   const providedMatches=provided?.policy==='bnm-service-average'&&provided.serviceMonth===base.serviceMonth&&provided.verified===true&&Boolean(provided.reference)&&(bnmStore(row)?provided.currency===base.inputCurrency&&provided.quotationUnit===1:(!provided.currency||provided.currency===base.inputCurrency)&&(!provided.quotationUnit||provided.quotationUnit===1));

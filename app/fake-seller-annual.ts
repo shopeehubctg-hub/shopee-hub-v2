@@ -12,6 +12,35 @@ export type AnnualCaseObservation = {
   shopIdsComplete: boolean;
 };
 
+export type CapturedCaseObservation = AnnualCaseObservation & {
+  caseId: string;
+  allocated: boolean;
+  storeComponent: boolean;
+};
+
+export function combineCapturedCaseObservations(rows: readonly CapturedCaseObservation[]) {
+  const cases = new Map<string, CapturedCaseObservation>();
+  for (const row of rows) {
+    if (!row.storeComponent) {
+      cases.set(row.caseId, row);
+      continue;
+    }
+    const previous = cases.get(row.caseId);
+    // Scoped queries return disjoint store components for a case, or its complete parent.
+    const reported = (previous?.reported ?? 0) + (row.reported ?? 0);
+    const approved = (previous?.approved ?? 0) + (row.approved ?? 0);
+    const rejected = (previous?.rejected ?? 0) + (row.rejected ?? 0);
+    const status = approved === reported ? "Approved" : approved > 0 ? "Partially Approved"
+      : rejected === reported ? "Rejected" : "Under Review";
+    cases.set(row.caseId, {
+      ...row, status, reported, approved, rejected,
+      shopIds: [...new Set([...(previous?.shopIds ?? []), ...row.shopIds])],
+      shopIdsComplete: (previous?.shopIdsComplete ?? true) && row.shopIdsComplete,
+    });
+  }
+  return [...cases.values()];
+}
+
 export type AnnualSellerOverview = {
   year: string;
   first: string | null;
@@ -24,6 +53,7 @@ export type AnnualSellerOverview = {
   sellers: { count: number; incompleteCases: number; source: "shops" | "verified" };
   totals: ReportListingTotals | null;
   weeks?: Array<ReportListingTotals & { week: number }>;
+  sharedCases?: Array<{ caseId: string; reported: number }>;
 };
 
 export function existingAnnualObservations(

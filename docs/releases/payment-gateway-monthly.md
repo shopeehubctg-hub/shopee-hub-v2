@@ -24,12 +24,6 @@ Fixed Staging candidate `6f1223d` runs layout fix `02dac08`. The shared dashboar
 
 The isolated database `ubjfuveoqbvouryldqfu` now holds labeled, synthetic November samples for 41 active Shopee MY stores in the main Staging tenant. Twelve samples have zero SPayLater orders. Store access and prior versions were preserved. Existing records were skipped by the versioned publication RPC, and all preview rows have null Google workbook IDs. Actual fixed-host browser checks covered Berlanco, MCS and Humeal, and the Berlanco Excel opened with the sample label and two native charts. This data-only change uses the existing schema and fixed Staging code `6f1223d`.
 
-### Store-scoped release access
-
-Fixed Staging `e2da662` runs the final access policy from `f153584`. An actual signed-in ordinary QA account with Orders disabled could open Payment Gateway, see its own six sample orders (two SPayLater), and download the matching workbook. The approach preserved the hidden Orders entry, and direct report and XLSX requests for an unassigned store returned access denied. Payment Gateway remained available after refresh. The dashboard displayed the same report tables, labels and charts with the tested layout.
-
-The 35 combined tests and the lint and TypeScript checks passed. Focused tests also passed for inactive membership, inactive tenants, store reassignment, missing or disabled explicit assignments, stale service versions, and Super Admin-only master workbook links. A Production preflight found one ordinary Dashboard-wide account without explicit store assignments. Its Payment Gateway entry is present, and per-store reports require a current explicit assignment. The 32-store November import and dashboard release were explicitly approved.
-
 ## Read-only benchmark
 
 ```powershell
@@ -54,7 +48,7 @@ Fixed Staging candidate `79baa33` passed the signed November replay for two synt
 
 The actual November Finance archive, published Google Sheet and Production read-back agree for the 32 published stores. BioTech by Swissmed and CTG4u Malaysia had no November Income Released file in the reviewed archive. The existing monthly workbook was checked without creating a duplicate.
 
-The Shopee Hub Google account completed personal-app offline consent on 8 December 2026. Separate refreshes downloaded and reconciled all 32 November source reports, created a labelled QA Google Sheet in the designated Drive folder, and verified that a rerun reused the same workbook, two synthetic store tabs and three doughnut charts. The QA workbook is separate from the established November workbook and from both Dashboard environments. The template chart metadata is loaded separately from the cell format ranges, and chart updates use the Sheets API anchor field mask. Twenty-five local tests passed. The account owner approved the Production release after fixed Staging acceptance.
+The Shopee Hub account completed Google consent in Testing mode. The delegated runner downloaded and reconciled all 32 November source files from Drive. The workbook writer created and read back a labelled QA Google Sheet in the designated report folder with a Summary, two synthetic store tabs and three doughnut charts. The rerun used the same workbook and charts. The template chart metadata is loaded separately from the cell format ranges, and chart updates use the Sheets API anchor field mask. Twenty-five local tests passed. The test workbook was kept separate from the established November report and was not linked to either Dashboard environment. Qualified long-term Google authorization and an approved Production release are still required for the recurring schedule.
 
 Set `PAYMENT_GOOGLE_CREDENTIALS` to the runner's protected Google credential file. For a My Drive destination, use offline OAuth for the approved dedicated Google account (`authorized_user` with a refresh token). For an organization-owned Shared Drive, a service account can also be used. Grant the account read access to the Shopee MY source folder, source roster and Sheet template, and write access to the designated output folder. The dashboard uses the Production tenant and active Super Admin actor configured in Vercel. Store the matching import secret separately in the runner and Vercel. Keep credential files outside the repository.
 

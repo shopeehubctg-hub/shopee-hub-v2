@@ -11,7 +11,7 @@ do $$declare suffix text:=replace(gen_random_uuid()::text,'-','');u bigint;s tex
 end $$;
 set local role service_role;
 do $$
-declare ledger_table text;has_facts boolean;t text:=current_setting('xero_test.tenant');a text:=current_setting('xero_test.email');s text:=current_setting('xero_test.session');
+declare t text:=current_setting('xero_test.tenant');a text:=current_setting('xero_test.email');s text:=current_setting('xero_test.session');
  org uuid:=gen_random_uuid();ext uuid:=gen_random_uuid();st jsonb;st_old jsonb;c jsonb;r jsonb;r2 jsonb;claim jsonb;answer jsonb;lease uuid:=gen_random_uuid();req uuid:=gen_random_uuid();
  token text:='v1.'||repeat('A',16)||'.'||repeat('B',22)||'.'||repeat('C',120);token2 text:='v1.'||repeat('A',16)||'.'||repeat('B',22)||'.'||repeat('D',120);expiry timestamptz:=now()+interval '30 minutes';
  scopes text[]:=array['offline_access','accounting.invoices.read','accounting.payments.read','accounting.settings.read'];
@@ -76,19 +76,13 @@ begin
  if public.xero_sync_claim(t,a,s,'staging',gen_random_uuid())->>'claimed'<>'false' or public.xero_refresh_claim(t,a,s,'staging',2,gen_random_uuid())->>'claimed'<>'false' then raise exception 'Rate limit bypassed';end if;
  answer:=public.xero_connection_read(t,a,s,'staging');
  if answer->'snapshot' is distinct from snapshot or answer->'connection'->>'lastError'<>'rate_limited' then raise exception 'Failure replaced last successful snapshot';end if;
- -- Optional legacy income ledger remains absent in Production; do not create it for this test.
- foreach ledger_table in array array['account_invoices','account_assessments','account_receipts'] loop
-  if to_regclass('public.'||ledger_table) is not null then
-   execute format('select exists(select 1 from public.%I where tenant_id=$1)',ledger_table) into has_facts using t;
-   if has_facts then raise exception 'Xero fabricated assessed ledger records';end if;
-  end if;
- end loop;
+ if exists(select 1 from public.account_invoices where tenant_id=t) or exists(select 1 from public.account_assessments where tenant_id=t) or exists(select 1 from public.account_receipts where tenant_id=t) then raise exception 'Xero fabricated assessed ledger records';end if;
  if (select count(*) from public.account_audit_log where tenant_id=t)<>3 then raise exception 'Audit replay duplicated or missing';end if;
  if exists(select 1 from public.account_audit_log where tenant_id=t and (coalesce(before_value::text,'')||coalesce(after_value::text,'')) like '%encryptedTokens%') then raise exception 'Tokens leaked in audit';end if;
 end $$;
 reset role;
 -- Revoking the persisted primary immediately blocks even metadata reads.
-do $$declare ledger_table text;has_facts boolean;t text:=current_setting('xero_test.tenant');s text:=current_setting('xero_test.session');begin
+do $$declare t text:=current_setting('xero_test.tenant');s text:=current_setting('xero_test.session');begin
  update account_security.portal_auth_sessions set revoked_at=clock_timestamp() where tenant_id=t and session_digest=decode(s,'hex');
 end $$;
 set local role service_role;

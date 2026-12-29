@@ -28,7 +28,7 @@ begin
 end $$;
 set local role service_role;
 do $$
-declare ledger_table text;has_facts boolean;t text:=current_setting('xero_inv.tenant');a text:=current_setting('xero_inv.actor');s text:=current_setting('xero_inv.session');r uuid:=current_setting('xero_inv.run')::uuid;cat text:=current_setting('xero_inv.category');opt text:=current_setting('xero_inv.option');
+declare t text:=current_setting('xero_inv.tenant');a text:=current_setting('xero_inv.actor');s text:=current_setting('xero_inv.session');r uuid:=current_setting('xero_inv.run')::uuid;cat text:=current_setting('xero_inv.category');opt text:=current_setting('xero_inv.option');
  seed_a jsonb:=jsonb_build_object('project','Original audited client','entity','Original audited company','currency','MYR','market','MY','storeId',current_setting('xero_inv.store_a'));
  seed_b jsonb:=jsonb_build_object('project','Second audited client','entity','Second audited company','currency','MYR','market','MY','storeId',current_setting('xero_inv.store_b'));
  group_binding jsonb;first_invoice jsonb;second_invoice jsonb;bindings jsonb;bad jsonb;answer jsonb;again jsonb;group_req uuid:=gen_random_uuid();override_req uuid:=gen_random_uuid();mapping_before bigint;unit_before bigint;audit_before bigint;request_before bigint;
@@ -66,13 +66,7 @@ begin
  answer:=public.xero_billing_mappings_read(t,a,s,'staging','2026-10-01');
  if jsonb_array_length(answer->'mappings')<>5 or (select count(*) from jsonb_array_elements(answer->'mappings') m where m->'invoiceId'='null'::jsonb)<>2 then raise exception 'Read lost legacy/group or invoice history';end if;
  if not exists(select 1 from public.account_billing_unit_versions where tenant_id=t and roster_key='roster-2026-10-my-990001' and version=1 and effective_month='2026-11-01' and fee_rule->>'fixedAmount'='99.00') then raise exception 'Commercial setup changed';end if;
- -- Optional legacy income ledger remains absent in Production; do not create it for this test.
- foreach ledger_table in array array['account_invoices','account_receipts','account_assessments'] loop
-  if to_regclass('public.'||ledger_table) is not null then
-   execute format('select exists(select 1 from public.%I where tenant_id=$1)',ledger_table) into has_facts using t;
-   if has_facts then raise exception 'Invoice mapping created financial facts';end if;
-  end if;
- end loop;
+ if exists(select 1 from public.account_invoices where tenant_id=t) or exists(select 1 from public.account_receipts where tenant_id=t) or exists(select 1 from public.account_assessments where tenant_id=t) then raise exception 'Invoice mapping created financial facts';end if;
 end $$;
 reset role;
 rollback;

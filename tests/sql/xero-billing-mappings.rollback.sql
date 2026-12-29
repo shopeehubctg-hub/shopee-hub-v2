@@ -26,7 +26,7 @@ begin
 end $$;
 set local role service_role;
 do $$
-declare ledger_table text;has_facts boolean;t text:=current_setting('xero_map.tenant');a text:=current_setting('xero_map.actor');s text:=current_setting('xero_map.session');r uuid:=current_setting('xero_map.run')::uuid;cat text:=current_setting('xero_map.category');opt text:=current_setting('xero_map.option');c uuid:=current_setting('xero_map.connection')::uuid;
+declare t text:=current_setting('xero_map.tenant');a text:=current_setting('xero_map.actor');s text:=current_setting('xero_map.session');r uuid:=current_setting('xero_map.run')::uuid;cat text:=current_setting('xero_map.category');opt text:=current_setting('xero_map.option');c uuid:=current_setting('xero_map.connection')::uuid;
  seed jsonb:=jsonb_build_object('project','Original audited client','entity','Original audited company','currency','MYR','market','MY','storeId',current_setting('xero_map.store_a'));
  seed_b jsonb:=jsonb_build_object('project','Other audited client','entity','Other audited company','currency','MYR','market','MY','storeId',current_setting('xero_map.store_b'));
  b1 jsonb;b2 jsonb;bindings jsonb;bad jsonb;answer jsonb;again jsonb;req uuid:=gen_random_uuid();audit_before bigint;unit_before bigint;mapping_before bigint;request_before bigint;snap jsonb;future jsonb;
@@ -70,13 +70,7 @@ begin
  begin perform public.xero_billing_mappings_save(t,a,s,'staging',r,'2026-10-01',bad,gen_random_uuid());raise exception 'Null-store target accepted';exception when others then if sqlerrm<>'XERO_MAPPING_STORE_REQUIRED' then raise;end if;end;
  answer:=public.xero_billing_mappings_read(t,a,s,'staging','2026-10-01');if jsonb_array_length(answer->'mappings')<>2 then raise exception 'Mapping reload lost versions';end if;
  answer:=public.xero_billing_mappings_read(t,a,s,'staging','2026-09-01');if answer->'snapshot'<>'null'::jsonb or answer->'sourceRunId'<>'null'::jsonb or jsonb_array_length(answer->'mappings')<>2 then raise exception 'No source month adopted another snapshot or lost history';end if;
- -- Optional legacy income ledger remains absent in Production; do not create it for this test.
- foreach ledger_table in array array['account_invoices','account_receipts','account_assessments'] loop
-  if to_regclass('public.'||ledger_table) is not null then
-   execute format('select exists(select 1 from public.%I where tenant_id=$1)',ledger_table) into has_facts using t;
-   if has_facts then raise exception 'Mapping created financial facts';end if;
-  end if;
- end loop;
+ if exists(select 1 from public.account_invoices where tenant_id=t) or exists(select 1 from public.account_receipts where tenant_id=t) or exists(select 1 from public.account_assessments where tenant_id=t) then raise exception 'Mapping created financial facts';end if;
 end $$;
 reset role;
 rollback;
