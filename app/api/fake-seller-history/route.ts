@@ -319,30 +319,12 @@ async function loadAnnualOverview(history: Exclude<Awaited<ReturnType<typeof loa
 }
 
 export async function GET(request: Request) {
-  const params = new URL(request.url).searchParams;
-  const requestedStore = params.get("storeId");
+  const requestedStore = new URL(request.url).searchParams.get("storeId");
   const history=await loadHistory(requestedStore);
   if(history instanceof Response) return history;
-  let fixture: Awaited<ReturnType<typeof loadAnnualOverview>>;
-  if (deploymentTarget() === "staging" && params.get("annualStoreQa") === "1"
-    && history.member.tenantId === fakeSellerHistoryTenant && history.member.role === "superadmin") {
-    const base = { caseId: "9900001", createdOn: "2026-12-21", status: "Partially Approved",
-      reported: 12, approved: 4, rejected: 5, shopIds: ["9911", "9912", "9913"],
-      shopIdsComplete: true, allocated: true, storeComponent: false };
-    const components = [
-      { ...base, store: "shopee-mizino-official-store", reported: 4, approved: 4, rejected: 0,
-        shopIds: ["9911", "9912"], storeComponent: true },
-      { ...base, store: "shopee-mizino-premium", reported: 3, approved: 0, rejected: 3,
-        shopIds: ["9911"], storeComponent: true },
-    ];
-    const scoped = combineCapturedCaseObservations(requestedStore === "all" ? [base]
-      : components.filter(row => history.requestedIds.has(row.store)));
-    fixture = { ...annualSellerOverview(scoped, "2026", "2026-12-29", true),
-      sharedCases: scoped.map(row => ({ caseId: row.caseId, reported: row.reported ?? 0 })) };
-  }
   return Response.json({cases:history.cases.map(item=>({...item,links:item.links.map(link=>({...link,shopName:null}))})),
     assignedRegistrations:history.assignedRegistrations,
-    annualOverview:fixture ?? await loadAnnualOverview(history, requestedStore === "all"),
+    annualOverview:await loadAnnualOverview(history, requestedStore === "all"),
     canImportCaseStatus:history.member.tenantId===fakeSellerHistoryTenant&&history.member.role==="superadmin"}, {headers});
 }
 

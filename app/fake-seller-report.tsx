@@ -100,7 +100,6 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
     void (async () => {
       try {
         const params = new URLSearchParams({ storeId });
-        if (new URLSearchParams(window.location.search).get("annualStoreQa") === "1") params.set("annualStoreQa", "1");
         const response = await fetch("/api/fake-seller-history?" + params, { cache: "no-store", signal: abort.signal });
         if (response.status === 401 || response.status === 403) {
           if (!abort.signal.aborted) setReport({ kind: "error", message: "You do not have access to this report." });
