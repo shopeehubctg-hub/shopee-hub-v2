@@ -88,9 +88,7 @@ export function buildVoucherReport(stores: VoucherStore[], observations: Voucher
 
 export type VoucherReport = ReturnType<typeof buildVoucherReport> & {stores: VoucherStore[]};
 
-export function voucherOverviewSummary(comparison: VoucherReport["comparison"], throughMonth: string) {
-  const latest = comparison.find(row => row.available && row.month <= throughMonth);
-  if (!latest) return null;
+function overviewMonth(latest: VoucherReport["comparison"][number]) {
   return {
     month: latest.month,
     used: latest.used,
@@ -99,4 +97,18 @@ export function voucherOverviewSummary(comparison: VoucherReport["comparison"], 
   };
 }
 
+export function voucherOverviewSummary(comparison: VoucherReport["comparison"], throughMonth: string) {
+  const latest = comparison.find(row => row.available && row.month <= throughMonth);
+  return latest ? overviewMonth(latest) : null;
+}
+
 export type VoucherOverviewSummary = NonNullable<ReturnType<typeof voucherOverviewSummary>>;
+
+export function buildVoucherOverview(comparison: VoucherReport["comparison"], throughMonth: string) {
+  const summary = voucherOverviewSummary(comparison, throughMonth);
+  const months = comparison.filter(row => row.available && row.month <= throughMonth).slice(0, 12).reverse()
+    .map(overviewMonth);
+  return {summary, months};
+}
+
+export type VoucherOverview = ReturnType<typeof buildVoucherOverview>;

@@ -163,7 +163,8 @@ export async function GET(request: Request) {
   if (process.env.VERCEL === "1") {
     const user = await getChatGPTUser();
     if (!user) return Response.json({ error:"Authentication required" },{ status:401 });
-    const memberships = await supabaseRest<Array<{id:number;tenant_id:string;role:"customer"|"manager"|"superadmin";active:boolean;can_manage_permissions:boolean;module_access_mode:"role_default"|"custom";store_access_mode:"all"|"selected"}>>(`customer_users?select=id,tenant_id,role,active,can_manage_permissions,module_access_mode,store_access_mode&email=eq.${encodeURIComponent(user.email.toLowerCase())}&limit=1`);
+    const voucherPermissionColumn = deploymentTarget() === "staging" ? ",can_view_voucher_performance" : "";
+    const memberships = await supabaseRest<Array<{id:number;tenant_id:string;role:"customer"|"manager"|"superadmin";active:boolean;can_manage_permissions:boolean;module_access_mode:"role_default"|"custom";store_access_mode:"all"|"selected";can_view_voucher_performance?:boolean}>>(`customer_users?select=id,tenant_id,role,active,can_manage_permissions,module_access_mode,store_access_mode${voucherPermissionColumn}&email=eq.${encodeURIComponent(user.email.toLowerCase())}&limit=1`);
     const membership=memberships[0];
     if(!membership?.active)return Response.json({error:"Portal access is disabled"},{status:403});
     const [tenantModules,userModules,tenantStatus,allowedStoreIds]=await Promise.all([
@@ -177,7 +178,7 @@ export async function GET(request: Request) {
     const customEnabled=new Set(userModules.filter(row=>row.enabled&&!row.additive_grant).map(row=>row.module_id));
     const additiveEnabled=new Set(userModules.filter(row=>row.enabled&&row.additive_grant).map(row=>row.module_id));
     const clientEnabledModules=ALL_PORTAL_MODULE_IDS.filter(id=>isClientDefaultEnabled(id, tenantEnabled));
-    const enabledModules=effectiveAccessIds(membership.role,membership.module_access_mode,tenantEnabled,customEnabled,additiveEnabled);
+    const enabledModules=effectiveAccessIds(membership.role,membership.module_access_mode,tenantEnabled,customEnabled,additiveEnabled,membership.can_view_voucher_performance===true);
     if(!dashboardSectionAllowed(plan.section,enabledModules,membership.role,membership.role==="superadmin"||membership.can_manage_permissions===true))return Response.json({error:"Module access denied"},{status:403});
 
     const [registry,directory]=await Promise.all([

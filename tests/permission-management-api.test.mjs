@@ -16,6 +16,7 @@ beforeEach(()=>{
   globalThis.__permissionActor={email:'owner@test.local'};
   globalThis.__permissionRest=async(path,options)=>{
     if(path==='rpc/permission_effective_stores'){const b=JSON.parse(options.body),u=state.users.find(user=>user.id===b.p_user_id);return state.tenantActive&&u?.active?state.stores.filter(store=>u.role==='superadmin'||u.store_access_mode==='all'||state.assignments.some(a=>a.user_id===u.id&&a.store_id===store.id)).map(store=>store.id):[];}
+    if(path==='rpc/deferred_billing_store_ids')return [];
     if(options?.method==='POST'&&['rpc/save_user_access','rpc/save_user_access_with_overview_sections'].includes(path)){state.writes.push({path,body:JSON.parse(options.body)});if(state.rpcError)throw Error(state.rpcError);return {saved:true};}
     if(options?.method==='POST'&&path==='customer_users'){state.writes.push({path,body:JSON.parse(options.body)});return;}
     assert.equal(options?.method===undefined||['rpc/account_store_setup_v2_available','rpc/account_registered_names_available'].includes(path),true,`Unexpected mutation: ${path}`);
@@ -53,6 +54,36 @@ test('Super Admin can see the independent switch without adding a default client
   const response=await GET();assert.equal(response.status,200);assert.match(response.headers.get('cache-control'),/no-store/);
   const data=await response.json();assert.equal(data.access.isSuperAdmin,true);assert.equal(data.users.find(u=>u.id===2).canManagePermissions,true);assert.equal(data.users.find(u=>u.id===3).canManagePermissions,false);
   assert.deepEqual(data.clientDefaults,state.modules);assert.equal(data.clientDefaults.includes('permission_settings'),false);assert.equal(data.users.find(u=>u.id===3).permissionsVersion,0);
+});
+
+test('Voucher Performance is a Staging-only per-user setting saved through the atomic Overview RPC', async () => {
+  const prior = process.env.DASHBOARD_ENVIRONMENT;
+  process.env.DASHBOARD_ENVIRONMENT = 'staging';
+  try {
+    state.users.forEach(user => { user.can_view_voucher_performance = false; });
+    state.modules.push('overview');
+    const payload = {id:3, displayName:'Client', role:'customer', active:true, moduleAccessMode:'custom',
+      enabledModules:['overview'], storeAccessMode:'selected', storeIds:['store-a'], canManagePermissions:false,
+      expectedVersion:0, requestId:'e6454d2d-fcc2-4ce5-9de2-01e815d2a0ee'};
+    const settings = await (await GET()).json();
+    assert.equal(settings.access.canConfigureVoucherPerformance, true);
+    assert.equal(settings.clientDefaults.includes('overview_voucher_performance'), false);
+    assert.equal(settings.users.find(user=>user.id===3).enabledModules.includes('overview_voucher_performance'), false);
+    assert.equal((await PATCH(request({...payload, overviewSections:{voucherPerformance:'true'}}))).status, 400);
+    globalThis.__permissionActor={email:'delegate@test.local'};
+    assert.equal((await PATCH(request({...payload, overviewSections:{voucherPerformance:true}}))).status, 403);
+    globalThis.__permissionActor={email:'owner@test.local'};
+    assert.equal((await PATCH(request({...payload, overviewSections:{voucherPerformance:true}}))).status, 200);
+    assert.equal(state.writes.length,1);
+    assert.equal(state.writes[0].path,'rpc/save_user_access_with_overview_sections');
+    assert.deepEqual(state.writes[0].body.p_sections,{voucherPerformance:true});
+    assert.deepEqual(state.writes[0].body.p_payload.enabledModules,['overview']);
+    process.env.DASHBOARD_ENVIRONMENT = 'production';
+    assert.equal((await PATCH(request({...payload, overviewSections:{voucherPerformance:true}}))).status, 400);
+  } finally {
+    if (prior === undefined) delete process.env.DASHBOARD_ENVIRONMENT;
+    else process.env.DASHBOARD_ENVIRONMENT = prior;
+  }
 });
 test('Explicit delegate sees only manageable customer accounts and authorized stores',async()=>{
   globalThis.__permissionActor={email:'delegate@test.local'};const response=await GET();assert.equal(response.status,200);const data=await response.json();

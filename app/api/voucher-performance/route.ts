@@ -4,11 +4,12 @@ import {canonicalStoreId} from "../../live-calendar-model";
 import {restStoreAccessIds} from "../../store-access";
 import {supabaseRest} from "../../supabase-rest";
 import {effectivePermissionModules} from "../../permission-management";
-import {buildVoucherReport, voucherOverviewSummary, voucherTypes, type VoucherCoverage, type VoucherObservation, type VoucherType} from "../../voucher-performance-data";
+import {OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION} from "../../module-permissions";
+import {buildVoucherOverview, buildVoucherReport, voucherTypes, type VoucherCoverage, type VoucherObservation, type VoucherType} from "../../voucher-performance-data";
 
 export const dynamic = "force-dynamic";
 
-type Membership = {id: number; tenant_id: string; role: "superadmin" | "customer" | "manager"; active: boolean; module_access_mode: "custom" | "role_default"};
+type Membership = {id: number; tenant_id: string; role: "superadmin" | "customer" | "manager"; active: boolean; module_access_mode: "custom" | "role_default"; can_view_voucher_performance: boolean};
 type Store = {id: string; name: string; display_name: string | null; service_status_version: number};
 type Grant = {store_id: string; service_access_version: number};
 type ModuleGrant = {module_id: string; enabled: boolean; additive_grant?: boolean};
@@ -31,6 +32,7 @@ async function scopedRows<T>(table: string, filters: URLSearchParams, select: st
 
 const response = (data: unknown, status = 200) =>
   Response.json(data, {status, headers: {"Cache-Control": "private, no-store"}});
+const accessDenied = () => response({error: "Report access denied.", code: "voucher_access_denied"}, 403);
 const malaysiaMonth = new Intl.DateTimeFormat("en-CA", {year: "numeric", month: "2-digit", timeZone: "Asia/Kuala_Lumpur"});
 
 export async function GET(request: Request) {
@@ -48,9 +50,9 @@ export async function GET(request: Request) {
       || (type !== "all" && !voucherTypes.some(value => value === type))) return response({error: "Invalid report filters."}, 400);
 
     const [member] = await supabaseRest<Membership[]>(
-      "customer_users?" + new URLSearchParams({select: "id,tenant_id,role,active,module_access_mode", email: "eq." + actor.email.toLowerCase(), limit: "1"}),
+      "customer_users?" + new URLSearchParams({select: "id,tenant_id,role,active,module_access_mode,can_view_voucher_performance", email: "eq." + actor.email.toLowerCase(), limit: "1"}),
     );
-    if (!member?.active) return response({error: "Report access denied."}, 403);
+    if (!member?.active) return accessDenied();
     const tenant = "eq." + member.tenant_id;
     const [[workspace], assignedIds, stores, grants, tenantModules, userModules] = await Promise.all([
       supabaseRest<{active: boolean}[]>("tenants?" + new URLSearchParams({select: "active", id: tenant, limit: "1"})),
@@ -67,7 +69,8 @@ export async function GET(request: Request) {
         "user_module_permissions?" + new URLSearchParams({select: "module_id,enabled,additive_grant", user_id: "eq." + member.id}),
       ),
     ]);
-    if (!workspace?.active || !effectivePermissionModules(member,tenantModules,userModules).includes("overview")) return response({error: "Report access denied."}, 403);
+    if (!workspace?.active || !effectivePermissionModules(member,tenantModules,userModules).includes(OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id))
+      return accessDenied();
 
     const currentGrants = new Set(grants.map(grant => JSON.stringify([canonicalStoreId(grant.store_id), grant.service_access_version])));
     const allowed = stores.filter(store => canonicalStoreId(store.id) === store.id && assignedIds.has(store.id)
@@ -85,7 +88,7 @@ export async function GET(request: Request) {
         "store_id,cohort_month,coverage,observed_at","store_id,cohort_month,observed_at"),
     ]) : [[],[]];
     const report = buildVoucherReport(scope, observations, coverage, summaryOnly ? "all" : period, summaryOnly ? "all" : type as "all" | VoucherType);
-    if (summaryOnly) return response({summary: voucherOverviewSummary(report.comparison, malaysiaMonth.format(new Date()))});
+    if (summaryOnly) return response(buildVoucherOverview(report.comparison, malaysiaMonth.format(new Date())));
     return response({stores: allowed, ...report});
   } catch {
     return response({error: "Could not load voucher performance. Please try again."}, 503);

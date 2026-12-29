@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, {beforeEach} from "node:test";
 import {build} from "esbuild";
-import {buildVoucherReport, voucherOverviewSummary} from "../app/voucher-performance-data.ts";
+import {buildVoucherOverview, buildVoucherReport} from "../app/voucher-performance-data.ts";
 
 const stubs = {
   "chatgpt-auth": "export const getChatGPTUser = async () => globalThis.voucherTest.actor;",
@@ -29,7 +29,7 @@ beforeEach(() => {
   fixture = globalThis.voucherTest = {
     actor: {email: "tester@example.test"},
     target: "staging",
-    membership: {id: 88, tenant_id: "test-tenant", role: "manager", active: true, module_access_mode: "custom"},
+    membership: {id: 88, tenant_id: "test-tenant", role: "manager", active: true, module_access_mode: "custom", can_view_voucher_performance: true},
     activeTenant: true,
     effective: ["shop-a", "shop-b", "shop-c", "shop-d"],
     stores: [
@@ -134,12 +134,33 @@ test("an active store grant still requires module access", async () => {
   assert.equal((await request("store=shop-a")).status, 403);
 });
 
-test("Overview receives only the latest scoped voucher metrics and their coverage", async () => {
+test("Overview alone cannot open either voucher API view, and an explicit role-default grant can be revoked", async () => {
+  fixture.membership.can_view_voucher_performance = false;
+  const original = fixture.read.bind(fixture);
+  fixture.read = path => {
+    if (path.startsWith("voucher_performance_")) assert.fail("A denied member fetched voucher data");
+    return original(path);
+  };
+  for (const mode of ["custom", "role_default"]) {
+    fixture.membership.module_access_mode = mode;
+    for (const view of ["summary", "details"]) {
+      const denied = await request(`store=shop-a&view=${view}`);
+      assert.equal(denied.status, 403);
+      assert.equal((await denied.json()).code, "voucher_access_denied");
+    }
+  }
+  fixture.read = original;
+  fixture.membership.can_view_voucher_performance = true;
+  assert.equal((await request("store=shop-a&view=summary")).status, 200);
+});
+
+test("Overview receives chronological scoped metrics and no listing details", async () => {
   const detail = await (await request("store=shop-a&period=2026-10")).json();
   const snapshot = await (await request("store=shop-a&view=summary")).json();
   assert.deepEqual(snapshot, {summary: {month:"2026-10", used:detail.comparison[0].used,
-    savingsHalfCents:detail.comparison[0].savingsHalfCents, partial:true}});
-  assert.deepEqual(await (await request("store=shop-d&view=summary")).json(), {summary:null});
+    savingsHalfCents:detail.comparison[0].savingsHalfCents, partial:true},
+    months: [{month:"2026-09", used:0, savingsHalfCents:0, partial:false}, {month:"2026-10", used:4, savingsHalfCents:4503, partial:true}]});
+  assert.deepEqual(await (await request("store=shop-d&view=summary")).json(), {summary:null, months:[]});
   assert.equal((await request("store=shop-c&view=summary")).status, 403);
   fixture.moduleAccess = false;
   assert.equal((await request("view=summary")).status, 403);
@@ -152,8 +173,9 @@ test("Overview skips future and unverified empty months and preserves verified z
     {store_id:"shop-a",cohort_month:"2026-12-01",coverage:"pending",observed_at:"2026-12-01T00:00:00Z"},
     {store_id:"shop-a",cohort_month:"2026-11-01",coverage:"complete",observed_at:"2026-12-01T00:00:00Z"},
   ], "all", "all");
-  assert.deepEqual(voucherOverviewSummary(report.comparison,"2026-12"), {
-    month:"2026-11", used:0, savingsHalfCents:0, partial:false,
+  assert.deepEqual(buildVoucherOverview(report.comparison,"2026-12"), {
+    summary: {month:"2026-11", used:0, savingsHalfCents:0, partial:false},
+    months: [{month:"2026-11", used:0, savingsHalfCents:0, partial:false}],
   });
 });
 

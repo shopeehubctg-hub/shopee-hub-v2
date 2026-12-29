@@ -303,6 +303,42 @@ test('Overview sections are selectable for a Manager without changing role defau
  });
 });
 
+for (const mode of ['role_default', 'custom']) {
+ test(`Voucher Performance can be granted and revoked per user in ${mode} mode`, async () => {
+  const id = 'overview_voucher_performance';
+  const member = user({moduleAccessMode:mode, enabledModules:['overview', 'packages']});
+  const response = {...data(true, {canConfigureVoucherPerformance:true}), users:[member]};
+  const writes = [];
+  await withApp(async (url, init={}) => {
+   assert.equal(url, '/api/admin/users');
+   if (init.method === 'PATCH') {
+    const payload = JSON.parse(init.body);
+    writes.push(payload);
+    member.enabledModules = payload.overviewSections.voucherPerformance ? ['overview','packages',id] : ['overview','packages'];
+    member.permissionsVersion += 2;
+   }
+   return Response.json(response);
+  }, async ({click}) => {
+   const manage = () => document.querySelector('.user-access-row .edit-access');
+   const checkbox = () => [...document.querySelectorAll('.overview-access-sections label')]
+    .find(label => label.textContent.trim() === 'Voucher Performance')?.querySelector('input');
+   const save = () => [...document.querySelectorAll('.access-modal button')].find(button => button.textContent.trim() === 'Save user access');
+   await click(manage());
+   assert.equal(checkbox()?.checked, false);
+   await click(checkbox());
+   await click(save());
+   assert.deepEqual(writes[0].overviewSections, {voucherPerformance:true});
+   assert.ok(!writes[0].enabledModules.includes(id));
+   await click(manage());
+   assert.equal(checkbox()?.checked, true);
+   await click(checkbox());
+   await click(save());
+   assert.deepEqual(writes[1].overviewSections, {voucherPerformance:false});
+   assert.equal(writes[1].expectedVersion, 3);
+  });
+ });
+}
+
 test('saving new Overview access leaves every subsection off until a later edit', async () => {
  const member=user({role:'manager',enabledModules:['packages'],canViewNotificationCenter:true,hasExplicitStoreHealth:true});
  const response={...data(true),users:[member]};

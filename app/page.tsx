@@ -13,7 +13,7 @@ import { hasCurrentTopUpInputs, malaysiaDate } from "./ad-balance-validation.js"
 import type { ProjectProductProfile } from "./product-catalog";
 import { LiveSalesMonitor } from "./live-sales-monitor";
 import { useSalesCastAccess } from "./sales-cast-access";
-import { PORTAL_MODULES, type PortalModuleId } from "./module-permissions";
+import { PORTAL_MODULES, OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION, type PortalModuleId } from "./module-permissions";
 import { DashboardLoading } from "./dashboard-loading";
 import { projectDriveFolders } from "./project-drive-folders";
 import { DashboardModuleBoundary, ModuleLoading } from "./dashboard-module-boundary";
@@ -158,7 +158,8 @@ export default function Home() {
   );
   const allowedSections = shellData?.access?.enabledModules ?? [];
   const canOpenOverview = allowedSections.includes("overview");
-  const canViewVoucherPreview = shellData?.environment === "staging" && canOpenOverview;
+  const canViewVoucherPreview = shellData?.environment === "staging" && canOpenOverview
+    && allowedSections.includes(OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id);
   const fallbackSection = allowedSections[0];
   const canViewRequestedSection = requestedSection === VOUCHER_PREVIEW_SECTION ? canViewVoucherPreview
     : requestedSection === "live_sales_monitor" ? castEnvironment

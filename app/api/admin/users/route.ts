@@ -7,11 +7,14 @@ import { permissionManagement, permissionSaveError, manageablePermissionUser, ef
 import { storeDetails, storeDirectory } from "../../../store-directory";
 import { malaysiaDate } from "../../../account-ledger";
 import { accountAccessGranted } from "../../../account-security-server";
+import { deploymentTarget } from "../../../deployment-isolation";
 
 export const dynamic="force-dynamic";
 type Role="customer"|"manager"|"superadmin";
 type Member=PermissionMember & { permissions_version: number; can_open_dashboard_upload?: boolean; can_view_notification_center?: boolean };
 const headers={"Cache-Control":"private, no-store"};
+const voucherPermissionAvailable = (auth: PermissionContext) => deploymentTarget() === "staging"
+  && typeof auth.member.can_view_voucher_performance === "boolean";
 
 // PostgREST caps each response. Advance by the primary key until the source is exhausted.
 async function readAllRows<Row extends { id: string | number }>(path: string): Promise<Row[]> {
@@ -126,7 +129,8 @@ async function portalUsers(auth: PermissionContext){
   });
   return{stores:allowedStores,accountRegisteredNamesAvailable:accountReadable&&registeredNamesAvailable===true,accountSettingsAvailable:accountReadable&&accountStatus.available&&storeSetupAvailable===true,
     clientDefaults,users:exposedUsers,access:{isSuperAdmin:auth.isSuperAdmin,canManageStores:true,
-      canRegisterStorefronts:auth.isSuperAdmin||auth.member.role==="manager",canManageDefaults:auth.isSuperAdmin,grantableModules:auth.grantableModules}};
+      canRegisterStorefronts:auth.isSuperAdmin||auth.member.role==="manager",canManageDefaults:auth.isSuperAdmin,grantableModules:auth.grantableModules,
+      canConfigureVoucherPerformance:auth.isSuperAdmin&&voucherPermissionAvailable(auth)}};
 }
 
 export async function GET(){
@@ -165,6 +169,7 @@ export async function PATCH(request:Request){
       if (!auth.isSuperAdmin) return Response.json({error:"Super Admin access required"},{status:403,headers});
       const sections = body.overviewSections;
       const sectionIds: string[] = [...OVERVIEW_SECTION_MODULES.map(section => section.id), "notificationCenter"];
+      if (voucherPermissionAvailable(auth)) sectionIds.push("voucherPerformance");
       if (!sections || typeof sections !== "object" || Array.isArray(sections) || !Object.keys(sections).length ||
         Object.entries(sections).some(([id,enabled]) => !sectionIds.includes(id) || typeof enabled !== "boolean")) {
         return Response.json({error:"Select valid Overview sections"},{status:400,headers});

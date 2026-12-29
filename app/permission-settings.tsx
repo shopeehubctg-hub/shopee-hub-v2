@@ -6,7 +6,7 @@ import "./permission-settings-refined.css";
 import { StoreStatusControl } from "./store-status-control";
 import { StoreExchangeRateField } from "./store-exchange-rate-field";
 import { MARKET_CODES, MARKET_CONFIG, marketFromPlatform, type MarketCode } from "./markets";
-import { PORTAL_MODULES, CLIENT_DEFAULT_MODULES, OVERVIEW_LEADERBOARD_PERMISSION, OVERVIEW_STORE_SALES_PERMISSION, OVERVIEW_PAYMENT_GATEWAY_PERMISSION, OVERVIEW_SECTION_MODULES, RELEASABLE_PERMISSION_IDS, type OverviewSectionChanges, type PortalModuleId } from "./module-permissions";
+import { PORTAL_MODULES, CLIENT_DEFAULT_MODULES, OVERVIEW_LEADERBOARD_PERMISSION, OVERVIEW_STORE_SALES_PERMISSION, OVERVIEW_PAYMENT_GATEWAY_PERMISSION, OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION, OVERVIEW_SECTION_MODULES, RELEASABLE_PERMISSION_IDS, type OverviewSectionChanges, type PortalModuleId } from "./module-permissions";
 import { malaysiaMonth } from "./store-account-setup-fields";
 import { DeferredStoreBilling } from "./deferred-store-billing";
 
@@ -86,9 +86,9 @@ const SEPARATE_MODULES = [
 ] as const;
 const ACCESS_MODULES = [...PORTAL_MODULES, OVERVIEW_LEADERBOARD_PERMISSION, OVERVIEW_STORE_SALES_PERMISSION, OVERVIEW_PAYMENT_GATEWAY_PERMISSION];
 const BULK_FEATURES = [...ACCESS_MODULES, ...SEPARATE_MODULES];
-const OVERVIEW_SECTION_IDS = new Set<PortalModuleId>(["health", ...OVERVIEW_SECTION_MODULES.map(section => section.id)]);
+const OVERVIEW_SECTION_IDS = new Set<PortalModuleId>(["health", OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id, ...OVERVIEW_SECTION_MODULES.map(section => section.id)]);
 
-type PermissionAccess = { isSuperAdmin: boolean; canManageStores: boolean; canRegisterStorefronts?: boolean; canManageDefaults: boolean; grantableModules: PortalModuleId[] };
+type PermissionAccess = { isSuperAdmin: boolean; canManageStores: boolean; canRegisterStorefronts?: boolean; canManageDefaults: boolean; grantableModules: PortalModuleId[]; canConfigureVoucherPerformance?: boolean };
 type UserData = {
   users: PortalUser[];
   stores: Store[];
@@ -178,6 +178,8 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
   });
   const access = data?.access;
   const isSuperAdmin = access?.isSuperAdmin === true;
+  const canConfigureVoucherPerformance = isSuperAdmin && access?.canConfigureVoucherPerformance === true;
+  const accessModules = canConfigureVoucherPerformance ? [...ACCESS_MODULES, OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION] : ACCESS_MODULES;
   const grantableModules = [PORTAL_MODULES[0],OVERVIEW_LEADERBOARD_PERMISSION,OVERVIEW_STORE_SALES_PERMISSION,OVERVIEW_PAYMENT_GATEWAY_PERMISSION,...PORTAL_MODULES.slice(1)].filter(module=>isSuperAdmin||access?.grantableModules.includes(module.id));
   const dirty = useMemo(
     () => PORTAL_MODULES.some(({ id }) => enabled.has(id) !== saved.has(id)),
@@ -398,12 +400,18 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
       const originalUser = data?.users.find(user => user.id === editing.id);
       const storeHealthAccess = editing.storeHealthSelection ?? hasStoreHealthGrant(editing);
       let enabledModules = (isSuperAdmin ? editing.enabledModules : editing.enabledModules.filter(id => access?.grantableModules.includes(id)))
-        .filter(id => editing.moduleAccessMode === "custom" || !id.startsWith("overview_"));
+        .filter(id => id !== OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id && (editing.moduleAccessMode === "custom" || !id.startsWith("overview_")));
       if (isSuperAdmin && editing.role !== "superadmin") {
         enabledModules = enabledModules.filter(id => id !== "health");
       }
       const overviewSections: OverviewSectionChanges = {};
       if (isSuperAdmin && originalUser) {
+        const voucher = editing.overviewSectionChanges?.voucherPerformance;
+        if (canConfigureVoucherPerformance && voucher !== undefined && editing.role !== "superadmin"
+          && (voucher === false || editing.enabledModules.includes("overview"))
+          && voucher !== originalUser.enabledModules.includes(OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id)) {
+          overviewSections.voucherPerformance = voucher;
+        }
         if (editing.moduleAccessMode === "role_default") {
           for (const {id} of OVERVIEW_SECTION_MODULES) {
             const changed = editing.overviewSectionChanges?.[id];
@@ -498,6 +506,8 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
       if (!next.enabledModules.includes("overview")) {
         next.enabledModules = next.enabledModules.filter(id => !OVERVIEW_SECTION_IDS.has(id) && id !== "overview_leaderboard_all_stores");
         if (next.storeHealthSelection === true) next.storeHealthSelection = undefined;
+        if (next.overviewSectionChanges?.voucherPerformance === true)
+          next.overviewSectionChanges = {...next.overviewSectionChanges, voucherPerformance: undefined};
       }
       if(!next.enabledModules.includes("overview_leaderboard"))next.enabledModules=next.enabledModules.filter(id=>id!=="overview_leaderboard_all_stores");
       if (next.role === "superadmin") next.canManagePermissions = false;
@@ -511,6 +521,8 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
   const editingHasOverview = editing?.enabledModules.includes("overview") === true;
   const originalEditingUser = data?.users.find(user => user.id === editing?.id);
   const canEditOverviewSections = editingHasOverview && originalEditingUser?.enabledModules.includes("overview") === true;
+  const voucherPerformanceChecked = Boolean(editing?.role === "superadmin" || (canEditOverviewSections &&
+    (editing?.overviewSectionChanges?.voucherPerformance ?? originalEditingUser?.enabledModules.includes(OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id))));
   const storeHealthChecked = canEditOverviewSections && (editing && isSuperAdmin
     ? editing.storeHealthSelection ?? hasStoreHealthGrant(editing) : editing?.enabledModules.includes("health") === true);
   const dashboardUploadOption=isSuperAdmin&&editing?.role==="manager" ? (
@@ -575,7 +587,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
               <option value="all">All users</option>
               <option value="outside_standard">Users with extra access</option>
               <option value="missing_standard">Users missing standard access</option>
-              {ACCESS_MODULES.map(module => <option key={module.id} value={module.id}>{module.label}</option>)}
+              {accessModules.map(module => <option key={module.id} value={module.id}>{module.label}</option>)}
             </select>
           </label>
           <p role="status">{users.length} matching {users.length === 1 ? "user" : "users"}{isSuperAdmin && ` · ${selectableUsers.length} selectable`}</p>
@@ -647,7 +659,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                   </span>
                   {user.active && <div className="access-module-labels" aria-label="Enabled modules">
                     {user.enabledModules.length === 0 ? <span>No modules</span> :
-                      ACCESS_MODULES.filter(module => user.enabledModules.includes(module.id)).map(module =>
+                      accessModules.filter(module => user.enabledModules.includes(module.id)).map(module =>
                         <span key={module.id}>{module.label}{module.id === "overview_leaderboard" &&
                           user.enabledModules.includes("overview_leaderboard_all_stores") ? " · All stores" : ""}</span>)}
                   </div>}
@@ -1203,6 +1215,13 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                             <span>{module.label}</span>
                           </label>;
                         })}
+                        {canConfigureVoucherPerformance && <label title={OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.description}>
+                          <input type="checkbox" checked={voucherPerformanceChecked}
+                            disabled={saving || editing.role === "superadmin" || !canEditOverviewSections || (!voucherPerformanceChecked && !editing.active)}
+                            onChange={event => updateEditing({overviewSectionChanges:{...editing.overviewSectionChanges,
+                              voucherPerformance:event.currentTarget.checked}})}/>
+                          <span>{OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.label}</span>
+                        </label>}
                         {(isSuperAdmin || grantableModules.some(module => module.id === "health")) && <label>
                           <input type="checkbox" checked={storeHealthChecked}
                             disabled={saving || editing.role === "superadmin" || !canEditOverviewSections || !editing.active ||
