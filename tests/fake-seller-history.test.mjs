@@ -11,13 +11,17 @@ const moesie = "shopee-moesie-malaysia";
 const preview = "preview-fake-20261017-drsmile";
 const stores = new Map([[smile, "Dr Smile Store"], [moesie, "Moesie Store"], [preview, "Dr Smile preview"]]);
 
-test("annual capture keeps nonoverlapping cases and counts each known shop once", async () => {
+async function loadAnnualModule() {
   const {outputFiles} = await build({
     entryPoints:[fileURLToPath(new URL("../app/fake-seller-annual.ts",import.meta.url))],
     bundle:true, write:false, format:"esm", platform:"node",
   });
-  const {annualSellerOverview,existingAnnualObservations} = await import("data:text/javascript;base64,"
+  return import("data:text/javascript;base64,"
     + Buffer.from(outputFiles[0].contents).toString("base64"));
+}
+
+test("annual capture keeps nonoverlapping cases and counts each known shop once", async () => {
+  const {annualSellerOverview,existingAnnualObservations} = await loadAnnualModule();
   const captured = [{
     createdOn:"2026-01-01", status:"Approved", reported:2, approved:2, rejected:0,
     shopIds:["101","102"], shopIdsComplete:true,
@@ -43,6 +47,22 @@ test("annual capture keeps nonoverlapping cases and counts each known shop once"
   const admin = annualSellerOverview(all,"2026","2026-12-29",true);
   assert.deepEqual(admin.weeks.map(week=>[new Date(week.week).toISOString().slice(0,10),week.reported]),
     [["2025-12-29",2],["2026-12-28",2]]);
+});
+
+test("annual case store allocations use scoped outcomes and merge only authorized disjoint parts", async () => {
+  const {annualSellerOverview,combineCapturedCaseObservations} = await loadAnnualModule();
+  const observation = {
+    caseId:"9001",createdOn:"2026-12-26",status:"Partially Approved",
+    reported:12,approved:4,rejected:7,shopIds:["101","102","103"],shopIdsComplete:true,
+    allocated:true,storeComponent:false,
+  };
+  const a = {...observation,storeComponent:true,reported:4,approved:4,rejected:0,shopIds:["101","102"]};
+  const b = {...observation,storeComponent:true,reported:3,approved:0,rejected:3,shopIds:["101"]};
+  const scope = rows => annualSellerOverview(combineCapturedCaseObservations(rows),"2026","2026-12-29",false);
+  assert.deepEqual([scope([a]).submitted,scope([a]).totals.reported,scope([a]).approvedOrPartial],[1,4,1]);
+  assert.deepEqual([scope([b]).submitted,scope([b]).totals.reported,scope([b]).approvedOrPartial],[1,3,0]);
+  assert.deepEqual([scope([a,b]).submitted,scope([a,b]).totals.reported,scope([a,b]).sellers.count],[1,7,2]);
+  assert.deepEqual([scope([observation]).submitted,scope([observation]).totals.reported,scope([observation]).sellers.count],[1,12,3]);
 });
 
 test("store-scoped history follows canonical store grants and never maps preview stores", () => {

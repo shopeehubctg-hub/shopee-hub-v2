@@ -3,7 +3,8 @@ import { getDb } from "../../../db";
 import { customerUsers, stores, tenants } from "../../../db/schema";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { deploymentTarget } from "../../deployment-isolation";
-import { annualSellerOverview, existingAnnualObservations, type AnnualCaseObservation } from "../../fake-seller-annual";
+import { annualSellerOverview, combineCapturedCaseObservations, existingAnnualObservations,
+  type CapturedCaseObservation } from "../../fake-seller-annual";
 import { fakeSellerBrandKey, fakeSellerHistoryScope, fakeSellerHistoryTenant, fakeSellerOwnerIndex, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportedCasesCsv, safeFakeSellerLink,
   mergeBrandIpCaseSummaries, type BrandIpCaseSummary, type FakeSellerHistoryCase, type FakeSellerHistoryLink, type FakeSellerOwnership, type FakeSellerRegistration } from "../../fake-seller-history";
 import { lookupPublicShopNames } from "../../fake-seller-shop-lookup";
@@ -269,14 +270,31 @@ async function loadAnnualOverview(history: Exclude<Awaited<ReturnType<typeof loa
     `);
     if (!capture) return undefined;
     const ids = [...history.requestedIds];
-    const allowedStores = ids.length ? sql`store_id in (${sql.join(ids.map(id => sql`${id}`), sql`, `)})` : sql`false`;
-    const rows = await history.db.execute<AnnualCaseObservation>(sql`
-      select created_on::text as "createdOn", case_status as status, reported_count as reported,
-        approved_count as approved, rejected_count as rejected, shop_ids as "shopIds",
-        shop_ids_complete as "shopIdsComplete"
-      from private.brand_ip_annual_case_observations
-      where tenant_id=${history.member.tenantId} and capture_id=${capture.captureId}::uuid
-        and (${allTenantStores} or ${allowedStores})
+    const allowedStores = ids.length ? sql`(${sql.join(ids.map(id => sql`${id}`), sql`, `)})` : sql`(null)`;
+    const rows = await history.db.execute<CapturedCaseObservation>(sql`
+      with observed as (
+        select c.*, exists (
+          select 1 from private.brand_ip_annual_case_store_observations s
+          where (s.tenant_id,s.capture_id,s.case_id)=(c.tenant_id,c.capture_id,c.case_id)
+        ) as allocated
+        from private.brand_ip_annual_case_observations c
+        where c.tenant_id=${history.member.tenantId} and c.capture_id=${capture.captureId}::uuid
+      )
+      select case_id as "caseId", created_on::text as "createdOn", case_status as status,
+        reported_count as reported, approved_count as approved, rejected_count as rejected,
+        shop_ids as "shopIds", shop_ids_complete as "shopIdsComplete",
+        allocated, false as "storeComponent"
+      from observed
+      where ${allTenantStores} or (not allocated and store_id in ${allowedStores})
+      ${allTenantStores ? sql`` : sql`
+        union all
+        select c.case_id, c.created_on::text, '', s.reported_count, s.approved_count, s.rejected_count,
+          s.shop_ids, s.shop_ids_complete, true, true
+        from observed c
+        join private.brand_ip_annual_case_store_observations s
+          using (tenant_id,capture_id,case_id)
+        where s.store_id in ${allowedStores}
+      `}
     `);
     const currentIds = [...new Set(history.cases.filter(item => item.createdOn?.slice(0, 4) === capture.year)
       .map(item => item.caseId))];
@@ -286,7 +304,14 @@ async function loadAnnualOverview(history: Exclude<Awaited<ReturnType<typeof loa
         and case_id in (${sql.join(currentIds.map(id => sql`${id}`), sql`, `)})
     `) : [];
     const existing = existingAnnualObservations(history.cases, capture.year, new Set(Array.from(overlap, row => row.caseId)));
-    return annualSellerOverview([...rows, ...existing], capture.year, capture.observedOn, canViewWeeks);
+    const captured = combineCapturedCaseObservations([...rows]);
+    const sharedCases = captured.flatMap(row => row.allocated && row.reported !== null
+      ? [{ caseId: row.caseId, reported: row.reported }] : [])
+      .sort((a, b) => b.caseId.localeCompare(a.caseId, undefined, { numeric: true }));
+    return {
+      ...annualSellerOverview([...captured, ...existing], capture.year, capture.observedOn, canViewWeeks),
+      ...(sharedCases.length ? { sharedCases } : {}),
+    };
   } catch (error) {
     console.error("Fake Seller annual overview unavailable", error instanceof Error ? error.name : "Unknown error");
     return undefined;
@@ -294,12 +319,30 @@ async function loadAnnualOverview(history: Exclude<Awaited<ReturnType<typeof loa
 }
 
 export async function GET(request: Request) {
-  const requestedStore = new URL(request.url).searchParams.get("storeId");
+  const params = new URL(request.url).searchParams;
+  const requestedStore = params.get("storeId");
   const history=await loadHistory(requestedStore);
   if(history instanceof Response) return history;
+  let fixture: Awaited<ReturnType<typeof loadAnnualOverview>>;
+  if (deploymentTarget() === "staging" && params.get("annualStoreQa") === "1"
+    && history.member.tenantId === fakeSellerHistoryTenant && history.member.role === "superadmin") {
+    const base = { caseId: "9900001", createdOn: "2026-12-21", status: "Partially Approved",
+      reported: 12, approved: 4, rejected: 5, shopIds: ["9911", "9912", "9913"],
+      shopIdsComplete: true, allocated: true, storeComponent: false };
+    const components = [
+      { ...base, store: "shopee-mizino-official-store", reported: 4, approved: 4, rejected: 0,
+        shopIds: ["9911", "9912"], storeComponent: true },
+      { ...base, store: "shopee-mizino-premium", reported: 3, approved: 0, rejected: 3,
+        shopIds: ["9911"], storeComponent: true },
+    ];
+    const scoped = combineCapturedCaseObservations(requestedStore === "all" ? [base]
+      : components.filter(row => history.requestedIds.has(row.store)));
+    fixture = { ...annualSellerOverview(scoped, "2026", "2026-12-29", true),
+      sharedCases: scoped.map(row => ({ caseId: row.caseId, reported: row.reported ?? 0 })) };
+  }
   return Response.json({cases:history.cases.map(item=>({...item,links:item.links.map(link=>({...link,shopName:null}))})),
     assignedRegistrations:history.assignedRegistrations,
-    annualOverview:await loadAnnualOverview(history, requestedStore === "all"),
+    annualOverview:fixture ?? await loadAnnualOverview(history, requestedStore === "all"),
     canImportCaseStatus:history.member.tenantId===fakeSellerHistoryTenant&&history.member.role==="superadmin"}, {headers});
 }
 
