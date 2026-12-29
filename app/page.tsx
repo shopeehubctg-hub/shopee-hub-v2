@@ -539,7 +539,7 @@ export default function Home() {
       {section==="design" && <div className="page"><DesignChecker key={storeId} storeId={storeId}/></div>}
       {section==="protection" && <div className="page"><FakeSellerReport key={`${data.user.email}:${storeId}`} storeId={storeId}
         storeName={allStoresSelected ? "All Stores" : store?.name ?? "Selected store"} refreshKey={dataRevision}
-        canManageTrademarks={isStaging && data.access?.role==="superadmin"}
+        canManageTrademarks={(isStaging || shellData?.environment === "production") && data.access?.role==="superadmin"}
         canViewWeeklyListingProgress={data.access?.role==="superadmin"}/></div>}
       {section==="permissions" && data?.access?.canManagePermissions && <div className="page"><PermissionSettings staging={isStaging} accountSetupPreview initialEnabledModules={data.access.clientEnabledModules} onStoreChanged={()=>load(storeId && storeId!=="all" ? storeId : undefined,true)}/></div>}
       {section==="account" && data?.access?.role==="superadmin" && <div className="page"><AccountPanel /></div>}
