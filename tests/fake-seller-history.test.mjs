@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 import { caseResubmissionRatio, caseResubmissions, fakeSellerAnnualCases, fakeSellerHistoryScope, fakeSellerOwnerIndex, findFakeSellerCases, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportCaseOutcomeCounts, reportListingProgress, reportListingTotals, reportSellerCoverage, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
   reportedSellerCount, reportedShop, safeFakeSellerLink, trademarkExpiry } from "../app/fake-seller-history.ts";
 import { lookupPublicShopNames, verifiedPublicShopName } from "../app/fake-seller-shop-lookup.ts";
@@ -8,6 +10,60 @@ const smile = "shopee-dr-smile-whitening-by-ctg4u";
 const moesie = "shopee-moesie-malaysia";
 const preview = "preview-fake-20261017-drsmile";
 const stores = new Map([[smile, "Dr Smile Store"], [moesie, "Moesie Store"], [preview, "Dr Smile preview"]]);
+
+async function loadAnnualModule() {
+  const {outputFiles} = await build({
+    entryPoints:[fileURLToPath(new URL("../app/fake-seller-annual.ts",import.meta.url))],
+    bundle:true, write:false, format:"esm", platform:"node",
+  });
+  return import("data:text/javascript;base64,"
+    + Buffer.from(outputFiles[0].contents).toString("base64"));
+}
+
+test("annual capture keeps nonoverlapping cases and counts each known shop once", async () => {
+  const {annualSellerOverview,existingAnnualObservations} = await loadAnnualModule();
+  const captured = [{
+    createdOn:"2026-01-01", status:"Approved", reported:2, approved:2, rejected:0,
+    shopIds:["101","102"], shopIdsComplete:true,
+  }];
+  const current = [
+    {caseId:"10",createdOn:"2026-01-01",status:"Approved",links:[],
+      summary:{listings:2,approved:2,rejected:0,sellers:2}},
+    {caseId:"20",createdOn:"2026-12-29",status:"Partially Approved",links:[
+      {url:"https://shopee.com.my/product/101/1005",reviewStatus:"Pending"},
+      {url:"https://shopee.com.my/product/103/1006",reviewStatus:"Rejected"},
+    ]},
+    {caseId:"30",createdOn:"2025-12-29",status:"Rejected",links:[]},
+  ];
+  const existing = existingAnnualObservations(current,"2026",new Set(["10"]));
+  const all = [...captured,...existing];
+  assert.equal(existing.length,1);
+  const restricted = annualSellerOverview(all,"2026","2026-12-29",false);
+  assert.equal(restricted.submitted,2);
+  assert.equal(restricted.approvedOrPartial,2);
+  assert.deepEqual(restricted.totals,{reported:4,approved:2,rejected:1,underReview:1});
+  assert.deepEqual(restricted.sellers,{count:3,incompleteCases:0,source:"shops"});
+  assert.equal("weeks" in restricted,false);
+  const admin = annualSellerOverview(all,"2026","2026-12-29",true);
+  assert.deepEqual(admin.weeks.map(week=>[new Date(week.week).toISOString().slice(0,10),week.reported]),
+    [["2025-12-29",2],["2026-12-28",2]]);
+});
+
+test("annual case store allocations use scoped outcomes and merge only authorized disjoint parts", async () => {
+  const {annualSellerOverview,combineCapturedCaseObservations} = await loadAnnualModule();
+  const observation = {
+    caseId:"9001",createdOn:"2026-12-26",status:"Partially Approved",
+    reported:12,approved:4,rejected:7,shopIds:["101","102","103"],shopIdsComplete:true,
+    allocated:true,storeComponent:false,
+  };
+  const a = {...observation,storeComponent:true,reported:4,approved:4,rejected:0,shopIds:["101","102"]};
+  const b = {...observation,storeComponent:true,reported:3,approved:0,rejected:3,shopIds:["101"]};
+  const scope = rows => annualSellerOverview(combineCapturedCaseObservations(rows),"2026","2026-12-29",false);
+  assert.deepEqual([scope([a]).submitted,scope([a]).totals.reported,scope([a]).approvedOrPartial],[1,4,1]);
+  assert.deepEqual([scope([b]).submitted,scope([b]).totals.reported,scope([b]).approvedOrPartial],[1,3,0]);
+  assert.deepEqual([scope([a,b]).submitted,scope([a,b]).totals.reported,scope([a,b]).sellers.count],[1,7,2]);
+  assert.deepEqual([scope([observation]).submitted,scope([observation]).totals.reported,scope([observation]).sellers.count],[1,12,3]);
+});
 
 test("store-scoped history follows canonical store grants and never maps preview stores", () => {
   assert.deepEqual([...fakeSellerHistoryScope("j-packaging", "customer", "all", stores)], [

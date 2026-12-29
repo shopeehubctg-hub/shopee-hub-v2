@@ -3,6 +3,8 @@ import { getDb } from "../../../db";
 import { customerUsers, stores, tenants } from "../../../db/schema";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { deploymentTarget } from "../../deployment-isolation";
+import { annualSellerOverview, combineCapturedCaseObservations, existingAnnualObservations,
+  type CapturedCaseObservation } from "../../fake-seller-annual";
 import { fakeSellerBrandKey, fakeSellerHistoryScope, fakeSellerHistoryTenant, fakeSellerOwnerIndex, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportedCasesCsv, safeFakeSellerLink,
   mergeBrandIpCaseSummaries, type BrandIpCaseSummary, type FakeSellerHistoryCase, type FakeSellerHistoryLink, type FakeSellerOwnership, type FakeSellerRegistration } from "../../fake-seller-history";
 import { lookupPublicShopNames } from "../../fake-seller-shop-lookup";
@@ -68,7 +70,9 @@ async function loadHistory(requestedStore: string | null) {
     }
 
     const verified = new Set<string>();
-    if (member.tenantId !== fakeSellerHistoryTenant) return {db,member,cases:[],assignedRegistrations:[],verified};
+    if (member.tenantId !== fakeSellerHistoryTenant) {
+      return {db,member,cases:[],assignedRegistrations:[],verified,requestedIds:new Set<string>()};
+    }
 
     const [grantedIds, registry, ownership, trademarks] = await Promise.all([
       dbStoreAccessIds(db, member),
@@ -142,7 +146,7 @@ async function loadHistory(requestedStore: string | null) {
     const marks = new Set(assignedRegistrations.map(entry=>markKey(entry.mark)));
     for (const [alias,{mark}] of auditedAliases) if(marks.has(mark)) marks.add(alias);
     if (!candidateBrands.size&&!marks.size&&!scopedImportedCases.size) {
-      return {db,member,cases:mergeBrandIpCaseSummaries([],summaries,visibleStores),assignedRegistrations,verified};
+      return {db,member,cases:mergeBrandIpCaseSummaries([],summaries,visibleStores),assignedRegistrations,verified,requestedIds};
     }
 
     const inSet = (column:ReturnType<typeof sql>, values:Set<string>) => values.size
@@ -241,18 +245,86 @@ async function loadHistory(requestedStore: string | null) {
     const visibleCases = mergeBrandIpCaseSummaries(historical,summaries,visibleStores);
     const visibleLinks = new Set(visibleCases.flatMap(item=>item.links));
     markReportedAppeals(attempts.filter(attempt=>visibleLinks.has(attempt.link)));
-    return {db,member,cases:visibleCases,assignedRegistrations,verified};
+    return {db,member,cases:visibleCases,assignedRegistrations,verified,requestedIds};
   } catch (error) {
     console.error("Fake Seller history unavailable", error instanceof Error ? error.name : "Unknown error");
     return Response.json({ error: "Fake Seller Reports are temporarily unavailable" }, { status: 503, headers });
   }
 }
 
+async function loadAnnualOverview(history: Exclude<Awaited<ReturnType<typeof loadHistory>>, Response>, allStores: boolean) {
+  if (history.member.tenantId !== fakeSellerHistoryTenant) return undefined;
+  const canViewWeeks = history.member.role === "superadmin";
+  const allTenantStores = allStores && canViewWeeks;
+  if (!history.requestedIds.size && !allTenantStores) return undefined;
+  try {
+    const [schema] = await history.db.execute<{ available: boolean }>(sql`
+      select to_regclass('private.brand_ip_annual_captures') is not null as available
+    `);
+    if (!schema?.available) return undefined;
+    const [capture] = await history.db.execute<{ captureId: string; year: string; observedOn: string }>(sql`
+      select capture_id::text as "captureId", report_year::text as year,
+        (observed_at at time zone 'Asia/Kuala_Lumpur')::date::text as "observedOn"
+      from private.brand_ip_annual_captures where tenant_id=${history.member.tenantId}
+      order by report_year desc, observed_at desc, capture_id desc limit 1
+    `);
+    if (!capture) return undefined;
+    const ids = [...history.requestedIds];
+    const allowedStores = ids.length ? sql`(${sql.join(ids.map(id => sql`${id}`), sql`, `)})` : sql`(null)`;
+    const rows = await history.db.execute<CapturedCaseObservation>(sql`
+      with observed as (
+        select c.*, exists (
+          select 1 from private.brand_ip_annual_case_store_observations s
+          where (s.tenant_id,s.capture_id,s.case_id)=(c.tenant_id,c.capture_id,c.case_id)
+        ) as allocated
+        from private.brand_ip_annual_case_observations c
+        where c.tenant_id=${history.member.tenantId} and c.capture_id=${capture.captureId}::uuid
+      )
+      select case_id as "caseId", created_on::text as "createdOn", case_status as status,
+        reported_count as reported, approved_count as approved, rejected_count as rejected,
+        shop_ids as "shopIds", shop_ids_complete as "shopIdsComplete",
+        allocated, false as "storeComponent"
+      from observed
+      where ${allTenantStores} or (not allocated and store_id in ${allowedStores})
+      ${allTenantStores ? sql`` : sql`
+        union all
+        select c.case_id, c.created_on::text, '', s.reported_count, s.approved_count, s.rejected_count,
+          s.shop_ids, s.shop_ids_complete, true, true
+        from observed c
+        join private.brand_ip_annual_case_store_observations s
+          using (tenant_id,capture_id,case_id)
+        where s.store_id in ${allowedStores}
+      `}
+    `);
+    const currentIds = [...new Set(history.cases.filter(item => item.createdOn?.slice(0, 4) === capture.year)
+      .map(item => item.caseId))];
+    const overlap = currentIds.length ? await history.db.execute<{ caseId: string }>(sql`
+      select case_id as "caseId" from private.brand_ip_annual_case_observations
+      where tenant_id=${history.member.tenantId} and capture_id=${capture.captureId}::uuid
+        and case_id in (${sql.join(currentIds.map(id => sql`${id}`), sql`, `)})
+    `) : [];
+    const existing = existingAnnualObservations(history.cases, capture.year, new Set(Array.from(overlap, row => row.caseId)));
+    const captured = combineCapturedCaseObservations([...rows]);
+    const sharedCases = captured.flatMap(row => row.allocated && row.reported !== null
+      ? [{ caseId: row.caseId, reported: row.reported }] : [])
+      .sort((a, b) => b.caseId.localeCompare(a.caseId, undefined, { numeric: true }));
+    return {
+      ...annualSellerOverview([...captured, ...existing], capture.year, capture.observedOn, canViewWeeks),
+      ...(sharedCases.length ? { sharedCases } : {}),
+    };
+  } catch (error) {
+    console.error("Fake Seller annual overview unavailable", error instanceof Error ? error.name : "Unknown error");
+    return undefined;
+  }
+}
+
 export async function GET(request: Request) {
-  const history=await loadHistory(new URL(request.url).searchParams.get("storeId"));
+  const requestedStore = new URL(request.url).searchParams.get("storeId");
+  const history=await loadHistory(requestedStore);
   if(history instanceof Response) return history;
   return Response.json({cases:history.cases.map(item=>({...item,links:item.links.map(link=>({...link,shopName:null}))})),
     assignedRegistrations:history.assignedRegistrations,
+    annualOverview:await loadAnnualOverview(history, requestedStore === "all"),
     canImportCaseStatus:history.member.tenantId===fakeSellerHistoryTenant&&history.member.role==="superadmin"}, {headers});
 }
 
