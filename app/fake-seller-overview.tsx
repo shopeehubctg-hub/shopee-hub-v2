@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { brandIpStatuses } from "./brand-ip-case-import";
-import { reportCaseOutcomeCounts, reportListingProgress, reportSellerCoverage, reportWeekMilliseconds,
+import { reportCaseOutcomeCounts, reportListingProgress, reportListingTotals, reportSellerCoverage, reportWeekMilliseconds,
   type FakeSellerHistoryCase, type ReportListingTotals } from "./fake-seller-history";
 import "./fake-seller-overview.css";
 
@@ -127,8 +127,13 @@ function WeeklyListingProgress({ weeks, undated }: { weeks: readonly ListingWeek
   </section>;
 }
 
-export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSellerHistoryCase[]; filters: ReactNode }) {
-  const progress = reportListingProgress(cases);
+export function FakeSellerOverview({ cases, filters, canViewWeeklyListingProgress }: {
+  cases: readonly FakeSellerHistoryCase[]; filters: ReactNode; canViewWeeklyListingProgress: boolean;
+}) {
+  const progress = canViewWeeklyListingProgress ? reportListingProgress(cases) : null;
+  const totals = canViewWeeklyListingProgress ? progress?.totals : reportListingTotals(cases);
+  const emptyMessage = !totals ? "Listing totals are unavailable."
+    : cases.length === 0 ? "No cases in this view." : "No reported listings in this view.";
   const { byStatus, submitted, approvedOrPartial } = reportCaseOutcomeCounts(cases);
   const sellers = reportSellerCoverage(cases);
   const sellerNote = sellers.source === "case" ? "Seller Count Reported by Shopee"
@@ -163,17 +168,21 @@ export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSel
           </dd>
         </div>
       </dl>
-      {!progress || !progress.totals.reported
-        ? <p className="sa-empty" role="status">{!progress ? "Listing totals are unavailable."
-          : submitted === 0 ? "No cases in this view." : "No reported listings in this view."}</p>
+      {canViewWeeklyListingProgress && !totals?.reported
+        ? <p className="sa-empty" role="status">{emptyMessage}</p>
         : <div className="sa-layout">
-          <ListingOutcomes totals={progress.totals} />
-          {progress.weeks.some(week => week.reported > 0)
-            ? <WeeklyListingProgress weeks={progress.weeks} undated={progress.undated.reported} />
-            : <section className="sa-weekly" aria-labelledby="seller-weekly-title">
+          {totals?.reported ? <ListingOutcomes totals={totals} /> : <p className="sa-empty" role="status">{emptyMessage}</p>}
+          {!canViewWeeklyListingProgress
+            ? <section className="sa-weekly sa-weekly-maintenance" aria-labelledby="seller-weekly-title">
               <h4 id="seller-weekly-title">Weekly Listing Progress</h4>
-              <p className="sa-note">Submission dates are unavailable for these listings.</p>
-            </section>}
+              <p className="sa-maintenance-state">Under Maintenance</p>
+            </section>
+            : progress?.weeks.some(week => week.reported > 0)
+              ? <WeeklyListingProgress weeks={progress.weeks} undated={progress.undated.reported} />
+              : <section className="sa-weekly" aria-labelledby="seller-weekly-title">
+                <h4 id="seller-weekly-title">Weekly Listing Progress</h4>
+                <p className="sa-note">Submission dates are unavailable for these listings.</p>
+              </section>}
         </div>}
     </div>
   </section>;

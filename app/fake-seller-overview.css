@@ -232,6 +232,25 @@
   padding: 19px clamp(13px, 2.8cqi, 24px) 15px;
 }
 
+.sa-weekly-maintenance {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+.sa-maintenance-state {
+  inline-size: min(100%, 320px);
+  padding: 8px 10px;
+  border-inline-start: 2px solid var(--sa-brand);
+  border-start-end-radius: 6px;
+  border-end-end-radius: 6px;
+  background: var(--sa-tint);
+  color: var(--sa-brand);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
 .sa-weekly-head {
   display: flex;
   align-items: start;
@@ -431,7 +450,7 @@
 }
 
 .seller-overview-panel .sa-empty { padding-block: 18px; }
-.seller-overview-panel > .sa-empty { padding-inline: 16px; }
+.seller-overview-panel > .sa-empty, .sa-layout > .sa-empty { padding-inline: 16px; }
 .seller-overview-panel .sa-note { margin-block-start: 8px; }
 
 @container seller-overview (width > 630px) and (width <= 720px) {

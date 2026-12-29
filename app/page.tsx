@@ -557,7 +557,8 @@ export default function Home() {
           ? <BrandIpCaseReport key={storeId} storeId={storeId} storeName={allStoresSelected ? "All Stores" : store?.name ?? "Selected store"} refreshKey={dataRevision}/>
           : <FakeSellerReport key={`${shellData?.user.email}:${storeId}`} storeId={storeId}
         storeName={allStoresSelected ? "All Stores" : store?.name ?? "Selected store"} refreshKey={dataRevision}
-        canManageTrademarks={isStaging&&data.access?.role==="superadmin"}/>}</div>}
+        canManageTrademarks={isStaging&&data.access?.role==="superadmin"}
+        canViewWeeklyListingProgress={data.access?.role==="superadmin"}/>}</div>}
       {section==="permissions" && data?.access?.canManagePermissions && <div className="page"><PermissionSettings staging={isStaging} accountSetupPreview initialEnabledModules={data.access.clientEnabledModules} onStoreChanged={()=>load(storeId && storeId!=="all" ? storeId : undefined,true)}/></div>}
       {section==="account" && data?.access?.role==="superadmin" && <div className="page"><AccountPanel /></div>}
       {section==="live_sales_monitor" && (canWatchCast

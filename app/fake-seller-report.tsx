@@ -75,8 +75,8 @@ const dateLabel = (value: string) => new Intl.DateTimeFormat("en-MY", {
 
 type Report = { kind: "loading" } | { kind: "ready"; cases: FakeSellerHistoryCase[]; assignedRegistrations: FakeSellerRegistration[] } | { kind: "error"; message: string };
 
-export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrademarks }: {
-  storeName: string; storeId: string; refreshKey: number; canManageTrademarks: boolean;
+export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrademarks, canViewWeeklyListingProgress }: {
+  storeName: string; storeId: string; refreshKey: number; canManageTrademarks: boolean; canViewWeeklyListingProgress: boolean;
 }) {
   const [report, setReport] = useState<Report>({ kind: "loading" });
   const [retry, setRetry] = useState(0);
@@ -189,7 +189,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
           </table>
         </details>
       </section>}
-      <FakeSellerOverview cases={filtered} filters={
+      <FakeSellerOverview cases={filtered} canViewWeeklyListingProgress={canViewWeeklyListingProgress} filters={
         <div className="protection-filters" role="group" aria-label="Report filters">
           <select aria-label="Reporting period" value={range} onChange={event => setRange(event.target.value)}>
             <option value="all">All available dates</option><option value="7">Latest 7 days</option>
