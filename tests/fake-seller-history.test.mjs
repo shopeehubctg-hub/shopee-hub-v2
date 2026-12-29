@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { caseResubmissionRatio, caseResubmissions, fakeSellerAnnualCases, fakeSellerHistoryScope, fakeSellerOwnerIndex, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportCaseOutcomeCounts, reportListingProgress, reportListingTotals, reportSellerCoverage, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
+import { caseResubmissionRatio, caseResubmissions, fakeSellerAnnualCases, fakeSellerHistoryScope, fakeSellerOwnerIndex, findFakeSellerCases, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportCaseOutcomeCounts, reportListingProgress, reportListingTotals, reportSellerCoverage, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
   reportedSellerCount, reportedShop, safeFakeSellerLink, trademarkExpiry } from "../app/fake-seller-history.ts";
 import { lookupPublicShopNames, verifiedPublicShopName } from "../app/fake-seller-shop-lookup.ts";
 
@@ -34,6 +34,33 @@ test("only HTTPS Shopee Malaysia listing links are returned", () => {
     "https://other.example@shopee.com.my/product/1/2", "broken"]) {
     assert.equal(safeFakeSellerLink(link), null);
   }
+});
+
+test("case history starts with all records and combines inclusive dates with case status", () => {
+  const row = (caseId, createdOn, status) => ({caseId, createdOn, status, brand: "Moesie", links: []});
+  const cases = [row("101", "2026-12-29", "Rejected"), row("102", "2026-12-01", "Rejected"),
+    row("103", "2026-12-15", "Approved"), row("104", "2026-11-30", "Rejected"), row("105", null, "Rejected")];
+  const all = {from: "", to: "", status: "", query: ""};
+  const ids = filters => findFakeSellerCases(cases, filters).results.map(({item}) => item.caseId);
+  assert.deepEqual(ids(all), ["101", "102", "103", "104", "105"]);
+  assert.deepEqual(ids({...all, from: "2026-12-01", to: "2026-12-29", status: "Rejected"}), ["101", "102"]);
+  assert.deepEqual(ids({...all, query: "#105"}), ["105"]);
+});
+
+test("case history matches a Shopee listing regardless of link format and preserves resubmitted cases", () => {
+  const matched = {url: "https://shopee.com.my/product-i.123.456?original=1"};
+  const other = {url: "https://shopee.com.my/product/789/456"};
+  const cases = [
+    {caseId: "101", brand: "Example", createdOn: "2026-12-29", status: "Approved", links: [matched, other]},
+    {caseId: "102", brand: "Example", createdOn: "2026-12-03", status: "Rejected", links: [matched]},
+    {caseId: "103", brand: "Example", createdOn: "2026-12-01", status: "Rejected", links: [other]},
+  ];
+  const filters = {from: "", to: "", status: "", query: "shopee.com.my/product/123/456?tracking=1"};
+  const {results, listingSearch} = findFakeSellerCases(cases, filters);
+  assert.equal(listingSearch, true);
+  assert.deepEqual(results.map(({item, links}) => [item.caseId, links]), [["101", [matched]], ["102", [matched]]]);
+  assert.deepEqual(findFakeSellerCases(cases, {...filters, status: "Rejected"}).results.map(({item}) => item.caseId), ["102"]);
+  assert.equal(findFakeSellerCases(cases, {...filters, from: "2026-12-30"}).results.length, 0);
 });
 
 test("reported sellers deduplicate shop IDs across cases and retain unknown coverage", () => {

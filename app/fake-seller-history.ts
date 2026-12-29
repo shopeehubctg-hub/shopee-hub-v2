@@ -279,6 +279,33 @@ export function reportedListingIdentity(value: string) {
   return match ? {shopId:match[1], productId:match[2]} : null;
 }
 
+export function findFakeSellerCases(cases: readonly FakeSellerHistoryCase[], filters: {
+  from: string; to: string; status: string; query: string;
+}) {
+  const { from, to, status } = filters;
+  const query = filters.query.trim();
+  const text = query.replace(/^#(?=\d)/, "").toLowerCase();
+  const urlInput = /^shopee\.com\.my\//i.test(query) ? "https://" + query : query;
+  const listingUrl = safeFakeSellerLink(urlInput);
+  const identity = listingUrl ? reportedListingIdentity(listingUrl) : null;
+  const results = cases.flatMap(item => {
+    if (status && item.status !== status) return [];
+    if ((from || to) && !item.createdOn) return [];
+    if (item.createdOn && ((from && item.createdOn < from) || (to && item.createdOn > to))) return [];
+    if (listingUrl) {
+      const links = item.links.filter(link => {
+        if (safeFakeSellerLink(link.url) === listingUrl) return true;
+        const candidate = identity && reportedListingIdentity(link.url);
+        return candidate && candidate.shopId === identity.shopId && candidate.productId === identity.productId;
+      });
+      return links.length ? [{ item, links }] : [];
+    }
+    const label = [item.caseId, item.brand, item.storeName ?? ""].join(" ").toLowerCase();
+    return label.includes(text) ? [{ item, links: item.links }] : [];
+  });
+  return { results, listingSearch: listingUrl !== null };
+}
+
 export function reportedShop(value: string) {
   const id = reportedListingIdentity(value)?.shopId;
   return id ? { id, href: `https://shopee.com.my/shop/${id}` } : null;
