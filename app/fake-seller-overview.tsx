@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from "react";
 import { brandIpStatuses } from "./brand-ip-case-import";
+import type { AnnualSellerOverview } from "./fake-seller-annual";
 import { reportCaseOutcomeCounts, reportListingProgress, reportListingTotals, reportSellerCoverage, reportWeekMilliseconds,
   type FakeSellerHistoryCase, type ReportListingTotals } from "./fake-seller-history";
 import "./fake-seller-overview.css";
@@ -39,7 +40,7 @@ function ListingOutcomes({ totals }: { totals: ReportListingTotals }) {
 
 type ListingWeek = ReportListingTotals & { week: number };
 
-function WeeklyListingProgress({ weeks, undated }: { weeks: readonly ListingWeek[]; undated: number }) {
+function WeeklyListingProgress({ weeks, undated, year }: { weeks: readonly ListingWeek[]; undated: number; year: string }) {
   const [requestedPage, setRequestedPage] = useState(0);
   const [selectedWeek, setSelectedWeek] = useState<number | null>(null);
   const first = weeks[0].week;
@@ -58,14 +59,21 @@ function WeeklyListingProgress({ weeks, undated }: { weeks: readonly ListingWeek
   const candidates = rejectionWeeks.length ? rejectionWeeks : visible;
   const active = visible.find(week => week.week === selectedWeek)
     ?? candidates.reduce((highest, week) => week.reported > highest.reported ? week : highest);
-  const maximum = Math.max(...visible.map(week => week.reported));
+  const maximum = Math.max(...weeks.map(week => week.reported));
   const targetStep = Math.max(1, maximum / 3);
   const magnitude = 10 ** Math.floor(Math.log10(targetStep));
   const step = ([1, 2, 2.5, 5, 10].find(value => value * magnitude >= targetStep) ?? 10) * magnitude;
   const interval = Math.ceil(step);
   const scale = 3.25 * interval;
   const levels = [3, 2, 1, 0].map(multiplier => multiplier * interval);
-  const activeRange = day.formatRange(active.week, active.week + reportWeekMilliseconds - 86_400_000);
+  const firstDayOfYear = Date.parse(year + "-01-01T00:00:00Z");
+  const lastDayOfYear = Date.parse(year + "-12-31T00:00:00Z");
+  const throughSunday = reportWeekMilliseconds - 86_400_000;
+  const insideYear = (date: number) => Math.min(lastDayOfYear, Math.max(firstDayOfYear, date));
+  const periodLabel = (start: number, end = start) => day.formatRange(insideYear(start), insideYear(end + throughSunday));
+  const weekLabel = (start: number) => start < firstDayOfYear || start + throughSunday > lastDayOfYear
+    ? periodLabel(start) : day.format(start);
+  const activeRange = periodLabel(active.week);
 
   return <section className="sa-weekly" aria-labelledby="seller-weekly-title">
     <header className="sa-weekly-head">
@@ -76,13 +84,13 @@ function WeeklyListingProgress({ weeks, undated }: { weeks: readonly ListingWeek
       <label className="sa-picker">
         <span>Inspect Week</span>
         <select aria-label="Inspect week" value={active.week} onChange={event => setSelectedWeek(Number(event.target.value))}>
-          {visible.map(week => <option key={week.week} value={week.week}>{day.format(week.week)}</option>)}
+          {visible.map(week => <option key={week.week} value={week.week}>{weekLabel(week.week)}</option>)}
         </select>
       </label>
     </header>
     {pageCount > 1 && <div className="sa-page-controls" role="group" aria-label="Weekly chart date range">
       <button type="button" disabled={page === pageCount - 1} onClick={() => setRequestedPage(page + 1)}>Older Weeks</button>
-      <span>{day.formatRange(windowStart, windowEnd + reportWeekMilliseconds - 86_400_000)}</span>
+      <span>{periodLabel(windowStart, windowEnd)}</span>
       <button type="button" disabled={page === 0} onClick={() => setRequestedPage(page - 1)}>Newer Weeks</button>
     </div>}
     <div className="sa-plot" role="group" aria-label="Reported listings by submission week"
@@ -104,13 +112,13 @@ function WeeklyListingProgress({ weeks, undated }: { weeks: readonly ListingWeek
             </div>
             <span className="sa-marker" aria-hidden="true">{number.format(week.reported)}</span>
             <button type="button" aria-pressed={week.week === active.week}
-              aria-label={"Week of " + day.format(week.week) + ", " + number.format(week.reported) + " reported listings"}
+              aria-label={"Week of " + weekLabel(week.week) + ", " + number.format(week.reported) + " reported listings"}
               onClick={() => setSelectedWeek(week.week)} />
           </div>)}
         </div>
       </div>
       <div className="sa-x-labels" aria-hidden="true">
-        {visible.map(week => <span key={week.week} data-active={week.week === active.week}>{day.format(week.week)}</span>)}
+        {visible.map(week => <span key={week.week} data-active={week.week === active.week}>{day.format(insideYear(week.week))}</span>)}
       </div>
     </div>
     <div className="sa-inspection" aria-live="polite">
@@ -127,24 +135,37 @@ function WeeklyListingProgress({ weeks, undated }: { weeks: readonly ListingWeek
   </section>;
 }
 
-export function FakeSellerOverview({ cases, year, recordedDates, canViewWeeklyListingProgress }: {
-  cases: readonly FakeSellerHistoryCase[]; year: string; recordedDates?: string; canViewWeeklyListingProgress: boolean;
+export function FakeSellerOverview({ cases, year, recordedDates, capture, canViewWeeklyListingProgress }: {
+  cases: readonly FakeSellerHistoryCase[]; year: string; recordedDates?: string; capture?: AnnualSellerOverview;
+  canViewWeeklyListingProgress: boolean;
 }) {
-  const progress = canViewWeeklyListingProgress ? reportListingProgress(cases) : null;
-  const totals = canViewWeeklyListingProgress ? progress?.totals : reportListingTotals(cases);
+  const progress = !capture && canViewWeeklyListingProgress ? reportListingProgress(cases) : null;
+  const totals = capture ? capture.totals : progress?.totals ?? reportListingTotals(cases);
+  const weeks = capture?.weeks ?? progress?.weeks;
+  const outcomes = reportCaseOutcomeCounts(cases);
+  const submitted = capture?.submitted ?? outcomes.submitted;
+  const approvedOrPartial = capture?.approvedOrPartial ?? outcomes.approvedOrPartial;
   const emptyMessage = !totals ? "Listing totals are unavailable."
-    : cases.length === 0 ? "No cases in this view." : "No reported listings in this view.";
-  const { byStatus, submitted, approvedOrPartial } = reportCaseOutcomeCounts(cases);
-  const sellers = reportSellerCoverage(cases);
+    : submitted === 0 ? "No cases in this view." : "No reported listings in this view.";
+  const sellers = capture?.sellers ?? reportSellerCoverage(cases);
   const sellerNote = sellers.source === "case" ? "Seller Count Reported by Shopee"
     : sellers.source === "verified" ? "Minimum Verified Unique Shops" : "Unique Shopee Shops";
-  const unknownCases = submitted - brandIpStatuses.reduce((total, label) => total + (byStatus.get(label) ?? 0), 0);
+  const unknownCases = capture?.unknownCases ?? submitted - brandIpStatuses.reduce((total, label) =>
+    total + (outcomes.byStatus.get(label) ?? 0), 0);
   const caseRate = submitted && !unknownCases ? share.format(approvedOrPartial / submitted) : "—";
+  const observed = capture?.observedOn ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" })
+    .format(new Date(capture.observedOn + "T00:00:00Z")) : null;
 
   return <section className="seller-overview" aria-labelledby="seller-overview-title">
     <header className="seller-insights">
       <h3 id="seller-overview-title">Enforcement Overview · {year}</h3>
-      {recordedDates && <p className="seller-overview-coverage">Available Records · {recordedDates}</p>}
+      {(recordedDates || observed) && <p className="seller-overview-coverage">
+        {recordedDates && <>Available Records · {recordedDates}</>}
+        {observed && <>{recordedDates ? " · " : ""}Captured {observed}</>}
+      </p>}
+      {!!capture?.missingListingsCases && <p className="seller-overview-coverage">
+        Listing Details Unavailable for {number.format(capture.missingListingsCases)} {capture.missingListingsCases === 1 ? "Case" : "Cases"}
+      </p>}
     </header>
     <div className="seller-overview-panel">
       <dl className="seller-overview-metrics">
@@ -177,8 +198,8 @@ export function FakeSellerOverview({ cases, year, recordedDates, canViewWeeklyLi
               <h4 id="seller-weekly-title">Weekly Listing Progress</h4>
               <p className="sa-maintenance-state">Under Maintenance</p>
             </section>
-            : progress?.weeks.some(week => week.reported > 0)
-              ? <WeeklyListingProgress weeks={progress.weeks} undated={progress.undated.reported} />
+            : weeks?.some(week => week.reported > 0)
+              ? <WeeklyListingProgress weeks={weeks} undated={progress?.undated.reported ?? 0} year={year} />
               : <section className="sa-weekly" aria-labelledby="seller-weekly-title">
                 <h4 id="seller-weekly-title">Weekly Listing Progress</h4>
                 <p className="sa-note">Submission dates are unavailable for these listings.</p>
