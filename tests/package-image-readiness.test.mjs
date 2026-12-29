@@ -67,11 +67,12 @@ test("Mizino still requires a project for its separate upload folders", () => {
   }
 });
 
-test("Drive package photo names contain the package name, listing SKU and upload date", () => {
-  assert.equal(packageImageName("PackageA", "SKUcode", "2026-12-22", "png", "MY"),
-    "PackageA_SKUcode_2026-12-22.png");
-  const name = packageImageName("N 1/2", "SHOPEE_SKU.B", "2026-12-22", "jpg", "SG");
-  assert.equal(name, "SG_N 1 2_SHOPEE_SKU.B_2026-12-22.jpg");
+test("Drive package photo names include the package name, listing SKU, upload date and version", () => {
+  const myName = packageImageName("PackageA", "SKUcode", "2026-12-22", 1, "png", "MY");
+  assert.equal(myName, "PackageA_SKUcode_2026-12-22_v1.png");
+  assert.deepEqual(matchNamedPackageImage(myName, "PackageA", ["SKUcode"]), { sku: "SKUcode", slot: "package" });
+  const name = packageImageName("N 1/2", "SHOPEE_SKU.B", "2026-12-22", 12, "jpg", "SG");
+  assert.equal(name, "SG_N 1 2_SHOPEE_SKU.B_2026-12-22_v12.jpg");
   assert.deepEqual(matchNamedPackageImage(name, "N 1/2", ["FIRST", "SHOPEE_SKU.B"]),
     { sku: "SHOPEE_SKU.B", slot: "sg-package" });
   assert.deepEqual(matchNamedPackageImage("N 1 2_SHOPEE_SKU.B_2026-12-22_SG.jpg", "N 1/2", ["SHOPEE_SKU.B"]),
@@ -79,7 +80,7 @@ test("Drive package photo names contain the package name, listing SKU and upload
   assert.deepEqual(matchNamedPackageImage("SG_PackageA_SKU_2026-12-22.png", "SG_PackageA", ["SKU"]),
     { sku: "SKU", slot: "package" });
   assert.equal(matchNamedPackageImage(name, "Other package", ["SHOPEE_SKU.B"]), null);
-  assert.equal(packageImageName("食补配套".repeat(50), "MY-SKU", "2026-12-22", "png", "MY"),
-    "食补配套".repeat(20) + "_MY-SKU_2026-12-22.png");
+  assert.equal(packageImageName("食补配套".repeat(50), "MY-SKU", "2026-12-22", 2, "png", "MY"),
+    "食补配套".repeat(20) + "_MY-SKU_2026-12-22_v2.png");
   assert.equal(packageMainImageName("2026-12-21", "jpg", "SG"), "2026-12-21 SG MAIN.jpg");
 });
