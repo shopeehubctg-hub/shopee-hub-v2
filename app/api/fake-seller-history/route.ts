@@ -371,9 +371,6 @@ export async function POST(request: Request) {
     const initial=selectExportListings(history.cases,ids);
     if(initial.length!==ids.size) return exportError("Some listings are no longer available. Refresh the report and select them again.",403);
 
-    // The live history schema supports the existing names, but has no enrichment audit columns.
-    if (deploymentTarget() === "production") return exportedListings(initial, false);
-
     const missingShopIds=new Set(initial.flatMap(({id,link})=>history.verified.has(id)&&!link.shopName&&link.shopId?[link.shopId]:[]));
     const names=new Map<string,VerifiedName>();
     let restricted=false;
