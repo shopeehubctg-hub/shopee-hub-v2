@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { marketDate } from "./markets";
+import type { AnnualSellerOverview } from "./fake-seller-annual";
 import { caseReportCounts, caseResubmissionRatio, caseResubmissions, fakeSellerAnnualCases, findFakeSellerCases, reportedShop, trademarkExpiry,
   type FakeSellerHistoryCase, type FakeSellerHistoryLink, type FakeSellerRegistration } from "./fake-seller-history";
 import { FakeSellerOverview } from "./fake-seller-overview";
@@ -73,7 +74,8 @@ const dateLabel = (value: string) => new Intl.DateTimeFormat("en-MY", {
   day: "2-digit", month: "short", year: "numeric", timeZone: "UTC",
 }).format(new Date(value + "T00:00:00Z"));
 
-type Report = { kind: "loading" } | { kind: "ready"; cases: FakeSellerHistoryCase[]; assignedRegistrations: FakeSellerRegistration[] } | { kind: "error"; message: string };
+type Report = { kind: "loading" } | { kind: "ready"; cases: FakeSellerHistoryCase[];
+  assignedRegistrations: FakeSellerRegistration[]; annualOverview?: AnnualSellerOverview } | { kind: "error"; message: string };
 
 export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrademarks, canViewWeeklyListingProgress }: {
   storeName: string; storeId: string; refreshKey: number; canManageTrademarks: boolean; canViewWeeklyListingProgress: boolean;
@@ -108,10 +110,12 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
           return;
         }
         if (!response.ok) throw Error("Report unavailable");
-        const data: { cases: FakeSellerHistoryCase[]; assignedRegistrations?: FakeSellerRegistration[] } = await response.json();
+        const data: { cases: FakeSellerHistoryCase[]; assignedRegistrations?: FakeSellerRegistration[];
+          annualOverview?: AnnualSellerOverview } = await response.json();
         if (!Array.isArray(data.cases)) throw Error("Invalid report");
         if (!abort.signal.aborted) {
-          setReport({ kind: "ready", cases: data.cases, assignedRegistrations: data.assignedRegistrations ?? [] });
+          setReport({ kind: "ready", cases: data.cases, assignedRegistrations: data.assignedRegistrations ?? [],
+            annualOverview: data.annualOverview });
         }
       } catch {
         if (!abort.signal.aborted) setReport({ kind: "error", message: "Fake Seller Reports could not load." });
@@ -153,10 +157,11 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
     return next;
   });
   const today = marketDate("MY");
-  const year = today.slice(0, 4);
+  const capture = report.kind === "ready" ? report.annualOverview : undefined;
+  const year = capture?.year ?? today.slice(0, 4);
   const annual = fakeSellerAnnualCases(cases, year);
-  const recordedDates = annual.first && annual.last ? annual.first === annual.last ? dateLabel(annual.first)
-    : dateLabel(annual.first) + " – " + dateLabel(annual.last) : undefined;
+  const { first, last } = capture ?? annual;
+  const recordedDates = first && last ? first === last ? dateLabel(first) : dateLabel(first) + " – " + dateLabel(last) : undefined;
   const assignedRegistrations = report.kind==="ready"?report.assignedRegistrations:[];
   const registrations = [...new Map([...cases.flatMap(item => item.registrations),...assignedRegistrations].map(reg => [reg.number,reg])).values()]
     .sort((a,b) => (a.expiresOn ?? "9999-12-31").localeCompare(b.expiresOn ?? "9999-12-31"));
@@ -203,7 +208,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
           </table>
         </details>
       </section>}
-      <FakeSellerOverview cases={annual.cases} year={year} recordedDates={recordedDates}
+      <FakeSellerOverview cases={annual.cases} year={year} recordedDates={recordedDates} capture={capture}
         canViewWeeklyListingProgress={canViewWeeklyListingProgress} />
       <section className="protection-list">
         <div className="protection-list-head">
