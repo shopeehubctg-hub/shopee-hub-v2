@@ -151,7 +151,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
   const expiring = datedRegistrations.filter(reg => reg.status !== "scheduled");
   const nextExpiry = datedRegistrations.find(reg => reg.status === "scheduled");
 
-  return <div className="fake-seller-module">
+  return <div className="fake-seller-module fake-seller-analytics-report">
     <section className="fake-seller-hero dashboard-brand-banner">
       <div><p className="kicker">BRAND PROTECTION</p><h2>Fake Seller Reporting</h2><p>{storeName} · Shopee Malaysia</p></div>
       {canManageTrademarks&&<button type="button" className="trademark-settings-trigger"

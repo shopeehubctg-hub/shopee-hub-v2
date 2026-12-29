@@ -287,3 +287,166 @@
   .trademark-settings-header, .trademark-settings-body, .trademark-settings-footer { padding-inline: 14px; }
   .fake-seller-module .fake-seller-hero { flex-wrap: wrap; gap: 8px; }
 }
+
+.fake-seller-analytics-report {
+  --fs-brand: var(--navy);
+  --fs-secondary: #4c6173;
+  --fs-line: #dce7ed;
+  --fs-tint: #eff7fa;
+  gap: 12px;
+}
+
+.fake-seller-analytics-report .fake-seller-hero.dashboard-brand-banner {
+  flex-wrap: wrap;
+  gap: 9px 14px;
+  padding: 14px clamp(13px, 2.6vw, 23px);
+  border: 1px solid var(--fs-line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: inset 0 2px var(--fs-brand);
+}
+
+.fake-seller-analytics-report .fake-seller-hero h2 {
+  color: var(--ink);
+  font-size: clamp(21px, 3vw, 27px);
+  font-weight: 730;
+  letter-spacing: -.035em;
+  line-height: 1.16;
+}
+
+.fake-seller-analytics-report .fake-seller-hero p:last-child {
+  margin-block-start: 4px;
+  color: var(--fs-secondary);
+  font-size: 12px;
+}
+
+.fake-seller-analytics-report .fake-seller-hero .kicker {
+  margin-block-end: 3px;
+  color: var(--fs-brand);
+  font-size: 10px;
+  letter-spacing: .07em;
+}
+
+.fake-seller-analytics-report .report-context {
+  flex-wrap: wrap;
+  gap: 3px 7px;
+  padding-inline: 1px;
+  color: var(--fs-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.fake-seller-analytics-report .report-context .live-dot { flex-shrink: 0; }
+.fake-seller-analytics-report .report-context b { margin-inline-start: 0; }
+
+.fake-seller-analytics-report .protection-expiry {
+  border-color: var(--fs-line);
+  border-radius: 9px;
+}
+
+.fake-seller-analytics-report .protection-expiry summary {
+  min-height: 44px;
+  padding-block: 8px;
+}
+
+.fake-seller-analytics-report .protection-expiry-summary > span { color: var(--fs-secondary); }
+
+.fake-seller-analytics-report :is(.protection-expiry-action, .protection-related-cases, .protection-listing-row a) {
+  color: var(--fs-brand);
+}
+
+.fake-seller-analytics-report .protection-list {
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--fs-line);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.fake-seller-analytics-report .protection-list-head {
+  align-items: center;
+  padding: 11px clamp(10px, 2.4vw, 17px) 6px;
+}
+
+.fake-seller-analytics-report .protection-list-head h3 {
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 720;
+  letter-spacing: -.02em;
+}
+
+.fake-seller-analytics-report .protection-bulk-toolbar {
+  gap: 5px 12px;
+  padding: 5px clamp(10px, 2.4vw, 17px) 9px;
+  color: var(--fs-secondary);
+}
+
+.fake-seller-analytics-report .protection-bulk-toolbar label { color: var(--ink); }
+
+.fake-seller-analytics-report .table-card {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-block-start: 1px solid var(--fs-line);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.fake-seller-analytics-report .table-card:focus-visible {
+  outline: 2px solid var(--fs-brand);
+  outline-offset: -2px;
+}
+
+.fake-seller-analytics-report .protection-main-head th {
+  padding-block: 9px;
+  background: var(--fs-tint);
+  color: var(--fs-secondary);
+  font-size: 11px;
+  letter-spacing: .025em;
+  white-space: normal;
+}
+
+.fake-seller-analytics-report :is(.protection-main-head th:nth-child(4), .protection-main-head th:nth-child(5), .protection-case-count) {
+  text-align: right;
+}
+
+.fake-seller-analytics-report .protection-case-row > td {
+  padding-block: 10px;
+  border-color: var(--fs-line);
+  font-size: 13px;
+}
+
+.fake-seller-analytics-report .protection-case-row small { color: var(--fs-secondary); }
+
+.fake-seller-analytics-report tbody:hover > .protection-case-row:not(.protection-case-open) > td {
+  background: #f8fbfc;
+}
+
+.fake-seller-analytics-report :is(.protection-table .protection-case-open td, .protection-table .protection-detail-toolbar td) {
+  background: var(--fs-tint);
+}
+
+.fake-seller-analytics-report :is(.trademark-settings-trigger, .protection-export) {
+  min-height: 32px;
+  border-color: var(--fs-line);
+  border-radius: 6px;
+  color: var(--fs-brand);
+}
+
+.fake-seller-analytics-report :is(.trademark-settings-trigger, .protection-export):is(:hover, :focus-visible):not(:disabled) {
+  background: var(--fs-tint);
+}
+
+.fake-seller-analytics-report :is(.trademark-settings-trigger, .protection-export, .protection-case-toggle):focus-visible {
+  outline: 2px solid var(--fs-brand);
+  outline-offset: 2px;
+}
+
+.fake-seller-analytics-report .trademark-settings-header { background: var(--fs-tint); }
+.fake-seller-analytics-report .trademark-settings-header h2 { letter-spacing: -.02em; }
+
+@media (pointer: coarse) {
+  .fake-seller-analytics-report :is(.trademark-settings-trigger, .protection-export) { min-height: 44px; }
+  .fake-seller-analytics-report .protection-case-toggle { flex-basis: 44px; min-height: 44px; }
+}

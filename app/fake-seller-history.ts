@@ -154,6 +154,38 @@ export function reportListingTotals(cases: readonly FakeSellerHistoryCase[]) {
   return { reported, approved, rejected, underReview: reported - approved - rejected };
 }
 
+export type ReportListingTotals = NonNullable<ReturnType<typeof reportListingTotals>>;
+export const reportWeekMilliseconds = 7 * 86_400_000;
+
+export function reportListingProgress(cases: readonly FakeSellerHistoryCase[]) {
+  const byWeek = new Map<number | null, FakeSellerHistoryCase[]>();
+  for (const item of cases) {
+    // The source is a Malaysia calendar date. UTC here represents that calendar day,
+    // so the weekday stays the same in every viewer's time zone.
+    const date = new Date((item.createdOn ?? "") + "T00:00:00Z");
+    const week = Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === item.createdOn
+      ? date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7) : null;
+    const group = byWeek.get(week) ?? [];
+    group.push(item);
+    byWeek.set(week, group);
+  }
+
+  const totals = { reported: 0, approved: 0, rejected: 0, underReview: 0 };
+  const weeks: Array<ReportListingTotals & { week: number }> = [];
+  let undated = { ...totals };
+  for (const [week, group] of byWeek) {
+    const counts = reportListingTotals(group);
+    if (!counts) return null;
+    totals.reported += counts.reported;
+    totals.approved += counts.approved;
+    totals.rejected += counts.rejected;
+    totals.underReview += counts.underReview;
+    if (week === null) undated = counts;
+    else weeks.push({ week, ...counts });
+  }
+  return { totals, weeks: weeks.sort((a, b) => a.week - b.week), undated };
+}
+
 export function reportedListingApprovals(links: readonly Pick<FakeSellerHistoryLink, "reviewStatus">[]) {
   let approved = 0;
   let rejected = 0;

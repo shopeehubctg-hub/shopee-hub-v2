@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { caseResubmissionRatio, caseResubmissions, fakeSellerHistoryScope, fakeSellerOwnerIndex, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportCaseOutcomeCounts, reportListingTotals, reportSellerCoverage, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
+import { caseResubmissionRatio, caseResubmissions, fakeSellerHistoryScope, fakeSellerOwnerIndex, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportCaseOutcomeCounts, reportListingProgress, reportListingTotals, reportSellerCoverage, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
   reportedSellerCount, reportedShop, safeFakeSellerLink, trademarkExpiry } from "../app/fake-seller-history.ts";
 import { lookupPublicShopNames, verifiedPublicShopName } from "../app/fake-seller-shop-lookup.ts";
 
@@ -240,7 +240,29 @@ test("listing decisions split partially approved cases and balance to the report
   });
 });
 
-test("the case outcome funnel uses case statuses and preserves non-decision states in the cohort", () => {
+test("weekly listing progress uses Monday submission weeks and preserves undated outcomes", () => {
+  const summary = (createdOn, listings, approved, rejected) => ({
+    createdOn, links: [], summary: { sellers: 1, listings, approved, rejected },
+  });
+  const cases = [
+    summary("2027-01-04", 3, 1, 1),
+    summary("2026-12-31", 1, 1, 0),
+    { createdOn: "2027-01-03", links: [{ reviewStatus: "Rejected" }, { reviewStatus: null }] },
+    summary(null, 2, 1, 0),
+    summary("2027-02-30", 1, 0, 1),
+  ];
+
+  const progress = reportListingProgress(cases);
+  assert.deepEqual(progress.totals, reportListingTotals(cases));
+  assert.deepEqual(progress.undated, { reported: 3, approved: 1, rejected: 1, underReview: 1 });
+  assert.deepEqual(progress.weeks, [
+    { week: Date.parse("2026-12-28"), reported: 3, approved: 1, rejected: 1, underReview: 1 },
+    { week: Date.parse("2027-01-04"), reported: 3, approved: 1, rejected: 1, underReview: 1 },
+  ]);
+  assert.equal(reportListingProgress([summary("2027-01-04", 1, 1, 1)]), null);
+});
+
+test("case outcome metrics use case statuses and preserve non-decision states in the cohort", () => {
   const cases = ["Approved", "Partially Approved", "Rejected", "Under Review", "Withdrawn", "Pending", null]
     .map(status => ({ status, links: [{ reviewStatus: "Approved" }] }));
   const { byStatus, submitted, decided, approvedOrPartial } = reportCaseOutcomeCounts(cases);
