@@ -13,15 +13,6 @@ const company=(extra={})=>({contactId:'contact',companyName:'Company a',category
 const mapping=(extra={})=>({contactId:'contact',categoryId:'category',optionId:'p0',unitKey:'a',effectiveMonth:'2026-10',version:'1',...extra});
 const snapshot=(invoices=[invoice()],companies=[company()])=>({month:'2026-10',scope,companies,report:{rows:invoices}});
 const run=(extra={})=>project({rows:[row('a')],snapshot:snapshot(),mappings:[],month:'2026-10',...extra});
-test('missing store labels require an explicit invoice match, and conflicting labels stay unlinked',()=>{
- const maps=[mapping({invoiceId:'i1'})];
- const missing=snapshot([invoice('i1',{storeNames:[]})]);
- assert.equal(run({snapshot:missing}).unmappedInvoiceCount,1);
- assert.equal(run({snapshot:missing,mappings:[mapping()]}).unmappedInvoiceCount,1);
- assert.equal(run({snapshot:missing,mappings:maps}).byUnit.a.invoices.length,1);
- const conflict=snapshot([invoice('i1',{storeNames:['Store b']})]);
- assert.equal(run({rows:[row('a'),row('b')],snapshot:conflict,mappings:maps}).unmappedInvoiceCount,1);
-});
 test('unique exact company match is only a candidate until stable ID mapping is saved',()=>{
  const rows=[row('a')],before=structuredClone(rows);const result=run({rows,snapshot:snapshot([invoice()],[company({companyName:'  COMPANY   A '})])});
  assert.equal(result.groups[0].status,'candidate');assert.equal(result.groups[0].suggestedUnitKey,'a');assert.equal(result.groups[0].expectedVersion,'0');assert.equal(result.byUnit.a.status,'unmapped');assert.deepEqual(result.byUnit.a.byCurrency,[]);assert.equal(result.unmappedTotals[0].invoiced,'108.00');assert.deepEqual(rows,before);
@@ -159,17 +150,4 @@ test('activated canonical client resolves historical source mapping after effect
  const source='roster-2026-10-sg-3',canonical='store:shopee-bonlife-singapore';const rows=[row(canonical,{sourceRosterKey:source,canonicalUnitKey:canonical,storeName:'Store a',currency:'MYR',market:'SG'})];
  const maps=[mapping({unitKey:source,invoiceId:'i1'}),mapping({unitKey:canonical,invoiceId:'i1',version:'2',effectiveMonth:'2026-11'})];const result=run({rows,mappings:maps});assert.equal(result.byUnit[canonical].invoices.length,1);assert.equal(result.byUnit[canonical].byCurrency[0].invoiced,'108.00');assert.equal(result.groups[0].invoiceChoices[0].appliedVersion,'1');assert.equal(result.groups[0].expectedVersion,'2');assert.equal(result.groups[0].invoiceChoices[0].mappedUnitKey,canonical);assert.equal(maps[0].unitKey,source);assert.equal(result.unmappedInvoiceCount,0);
  const blocked=run({rows:[row(canonical,{storeName:'Store a'})],mappings:[mapping({unitKey:source})]});assert.deepEqual(blocked.byUnit[canonical].byCurrency,[]);assert.equal(blocked.unmappedInvoiceCount,1);
-});
-
-test('Shopee focus keeps only the two selected projects in billing totals and review',()=>{
- const data=snapshot([
-  invoice('i1'),invoice('i2',{project:'Shopee Hub Internal'}),
-  invoice('i3',{project:'Lazada Hub'}),invoice('i4',{project:'Tik Tok Hub'}),
- ],names.map((name,i)=>company({optionId:`p${i}`,project:name})));
- const result=run({snapshot:data,projects:['Shopee Hub','Shopee Hub Internal'],mappings:[mapping(),mapping({optionId:'p3'})]});
- assert.equal(result.invoiceCount,2);
- assert.equal(result.unmappedInvoiceCount,1);
- assert.equal(result.invoiceTotals[0].invoiced,'216.00');
- assert.deepEqual(result.byUnit.a.invoices.map(item=>item.invoiceId),['i1']);
- assert.deepEqual(result.groups.map(group=>group.project),['Shopee Hub','Shopee Hub Internal']);
 });

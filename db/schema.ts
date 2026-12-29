@@ -194,16 +194,6 @@ export const packageVersions = pgTable("package_versions", {
   createdBy:text("created_by").notNull(), createdAt:createdAt(),
 }, table=>[uniqueIndex("package_version_idx").on(table.packageId,table.version)]);
 
-export const packageUpdateReads = pgTable("package_update_reads", {
-  tenantId: text("tenant_id").notNull(),
-  userId: bigint("user_id", { mode: "number" }).notNull(),
-  packageVersionId: text("package_version_id").notNull().references(() => packageVersions.id),
-  readAt: timestamp("read_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
-}, table => [
-  primaryKey({ columns: [table.tenantId, table.userId, table.packageVersionId] }),
-  foreignKey({ columns: [table.tenantId, table.userId], foreignColumns: [customerUsers.tenantId, customerUsers.id] }),
-]);
-
 export const packageNotificationSeen = pgTable("package_notification_seen", {
   tenantId: text("tenant_id").notNull(),
   userId: bigint("user_id", { mode: "number" }).notNull(),

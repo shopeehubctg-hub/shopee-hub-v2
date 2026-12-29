@@ -43,13 +43,3 @@
 .sales-overview .store-sales-header :is(.page-title, .sales-toolbar, .sales-muted) { margin: 0; }
 .sales-overview .store-sales-header .page-title .sales-muted { margin-top: 4px; }
 .store-sales-header .sales-toolbar { gap: 4px 16px; }
-
-.sales-overview .sales-platform-monthly table {
-  min-width: 0;
-  table-layout: fixed;
-}
-.sales-overview .sales-platform-monthly th,
-.sales-overview .sales-platform-monthly td {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}

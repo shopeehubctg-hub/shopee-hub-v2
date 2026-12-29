@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { brandIpStatuses } from "./brand-ip-case-import";
 import { BrandIpCaseImport } from "./brand-ip-case-import-panel";
-import "./fake-seller-report.css";
 
 type CaseRow = {
   caseId: string; storeName: string; brand: string; project: string; registrationNo: string;
@@ -90,15 +89,15 @@ export function BrandIpCaseReport({ storeId, storeName, refreshKey }: { storeId:
         </div>
         <div className="card table-card" role="region" aria-label="Fake Seller Case History" tabIndex={0}>
           <table className="protection-table">
-            <thead className="protection-main-head"><tr><th>Case ID</th><th>Brand / Project</th><th>Submitted</th><th>Fake Sellers</th><th>Listings</th>
-              <th>Result</th><th>Approved Listings</th></tr></thead>
-            <tbody>{filtered.map(item => <tr key={item.caseId} className="protection-case-row">
+            <thead><tr><th>Case ID</th><th>Brand / Project</th><th>Submitted</th><th>Fake Sellers</th><th>Listings</th>
+              <th>Result</th><th>Approved Listings</th><th>Trademark Registration No.</th></tr></thead>
+            <tbody>{filtered.map(item => <tr key={item.caseId}>
               <td><b>#{item.caseId}</b></td><td><b>{item.project}</b><small>{item.storeName}</small></td>
               <td>{format(item.createdOn)}</td><td>{item.sellerCount}</td><td>{item.listingCount}</td>
               <td><span className={`case-status ${tone[item.status]}`}>{item.status}</span><small>Checked {format(item.updatedOn)}</small></td>
-              <td>{item.approvedListings} / {item.listingCount}</td>
+              <td>{item.approvedListings} / {item.listingCount}</td><td>{item.registrationNo}</td>
             </tr>)}
-            {!filtered.length && <tr><td className="protection-empty" colSpan={7}>
+            {!filtered.length && <tr><td className="protection-empty" colSpan={8}>
               {cases.length ? "No cases match these filters." : "No case statuses have been imported for this store."}
             </td></tr>}</tbody>
           </table>

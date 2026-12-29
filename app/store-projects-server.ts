@@ -19,7 +19,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers});
 const record=(value:unknown):Record<string,unknown>|null=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null;
 function allowedKeys(value:Record<string,unknown>,keys:string[]){return Object.keys(value).every(key=>keys.includes(key));}
-function stageOnly(){if(assertDeploymentIsolation()!=='staging')throw Error('STORE_PROJECT_ENVIRONMENT');}
+function requireStoreProjectEnvironment(){if(assertDeploymentIsolation()==='local')throw Error('STORE_PROJECT_ENVIRONMENT');}
 function failure(error:unknown){
  const message=error instanceof Error?error.message:'';
  if(/STORE_PROJECT_STATUS_CONFIRMATION_REQUIRED/.test(message))return reply({error:'First review and confirm Inactive or Service ended for every active store in this country. Nothing was saved.'},409);
@@ -41,7 +41,7 @@ function validStore(value:unknown){const s=record(value);return !!s&&typeof s.id
 
 export async function getStoreProjects(admin:boolean):Promise<Response>{
  try{
-  stageOnly();let tenant:string,actor:string;
+  requireStoreProjectEnvironment();let tenant:string,actor:string;
   if(admin){const auth=await permissionManagement();if('error'in auth)return auth.error;if(!auth.isSuperAdmin)return reply({error:'Super Admin access required.'},403);tenant=auth.member.tenant_id;actor=auth.actor;}
   else{const user=await getChatGPTUser();if(!user)return reply({error:'Authentication required.'},401);actor=user.email.toLowerCase();const [member]=await supabaseRest<Array<{tenant_id:string;active:boolean}>>(`customer_users?select=tenant_id,active&email=eq.${encodeURIComponent(actor)}&limit=1`);if(!member?.active)return reply({error:'Store access required.'},403);tenant=member.tenant_id;}
   const data=checkedRead(await supabaseRest<unknown>('rpc/read_store_projects',{method:'POST',body:JSON.stringify({p_tenant:tenant,p_actor:actor,p_admin:admin})}));
@@ -82,7 +82,7 @@ function parseSpec(value:unknown){
 }
 export async function saveStoreProject(request:Request):Promise<Response>{
  try{
-  stageOnly();const auth=await permissionManagement(request);if('error'in auth)return auth.error;if(!auth.isSuperAdmin)return reply({error:'Super Admin access required.'},403);
+  requireStoreProjectEnvironment();const auth=await permissionManagement(request);if('error'in auth)return auth.error;if(!auth.isSuperAdmin)return reply({error:'Super Admin access required.'},403);
   if(!request.headers.get('content-type')?.startsWith('application/json'))return reply({error:'A JSON request is required.'},400);
   const raw=await request.text();if(raw.length>100000)return reply({error:'Project request is too large.'},400);
   let parsed:ReturnType<typeof parseSpec>;try{parsed=parseSpec(JSON.parse(raw));}catch{return reply({error:'Check the project, countries and complete Account setup for each new store.'},400);}

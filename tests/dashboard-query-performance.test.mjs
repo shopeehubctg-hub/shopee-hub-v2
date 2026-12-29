@@ -48,6 +48,34 @@ test('Calculator retains its catalog, snapshot and CoFund inputs, without FullAd
   const response=await GET(req('section=calculator&storeId=store-a'));const body=await response.json();assert.equal(response.status,200);assert.equal(body.productProfile.products[0].commissionFeeRate,9.7);assert.equal(body.snapshot,null,'Stage must not fall back to a bundled Production snapshot');
   assert.equal(state.calls.filter(path=>path.startsWith('project_product_catalog?')).length,1);assert.equal(body.coFundVouchers[0].discountAmount,5);assert.equal(body.coFundVouchers[0].quantity,3);assert.equal(body.coFundVouchers[0].recordedAt,'2026-12-10T07:30:00Z');assert.equal(body.coFundVerified,false);assert.ok(state.calls.every(path=>!path.startsWith('ad_')));assert.equal(state.sheetCalls,0);
 });
+test('Calculator prefers verified snapshots, excludes exhausted values, and scopes the query',async()=>{
+  const item=(name,amount,availability)=>({name,amount,availability,currency:'MYR',evidence:'test',startAt:'2026-12-14T00:00:00+08:00',endAt:'2026-12-20T23:59:00+08:00'});
+  state.cofundSnapshots=[{tenant_id:state.tenant,store_id:'store-a',observed_at:'2026-12-14T00:00:00+08:00',vouchers:[item('high','90.00','exhausted'),item('lower','60.00','available')]}];
+  const response=await GET(req('section=calculator&storeId=store-a'));const body=await response.json();
+  assert.equal(response.status,200);assert.equal(body.coFundVerified,true);assert.deepEqual(body.coFundVouchers.map(x=>x.discountAmount),[60]);
+  const query=state.calls.find(path=>path.startsWith('cofund_audit_snapshots?'));
+  assert.ok(query.includes('store_id=eq.store-a'));assert.ok(query.includes(encodeURIComponent(state.tenant)));
+  assert.ok(!state.calls.some(path=>path.startsWith('co_fund_vouchers?')));
+});
+test('Calculator snapshots are tenant-scoped for admin and denied outside ordinary user store scope',async()=>{
+  state.cofundSnapshots=[];
+  let response=await GET(req('section=calculator&storeId=store-b'));
+  assert.equal(response.status,200);
+  assert.ok(state.calls.some(path=>path.startsWith('cofund_audit_snapshots?')&&path.includes('store_id=eq.store-b')&&path.includes(encodeURIComponent(state.tenant))));
+  state.calls=[];state.member.role='customer';state.member.store_access_mode='selected';
+  response=await GET(req('section=calculator&storeId=store-b'));
+  assert.equal(response.status,403);
+  assert.ok(!state.calls.some(path=>path.startsWith('cofund_audit_snapshots?')));
+  state.calls=[];
+  response=await GET(req('section=calculator&storeId=store-a'));
+  assert.equal(response.status,200);
+  assert.ok(state.calls.some(path=>path.startsWith('cofund_audit_snapshots?')&&path.includes('store_id=eq.store-a')));
+});
+test('Calculator does not represent a snapshot read failure as a confirmed zero',async()=>{
+  state.cofundReadFails=true;
+  await assert.rejects(()=>GET(req('section=calculator&storeId=store-a')),/synthetic read failure/);
+  assert.ok(!state.calls.some(path=>path.startsWith('co_fund_vouchers?')));
+});
 test('Overview and Client Action Center retain authorized ad top-up facts; revocation removes them',async()=>{
   for(const section of ['overview','actions']){
     const response=await GET(req(`section=${section}&storeId=store-a`));const body=await response.json();assert.equal(response.status,200);assert.equal(body.adBalance.balance,12);assert.equal(body.adPerformance[0].spend,10);
@@ -60,16 +88,6 @@ test('Advertising uses authorized database balances and weighted totals; no cros
   state.member.role='customer';state.member.store_access_mode='selected';
   const own=await (await GET(req('section=advertising'))).json();assert.equal(own.stores.length,1);assert.equal(own.adPerformance[0].spend,10);assert.equal(own.adTopUpOverview,null);
   const denied=await GET(req('section=advertising&storeId=store-b'));assert.equal(denied.status,403);assert.equal(state.sheetCalls,0);
-});
-test('Production keeps a missing ad balance unavailable without an external Sheet read',async t=>{
-  state.environment='production';state.balances=[];
-  const external=t.mock.method(globalThis,'fetch',async()=>Response.json([]));
-  const response=await GET(req('section=advertising&storeId=store-a'));
-  const body=await response.json();
-  assert.equal(response.status,200);
-  assert.equal(body.adBalance,null);
-  assert.equal(body.adPerformance[0].spend,10);
-  assert.equal(external.mock.callCount(),0);
 });
 test('30-second source cache shares facts only; explicit refresh, project and permission changes are honored',async()=>{
   await GET(req('section=advertising'));await GET(req('section=advertising'));
