@@ -3,21 +3,23 @@
 import { useEffect, useRef, useState } from "react";
 import { packageImageAccept, packageImageIssue } from "./package-image-validation";
 
-import type { PackageImageMarket, PackageImageSlot } from "./package-image-markets";
+import { packageImageSlotTarget, type PackageImageMarket, type PackageImageSlot } from "./package-image-markets";
 
 export type { PackageImageKind } from "./package-image-markets";
 export type PackageImageSelection = Partial<Record<PackageImageSlot, File>>;
 export type PackageImageValidation = "checking" | "rejected" | undefined;
 
-function ImageField({ label, file, disabled, compact = false, onChange, onValidationChange }: {
+function ImageField({ label, file, savedImage, disabled, compact = false, onChange, onValidationChange }: {
   label: string;
   compact?: boolean;
   file?: File;
+  savedImage?: string;
   disabled: boolean;
   onChange: (file?: File) => void;
   onValidationChange?: (state: PackageImageValidation) => void;
 }) {
   const [preview, setPreview] = useState("");
+  const [loadedSavedImage, setLoadedSavedImage] = useState("");
   const [issue, setIssue] = useState("");
   const [checking, setChecking] = useState(false);
   const selection = useRef(0);
@@ -75,17 +77,24 @@ function ImageField({ label, file, disabled, compact = false, onChange, onValida
     {file && <small style={{ overflowWrap: "anywhere" }}>{compact ? file.name : `Ready to upload: ${file.name}`}</small>}
     {issue && <p className="package-image-error" role="alert"><strong>Image rejected.</strong> {issue}</p>}
     {!compact && preview && <img src={preview} alt={label + " preview"} width={80} height={80} style={{ objectFit: "contain" }} />}
+    {savedImage && !file && <div hidden={loadedSavedImage !== savedImage}>
+      <img key={savedImage} src={savedImage} alt={`Current ${label.replace(" (optional)", "").toLowerCase()}`}
+        width={80} height={80} style={{ objectFit: "contain" }}
+        onLoad={() => setLoadedSavedImage(savedImage)} onError={() => setLoadedSavedImage("")} />
+      <small>Current image</small>
+    </div>}
     {(file || issue || checking) && <button className="secondary" type="button" disabled={disabled}
       aria-label={`Clear ${label.toLowerCase()} selection`} onClick={clearSelection}>Clear selection</button>}
   </div>;
 }
 
-export function PackageImageFields({ images, onChange, onValidationChange, markets, pending = [],
+export function PackageImageFields({ images, onChange, onValidationChange, markets, savedVersion, pending = [],
   mizino, project, onProjectChange, disabled, projectLocked = false, packageRequired = false, compact = false }: {
   images: PackageImageSelection;
   onChange: (slot: PackageImageSlot, file?: File) => void;
   onValidationChange?: (slot: PackageImageSlot, state: PackageImageValidation) => void;
   markets: readonly PackageImageMarket[];
+  savedVersion?: { packageId: string; version: number };
   pending?: readonly PackageImageSlot[];
   mizino: boolean;
   project: string;
@@ -99,10 +108,14 @@ export function PackageImageFields({ images, onChange, onValidationChange, marke
   const both = markets.length === 2;
   const pendingSG = pending.includes("sg-main") || pending.includes("sg-package");
   const split = both && (separateSG || pendingSG || Boolean(images["sg-main"] || images["sg-package"]));
-  const imageField = (slot: PackageImageSlot, label: string, quick = false) => (
-    <ImageField label={label} file={images[slot]} disabled={disabled} compact={quick}
-      onChange={file => onChange(slot, file)} onValidationChange={state => onValidationChange?.(slot, state)} />
-  );
+  const imageField = (slot: PackageImageSlot, label: string, quick = false) => {
+    const target = packageImageSlotTarget(slot, markets);
+    const savedImage = savedVersion && target ? "/api/packages/images?" + new URLSearchParams({
+      thumbnail: savedVersion.packageId, version: String(savedVersion.version), ...target,
+    }) : undefined;
+    return <ImageField label={label} file={images[slot]} savedImage={savedImage} disabled={disabled} compact={quick}
+      onChange={file => onChange(slot, file)} onValidationChange={state => onValidationChange?.(slot, state)} />;
+  };
 
   const options = <>
     <p><small>JPG or PNG · Square (1:1) · Under 2 MB each · <a href="/drive-privacy.html" target="_blank" rel="noopener noreferrer">Drive privacy notice</a></small></p>
@@ -126,7 +139,8 @@ export function PackageImageFields({ images, onChange, onValidationChange, marke
           onValidationChange?.("sg-package", undefined);
         }
       }} /> Use different images for SG</label>
-      <p><small>{split ? "Add only the SG images that differ. Empty SG slots use the shared images."
+      <p><small>{savedVersion ? "Open the SG fields to view or replace separate SG images."
+        : split ? "Add only the SG images that differ. Empty SG slots use the shared images."
         : "Upload once for both MY and SG."}</small></p>
     </div>}
     <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
