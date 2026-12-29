@@ -8,17 +8,24 @@ const monthFormatter = new Intl.DateTimeFormat("en-MY", {month: "short", year: "
 const shortMonthFormatter = new Intl.DateTimeFormat("en-MY", {month: "short", timeZone: "UTC"});
 const periodFormatter = new Intl.DateTimeFormat("en-MY", {day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kuala_Lumpur"});
 const moneyFormatter = new Intl.NumberFormat("en-MY", {style: "currency", currency: "MYR", currencyDisplay: "narrowSymbol"});
-const axisFormatter = new Intl.NumberFormat("en-MY", {notation: "compact", maximumFractionDigits: 1});
+const axisFormatter = new Intl.NumberFormat("en-MY", {notation: "compact", maximumFractionDigits: 2});
 const dateFor = (month: string) => new Date(month + "-01T00:00:00Z");
 const monthName = (month: string) => monthFormatter.format(dateFor(month));
 const money = (cents: number | null) => cents === null ? "—" : moneyFormatter.format(cents / 100).replace(/\u00a0/g, " ");
 const savings = (halfCents: number | null) => money(halfCents === null ? null : Math.round(halfCents / 2));
 const count = (value: number | null) => value === null ? "—" : value.toLocaleString("en-MY");
 const pageSize = 12;
-const metricKeys = ["issued", "used"] as const;
 const chartSteps = [0, 1, 2, 3, 4];
 const filterTypes = [["all", "All Voucher Types"], ["fixed", "Fixed Amount"], ["percentage", "Percentage"]] as const;
 type VoucherMonth = VoucherReport["comparison"][number];
+const voucherMetrics = {
+  savingsHalfCents: {label: "Estimated Savings", shortLabel: "Savings", format: savings},
+  voucherTypes: {label: "Voucher Offers", shortLabel: "Offers", format: count},
+  issued: {label: "Vouchers Issued", shortLabel: "Issued", format: count},
+  used: {label: "Vouchers Used", shortLabel: "Used", format: count},
+} as const;
+type VoucherMetric = keyof typeof voucherMetrics;
+const metricKeys = Object.keys(voucherMetrics) as VoucherMetric[];
 
 function voucherPeriod(voucher: VoucherReport["vouchers"][number]) {
   const usePeriod = voucher.useFrom || voucher.useTo;
@@ -30,46 +37,67 @@ function voucherPeriod(voucher: VoucherReport["vouchers"][number]) {
   return period ? `${usePeriod ? "Use" : "Claim"} · ${period}` : "Voucher Period Unavailable";
 }
 
-function VoucherActivity({months, selected, onSelect}: {
+function VoucherActivity({months, selected, metric, compareCounts, onCompareCounts, onSelect}: {
   months: readonly VoucherMonth[];
   selected: VoucherMonth;
+  metric: VoucherMetric;
+  compareCounts: boolean;
+  onCompareCounts: () => void;
   onSelect: (month: string) => void;
 }) {
   const chronological = [...months].sort((a, b) => a.month.localeCompare(b.month));
   const showYears = chronological[0].month.slice(0, 4) !== chronological[chronological.length - 1].month.slice(0, 4);
-  const largest = Math.max(0, ...months.flatMap(month => metricKeys.map(key => month[key] ?? 0)));
+  const canCompare = metric === "issued" || metric === "used";
+  const comparing = canCompare && compareCounts;
+  const series: readonly VoucherMetric[] = comparing ? ["issued", "used"] : [metric];
+  const currency = metric === "savingsHalfCents";
+  const chartValue = (month: VoucherMonth, key: VoucherMetric) => {
+    const value = month[key];
+    return key === "savingsHalfCents" && value !== null ? Math.round(value / 2) : value;
+  };
+  const largest = Math.max(0, ...months.flatMap(month => series.map(key => chartValue(month, key) ?? 0)));
   const roughStep = Math.max(1, largest / 4);
   const magnitude = 10 ** Math.floor(Math.log10(roughStep));
-  const step = ([1, 2, 2.5, 5, 10].find(unit => unit * magnitude >= roughStep) ?? 10) * magnitude;
+  const step = Math.ceil(([1, 2, 2.5, 5, 10].find(unit => unit * magnitude >= roughStep) ?? 10) * magnitude);
   const maximum = step * 4;
+  const title = comparing ? "Issued and Used by Month" : `${voucherMetrics[metric].label} by Month`;
 
-  return <section className="voucher-preview-panel voucher-activity" aria-labelledby="voucher-monthly-title">
+  return <section id="voucher-monthly-activity" className="voucher-preview-panel voucher-activity" aria-labelledby="voucher-monthly-title">
     <header className="voucher-preview-panel-head">
-      <div><h2 id="voucher-monthly-title">Vouchers by Month</h2><p>Choose a month to see its vouchers.</p></div>
-      <ul className="voucher-chart-legend" aria-label="Chart legend">
-        <li><i data-series="issued" aria-hidden="true"/>Issued</li>
-        <li><i data-series="used" aria-hidden="true"/>Used</li>
-      </ul>
+      <div><h2 id="voucher-monthly-title">{title}</h2><p>Select a month to see its vouchers.</p></div>
+      <div className="voucher-chart-tools">
+        {comparing && <ul className="voucher-chart-legend" aria-label="Chart legend">
+          <li><i data-series="issued" aria-hidden="true"/>Issued</li>
+          <li><i data-series="used" aria-hidden="true"/>Used</li>
+        </ul>}
+        {currency && <span className="voucher-chart-unit">MYR (RM)</span>}
+        {canCompare && <button type="button" className="voucher-chart-compare" aria-pressed={comparing}
+          onClick={onCompareCounts}>Compare Issued &amp; Used</button>}
+      </div>
     </header>
     <div className="voucher-chart">
       <div className="voucher-chart-axis" aria-hidden="true">
-        {chartSteps.map(value => <span key={value} style={{bottom: `${value * 25}%`}}>{axisFormatter.format(value * step)}</span>)}
+        {chartSteps.map(value => <span key={value} style={{bottom: `${value * 25}%`}}>{axisFormatter.format(value * step / (currency ? 100 : 1))}</span>)}
       </div>
       <div className="voucher-chart-scroll">
-        <div className="voucher-chart-months" role="group" aria-label="Monthly voucher counts"
+        <div className="voucher-chart-months" role="group" aria-label={title}
           style={{"--voucher-month-count": chronological.length} as CSSProperties}>
           <div className="voucher-chart-grid" aria-hidden="true">
             {chartSteps.map(value => <i key={value} style={{bottom: `${value * 25}%`}}/>)}
           </div>
           {chronological.map(month => {
-            const label = `${monthName(month.month)} · Issued ${month.issued === null ? "unavailable" : count(month.issued)} · Used ${month.used === null ? "unavailable" : count(month.used)}`;
+            const values = series.map(key => {
+              const {shortLabel, format} = voucherMetrics[key];
+              return `${shortLabel} ${month[key] === null ? "unavailable" : format(month[key])}`;
+            });
+            const label = [monthName(month.month), ...values].join(" · ");
             return <button type="button" key={month.month} className="voucher-chart-month"
               aria-label={label} title={label} aria-pressed={month.month === selected.month} aria-controls="voucher-detail"
               onClick={() => onSelect(month.month)}>
               <span className="voucher-chart-bars" aria-hidden="true">
-                {metricKeys.map(series => {
-                  const value = month[series];
-                  return <i key={series} data-series={series}
+                {series.map(key => {
+                  const value = chartValue(month, key);
+                  return <i key={key} data-series={key}
                     data-value={value === null ? "unknown" : value === 0 ? "zero" : "positive"}
                     style={{height: `${(value ?? 0) / maximum * 100}%`}}/>;
                 })}
@@ -85,12 +113,11 @@ function VoucherActivity({months, selected, onSelect}: {
     <div className="voucher-chart-readout">
       <div aria-live="polite" aria-atomic="true">
         <strong>{monthName(selected.month)}</strong>
-        <span>Issued <b>{count(selected.issued)}</b></span>
-        <span>Used <b>{count(selected.used)}</b></span>
+        {series.map(key => <span key={key}>{voucherMetrics[key].shortLabel} <b>{voucherMetrics[key].format(selected[key])}</b></span>)}
       </div>
       <a href="#voucher-detail">View Vouchers <span aria-hidden="true">↓</span></a>
     </div>
-    {months.some(month => month.issued === null || month.used === null) && <p className="voucher-chart-note">Dashes show unavailable counts.</p>}
+    {months.some(month => series.some(key => month[key] === null)) && <p className="voucher-chart-note">Dashes show unavailable values.</p>}
   </section>;
 }
 
@@ -98,6 +125,8 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
   const [period, setPeriod] = useState("all");
   const [store, setStore] = useState("all");
   const [type, setType] = useState("all");
+  const [chartMetric, setChartMetric] = useState<VoucherMetric>("savingsHalfCents");
+  const [compareCounts, setCompareCounts] = useState(false);
   const [retry, setRetry] = useState(0);
   const [detailMonth, setDetailMonth] = useState("");
   const [upcomingOnly, setUpcomingOnly] = useState(false);
@@ -168,19 +197,9 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
         {[...new Set([...months,...(period === "all" ? [] : [period])])].sort().reverse().map(month =>
           <option key={month} value={month}>{monthName(month)}</option>)}
       </select></label>}
-      <details className="voucher-type-filter">
-        <summary>{type === "all" ? "Voucher Type" : filterTypes.find(([id]) => id === type)?.[1]}</summary>
-        <select aria-label="Voucher Type" value={type} onChange={event => {
-          setType(event.target.value);
-          const disclosure = event.currentTarget.closest("details");
-          if (disclosure) {
-            disclosure.querySelector("summary")?.focus();
-            disclosure.open = false;
-          }
-        }}>
+      <label>Voucher Type<select value={type} onChange={event => setType(event.target.value)}>
           {filterTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-      </details>
+      </select></label>
     </div>
 
     {!current ? <p className="voucher-preview-state" role="status">Loading voucher report…</p>
@@ -189,12 +208,19 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
       </div> : !stores.length ? <p className="voucher-preview-state" role="status">No authorized Shopee Malaysia stores.</p>
       : !upcomingOnly && !selectedMonth ? <p className="voucher-preview-state" role="status">No voucher records for this store.</p> : <>
       {!upcomingOnly && selectedMonth && <>
-        <dl className="voucher-preview-total" aria-label="Selected reporting period totals" aria-live="polite">
-          <div><dt>Estimated Savings</dt><dd>{savings(total(month => month.savingsHalfCents))}</dd><small>Shopee’s share of voucher costs</small></div>
-          <div><dt>Voucher Offers</dt><dd>{count(total(month => month.voucherTypes))}</dd></div>
-          <div><dt>Vouchers Issued</dt><dd>{count(total(month => month.issued))}</dd></div>
-          <div><dt>Vouchers Used</dt><dd>{count(total(month => month.used))}</dd></div>
-        </dl>
+        <div>
+          <p className="voucher-metric-hint" id="voucher-metric-hint">Choose a metric to chart.</p>
+          <div className="voucher-preview-total" role="group" aria-labelledby="voucher-metric-hint">
+            {metricKeys.map(key => <button key={key} type="button" aria-pressed={chartMetric === key}
+              aria-controls="voucher-monthly-activity" onClick={() => {
+                setChartMetric(key);
+                setCompareCounts(false);
+              }}>
+              <span>{voucherMetrics[key].label}</span><strong>{voucherMetrics[key].format(total(month => month[key]))}</strong>
+              {key === "savingsHalfCents" && <small>Shopee’s share of voucher costs</small>}
+            </button>)}
+          </div>
+        </div>
         <div className="voucher-preview-context">
           <p>Total Voucher Value <strong>{money(total(month => month.issuedValueCents))}</strong></p>
           <details className="voucher-preview-coverage">
@@ -206,7 +232,8 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
             {selectedMonth.missingSavings > 0 && <p>{count(selectedMonth.missingSavings)} {selectedMonth.missingSavings === 1 ? "offer has" : "offers have"} no known savings this month.</p>}
           </details>
         </div>
-        <VoucherActivity months={comparison} selected={selectedMonth} onSelect={month => {
+        <VoucherActivity months={comparison} selected={selectedMonth} metric={chartMetric} compareCounts={compareCounts}
+          onCompareCounts={() => setCompareCounts(value => !value)} onSelect={month => {
           setDetailMonth(month);
           resetVoucherList();
         }}/>
