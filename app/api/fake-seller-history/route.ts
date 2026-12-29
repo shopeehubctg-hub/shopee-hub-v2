@@ -45,7 +45,10 @@ const auditedAliases = new Map([
 async function loadHistory(requestedStore: string | null) {
   const user = await getChatGPTUser();
   if (!user) return Response.json({ error: "Authentication required" }, { status: 401, headers });
-  if (deploymentTarget() !== "staging") return Response.json({ error: "Report unavailable" }, { status: 404, headers });
+  const target = deploymentTarget();
+  if (target === "local") return Response.json({ error: "Report unavailable" }, { status: 404, headers });
+  // Production uses the existing historical case evidence and canonical imported summaries.
+  const hasStoreMappings = target === "staging";
 
   if (!requestedStore) return Response.json({ error: "Select a store" }, { status: 400, headers });
 
@@ -71,7 +74,7 @@ async function loadHistory(requestedStore: string | null) {
       dbStoreAccessIds(db, member),
       db.select({ id: stores.id, name: stores.name, displayName: stores.displayName, serviceStatus:stores.serviceStatus }).from(stores)
         .where(eq(stores.tenantId, member.tenantId)),
-      db.execute<FakeSellerOwnership>(sql`
+      hasStoreMappings ? db.execute<FakeSellerOwnership>(sql`
         select b.brand_name, b.store_id, null::text as canonical_url
         from public.fake_seller_brands b
         join public.stores s on s.id=b.store_id and s.tenant_id=b.tenant_id
@@ -82,7 +85,7 @@ async function loadHistory(requestedStore: string | null) {
         join public.fake_seller_report_batches b on b.id=l.batch_id and b.tenant_id=l.tenant_id and b.store_id=l.store_id
         join public.stores s on s.id=l.store_id and s.tenant_id=l.tenant_id
         where l.tenant_id=${member.tenantId}
-      `),
+      `) : [],
       db.execute<{trademark: string; trademark_id: string; expiry_date: string | null}>(sql`
         select distinct on (trademark_id_key) trademark, trademark_id, expiry_date::text
         from private.trademark_registrations where tenant_id=${member.tenantId} and jurisdiction='MY'
@@ -109,7 +112,7 @@ async function loadHistory(requestedStore: string | null) {
     if (summaries.length > maxHistoryRows) return Response.json({ error: "Too many case summaries." }, { status: 422, headers });
     const importedCaseOwners = new Map(summaries.map(item=>[item.caseId,item.storeId]));
     const scopedImportedCases = new Set(summaries.filter(item=>requestedIds.has(item.storeId)).map(item=>item.caseId));
-    const assignments = requestedIds.size ? Array.from(await db.execute<FakeSellerRegistration & {storeId:string}>(sql`
+    const assignments = hasStoreMappings && requestedIds.size ? Array.from(await db.execute<FakeSellerRegistration & {storeId:string}>(sql`
       select r.trademark_id as number,r.trademark as mark,r.expiry_date::text as "expiresOn",a.store_id as "storeId"
       from private.active_trademark_store_assignments a
       join lateral (
@@ -267,6 +270,18 @@ function selectExportListings(cases:FakeSellerHistoryCase[], ids:Set<string>) {
 
 const exportError = (error:string,status:number) => Response.json({error},{status,headers});
 
+function exportedListings(selected: readonly SelectedListing[], restricted: boolean) {
+  const grouped = new Map<string, FakeSellerHistoryLink[]>();
+  for (const { caseId, link } of selected) {
+    const links = grouped.get(caseId) ?? [];
+    links.push(link);
+    grouped.set(caseId, links);
+  }
+  const csv = reportedCasesCsv([...grouped].map(([caseId, links]) => ({ caseId, links })));
+  const missing = selected.filter(item => !item.link.shopName).length;
+  return Response.json({ csv, missing, restricted }, { headers });
+}
+
 export async function POST(request: Request) {
   if(request.headers.get("origin")!==new URL(request.url).origin) return exportError("Invalid request origin.",403);
   try {
@@ -282,6 +297,9 @@ export async function POST(request: Request) {
     if(history instanceof Response) return history;
     const initial=selectExportListings(history.cases,ids);
     if(initial.length!==ids.size) return exportError("Some listings are no longer available. Refresh the report and select them again.",403);
+
+    // The live history schema supports the existing names, but has no enrichment audit columns.
+    if (deploymentTarget() === "production") return exportedListings(initial, false);
 
     const missingShopIds=new Set(initial.flatMap(({id,link})=>history.verified.has(id)&&!link.shopName&&link.shopId?[link.shopId]:[]));
     const names=new Map<string,VerifiedName>();
@@ -345,18 +363,12 @@ export async function POST(request: Request) {
     if(!result?.actor_allowed) return exportError("Report access changed. Refresh and try again.",403);
     const persisted=new Map(result.names.map(row=>[JSON.stringify([row.case_id,row.shop_id,row.product_id]),row.shop_name]));
 
-    const grouped=new Map<string,FakeSellerHistoryLink[]>();
     for(const item of selected) {
       const {caseId,link}=item;
       const name=persisted.get(JSON.stringify([caseId,link.shopId,link.productId]));
       if(name) item.link={...link,shopName:name};
-      const links=grouped.get(caseId)??[];
-      links.push(item.link);
-      grouped.set(caseId,links);
     }
-    const csv=reportedCasesCsv([...grouped].map(([caseId,links])=>({caseId,links})));
-    const missing=selected.filter(item=>!item.link.shopName).length;
-    return Response.json({csv,missing,restricted},{headers});
+    return exportedListings(selected, restricted);
   } catch(error) {
     console.error("Fake Seller export unavailable",error instanceof Error ? error.name : "Unknown error");
     return exportError("Could not prepare the CSV. Try exporting again.",503);

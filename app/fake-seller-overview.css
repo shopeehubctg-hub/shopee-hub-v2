@@ -19,7 +19,7 @@
   align-items: center;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 8px 16px;
+  gap: 4px 16px;
 }
 
 .seller-insights h3 {
@@ -30,22 +30,12 @@
   letter-spacing: -.025em;
 }
 
-.seller-insights .protection-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.seller-insights .protection-filters :is(select, input) {
-  min-height: 38px;
-  max-width: 100%;
-  border-color: var(--sa-line);
-  border-radius: 6px;
-  background: var(--card);
-  color: var(--ink);
-  font-size: 12px;
+.seller-overview-coverage {
+  margin: 0;
+  color: var(--sa-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
 }
 
 .seller-overview :is(select, input, button):focus-visible {
@@ -507,19 +497,6 @@
 }
 
 @container seller-overview (max-width: 440px) {
-  .seller-insights .protection-filters {
-    display: grid;
-    flex: 1 1 100%;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .seller-insights .protection-filters > :is(select, input) { width: 100%; min-width: 0; }
-
-  .seller-insights .protection-filters input[type="search"],
-  .seller-insights .protection-filters:has(input[type="date"]) select[aria-label="Case status"] {
-    grid-column: 1 / -1;
-  }
-
   .seller-overview-metric { padding: 8px; }
   .seller-overview-metric dt { font-size: 11px; }
   .seller-overview-metric dd small { font-size: 10px; }

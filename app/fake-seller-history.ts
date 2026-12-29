@@ -157,6 +157,12 @@ export function reportListingTotals(cases: readonly FakeSellerHistoryCase[]) {
 export type ReportListingTotals = NonNullable<ReturnType<typeof reportListingTotals>>;
 export const reportWeekMilliseconds = 7 * 86_400_000;
 
+export function fakeSellerAnnualCases(cases: readonly FakeSellerHistoryCase[], year: string) {
+  const annual = cases.filter(item => item.createdOn?.slice(0, 4) === year);
+  const dates = annual.flatMap(item => item.createdOn ? [item.createdOn] : []).sort();
+  return { cases: annual, first: dates.at(0), last: dates.at(-1) };
+}
+
 export function reportListingProgress(cases: readonly FakeSellerHistoryCase[]) {
   const byWeek = new Map<number | null, FakeSellerHistoryCase[]>();
   for (const item of cases) {

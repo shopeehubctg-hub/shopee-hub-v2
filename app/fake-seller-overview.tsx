@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type CSSProperties } from "react";
 import { brandIpStatuses } from "./brand-ip-case-import";
 import { reportCaseOutcomeCounts, reportListingProgress, reportListingTotals, reportSellerCoverage, reportWeekMilliseconds,
   type FakeSellerHistoryCase, type ReportListingTotals } from "./fake-seller-history";
@@ -127,8 +127,8 @@ function WeeklyListingProgress({ weeks, undated }: { weeks: readonly ListingWeek
   </section>;
 }
 
-export function FakeSellerOverview({ cases, filters, canViewWeeklyListingProgress }: {
-  cases: readonly FakeSellerHistoryCase[]; filters: ReactNode; canViewWeeklyListingProgress: boolean;
+export function FakeSellerOverview({ cases, year, recordedDates, canViewWeeklyListingProgress }: {
+  cases: readonly FakeSellerHistoryCase[]; year: string; recordedDates?: string; canViewWeeklyListingProgress: boolean;
 }) {
   const progress = canViewWeeklyListingProgress ? reportListingProgress(cases) : null;
   const totals = canViewWeeklyListingProgress ? progress?.totals : reportListingTotals(cases);
@@ -143,8 +143,8 @@ export function FakeSellerOverview({ cases, filters, canViewWeeklyListingProgres
 
   return <section className="seller-overview" aria-labelledby="seller-overview-title">
     <header className="seller-insights">
-      <h3 id="seller-overview-title">Enforcement Overview</h3>
-      {filters}
+      <h3 id="seller-overview-title">Enforcement Overview · {year}</h3>
+      {recordedDates && <p className="seller-overview-coverage">Available Records · {recordedDates}</p>}
     </header>
     <div className="seller-overview-panel">
       <dl className="seller-overview-metrics">

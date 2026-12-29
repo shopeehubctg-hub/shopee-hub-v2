@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { caseResubmissionRatio, caseResubmissions, fakeSellerHistoryScope, fakeSellerOwnerIndex, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportCaseOutcomeCounts, reportListingProgress, reportListingTotals, reportSellerCoverage, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
+import { caseResubmissionRatio, caseResubmissions, fakeSellerAnnualCases, fakeSellerHistoryScope, fakeSellerOwnerIndex, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportCaseOutcomeCounts, reportListingProgress, reportListingTotals, reportSellerCoverage, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
   reportedSellerCount, reportedShop, safeFakeSellerLink, trademarkExpiry } from "../app/fake-seller-history.ts";
 import { lookupPublicShopNames, verifiedPublicShopName } from "../app/fake-seller-shop-lookup.ts";
 
@@ -238,6 +238,14 @@ test("listing decisions split partially approved cases and balance to the report
   assert.deepEqual(result, {
     reported:992, approved:914, rejected:64, underReview:14,
   });
+});
+
+test("calendar year totals exclude other years and report available submission bounds", () => {
+  const older = { createdOn: "2025-12-31" };
+  const october = { createdOn: "2026-10-15" };
+  const december = { createdOn: "2026-12-29" };
+  assert.deepEqual(fakeSellerAnnualCases([december, older, { createdOn: null }, october, { createdOn: "2027-01-01" }], "2026"),
+    { cases: [december, october], first: "2026-10-15", last: "2026-12-29" });
 });
 
 test("weekly listing progress uses Monday submission weeks and preserves undated outcomes", () => {

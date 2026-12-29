@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { marketDate } from "./markets";
-import { caseReportCounts, caseResubmissionRatio, caseResubmissions, reportedShop, trademarkExpiry,
+import { caseReportCounts, caseResubmissionRatio, caseResubmissions, fakeSellerAnnualCases, reportedShop, trademarkExpiry,
   type FakeSellerHistoryCase, type FakeSellerHistoryLink, type FakeSellerRegistration } from "./fake-seller-history";
 import { FakeSellerOverview } from "./fake-seller-overview";
 import { FakeSellerTrademarkSettings } from "./fake-seller-trademark-settings";
@@ -57,7 +57,7 @@ function ListingsExport({cases,storeId,filename,label}: {
   }
   return <>
     <button type="button" className="protection-export" disabled={!cases.length||busy} onClick={()=>void prepare()}>
-      {busy?"Checking Shop Names…":label}
+      {busy?"Preparing CSV…":label}
     </button>
     {error&&<span className="protection-export-message" role="alert">{error}</span>}
     {result&&<>
@@ -81,7 +81,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
   const [report, setReport] = useState<Report>({ kind: "loading" });
   const [retry, setRetry] = useState(0);
   const [status, setStatus] = useState("");
-  const [range, setRange] = useState("all");
+  const [range, setRange] = useState("7");
   const [fromDate, setFromDate] = useState("");
   const [query, setQuery] = useState("");
   const [openCase, setOpenCase] = useState("");
@@ -123,11 +123,11 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
 
   const cases = report.kind === "ready" ? report.cases : [];
   const latestDate = cases.reduce((latest, item) => item.createdOn && item.createdOn > latest ? item.createdOn : latest, "");
-  const rangeStart = range === "7" && latestDate ? new Date(latestDate + "T00:00:00Z").getTime() - 6 * 86400000 : null;
+  const rangeStart = range === "since" && fromDate ? Date.parse(fromDate)
+    : latestDate ? Date.parse(latestDate) - (range === "30" ? 29 : 6) * 86_400_000 : null;
   const text = query.trim().toLowerCase();
   const filtered = cases.filter(item => (!status || item.status === status) &&
-    (range === "all" || (range === "since" ? !fromDate || (item.createdOn !== null && item.createdOn >= fromDate)
-      : rangeStart !== null && item.createdOn !== null && Date.parse(item.createdOn) >= rangeStart)) &&
+    rangeStart !== null && item.createdOn !== null && Date.parse(item.createdOn) >= rangeStart &&
     `${item.caseId} ${item.brand} ${item.storeName ?? ""}`.toLowerCase().includes(text));
   const visibleKeys=filtered.flatMap(item=>item.links.map(link=>selectionKey(item,link)));
   const visibleSelected=visibleKeys.filter(key=>selectedLinks.has(key)).length;
@@ -143,6 +143,10 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
     return next;
   });
   const today = marketDate("MY");
+  const year = today.slice(0, 4);
+  const annual = fakeSellerAnnualCases(cases, year);
+  const recordedDates = annual.first && annual.last ? annual.first === annual.last ? dateLabel(annual.first)
+    : dateLabel(annual.first) + " – " + dateLabel(annual.last) : undefined;
   const assignedRegistrations = report.kind==="ready"?report.assignedRegistrations:[];
   const registrations = [...new Map([...cases.flatMap(item => item.registrations),...assignedRegistrations].map(reg => [reg.number,reg])).values()]
     .sort((a,b) => (a.expiresOn ?? "9999-12-31").localeCompare(b.expiresOn ?? "9999-12-31"));
@@ -189,25 +193,24 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
           </table>
         </details>
       </section>}
-      <FakeSellerOverview cases={filtered} canViewWeeklyListingProgress={canViewWeeklyListingProgress} filters={
-        <div className="protection-filters" role="group" aria-label="Report filters">
-          <select aria-label="Reporting period" value={range} onChange={event => setRange(event.target.value)}>
-            <option value="all">All available dates</option><option value="7">Latest 7 days</option>
-            <option value="since">From date</option>
-          </select>
-          {range === "since" && <input type="date" aria-label="Cases created on or after"
-            value={fromDate} onChange={event => setFromDate(event.target.value)}/>}
-          <select aria-label="Case status" value={status} onChange={event => setStatus(event.target.value)}>
-            <option value="">All statuses</option>
-            {caseStatuses.map(value => <option key={value}>{value}</option>)}
-          </select>
-          <input type="search" aria-label="Search case, brand or store" value={query} onChange={event => setQuery(event.target.value)}
-            placeholder="Search case, brand or store"/>
-        </div>
-      }/>
+      <FakeSellerOverview cases={annual.cases} year={year} recordedDates={recordedDates}
+        canViewWeeklyListingProgress={canViewWeeklyListingProgress} />
       <section className="protection-list">
         <div className="protection-list-head">
           <h3>Cases Reported</h3>
+          <div className="protection-filters" role="group" aria-label="Case history filters">
+            <select aria-label="Reporting period" value={range} onChange={event => setRange(event.target.value)}>
+              <option value="7">Latest 7 Days</option><option value="30">Latest 30 Days</option><option value="since">From Date</option>
+            </select>
+            {range === "since" && <input type="date" aria-label="Cases created on or after"
+              value={fromDate} onChange={event => setFromDate(event.target.value)}/>}
+            <select aria-label="Case status" value={status} onChange={event => setStatus(event.target.value)}>
+              <option value="">All Statuses</option>
+              {caseStatuses.map(value => <option key={value}>{value}</option>)}
+            </select>
+            <input type="search" aria-label="Search case, brand or store" value={query} onChange={event => setQuery(event.target.value)}
+              placeholder="Search case, brand or store"/>
+          </div>
         </div>
         {filtered.length>0&&<div className="protection-bulk-toolbar">
           <label><input type="checkbox" checked={visibleKeys.length>0&&visibleSelected===visibleKeys.length}

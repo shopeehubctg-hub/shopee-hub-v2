@@ -29,7 +29,7 @@ test("weekly listing details render only for viewers with access", async () => {
   }];
 
   const render = (canViewWeeklyListingProgress, shownCases = cases) => renderToStaticMarkup(createElement(
-    FakeSellerOverview, { cases: shownCases, filters: null, canViewWeeklyListingProgress },
+    FakeSellerOverview, { cases: shownCases, year: "2026", canViewWeeklyListingProgress },
   ));
   const admin = render(true);
   assert.match(admin, /aria-label="Inspect week"/);
