@@ -42,8 +42,10 @@ export async function packageThumbnail(request: Request, email: string | undefin
     : unavailable;
   const market = query.get("market");
   const version = Number(query.get("version"));
+  const kind = query.get("kind") ?? "package";
   if (!email || !packageDriveUploadsEnabled() || !/^[a-zA-Z0-9_-]{1,160}$/.test(packageId) ||
-      !Number.isSafeInteger(version) || version < 1 || !isMarket(market)) return missing();
+      !Number.isSafeInteger(version) || version < 1 || !isMarket(market) ||
+      (kind !== "package" && (kind !== "main" || openUploadFolder))) return missing();
 
   try {
     const db = await getDb();
@@ -78,9 +80,23 @@ export async function packageThumbnail(request: Request, email: string | undefin
     if (!markets.some(price=>priceMarket(price.market,price.currency)===market)) return missing();
 
     const receipts=await db.execute<{folder_id:string;project_name:string;drive_file_id:string;mime_type:string;byte_size:number}>(sql`
+      with image_version as (
+        select v.id
+        from public.package_versions v
+        where v.package_id = ${packageId} and v.version <= ${displayed.version}
+          and (v.id = ${displayed.id} or v.sheet_sync_status = 'synced')
+          and exists (
+            select 1 from public.package_image_versions r
+            where r.package_version_id = v.id and r.market = ${market} and r.kind = ${kind}
+              and r.uploaded_at is not null
+          )
+        order by v.version desc
+        limit 1
+      )
       select distinct on (folder_id, project_name) folder_id, project_name, drive_file_id, mime_type, byte_size
       from public.package_image_versions
-      where package_version_id = ${displayed.id} and market = ${market} and kind = 'package' and uploaded_at is not null
+      where package_version_id = (select id from image_version)
+        and market = ${market} and kind = ${kind} and uploaded_at is not null
       order by folder_id, project_name, uploaded_at desc, id desc
       limit 2`);
     if (receipts.length!==1) return missing();

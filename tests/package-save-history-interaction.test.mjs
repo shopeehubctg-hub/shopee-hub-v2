@@ -43,12 +43,22 @@ test('Save Changes refreshes and auto-opens metadata-only history without crashi
   };
   let saved = false;
   let posts = 0;
+  let uploads = 0;
   Object.defineProperty(globalThis, 'fetch', { configurable: true, writable: true, value: async (url, options = {}) => {
+    if (url === '/api/packages/images?readiness=1') return { ok: true };
+    if (url === '/api/packages/images' && options.method === 'POST') {
+      uploads++;
+      assert.equal(options.body.get('version'), '5');
+      assert.equal(options.body.get('market'), 'MY');
+      assert.equal(options.body.get('package')?.name, 'new-package.png');
+      assert.equal(options.body.has('main'), false);
+      return uploads === 1 ? { ok: false, json: async () => ({ error: 'Try again.' }) } : { ok: true };
+    }
     if (options.method === 'POST') {
       posts++;
       const request = JSON.parse(options.body);
       assert.equal(request.packageId, 'kata-package');
-      assert.equal(request.expectedVersion, posts === 1 ? 2 : 3);
+      assert.equal(request.expectedVersion, 1 + posts);
       assert.ok(request.priceSchedules.every(line => line.sellingPrice === '450'), 'matching prices must remain unchanged across both date types');
       const expectedCampaignPeriods = [
         ['2026-10-01', '2026-10-31'],
@@ -67,19 +77,28 @@ test('Save Changes refreshes and auto-opens metadata-only history without crashi
       createdAt: '2026-10-02T05:43:59Z', createdBy: 'editor@example.com',
       calculatorSettings: metadata,
     }] : [] };
-    return { ok: true, json: async () => ({ packages: [item], source: 'database', canDelete: false }) };
+    return { ok: true, json: async () => ({ packages: [item], source: 'database', canDelete: false, environment: 'staging' }) };
   }});
   const { createRoot } = await import('react-dom/client');
   const root = createRoot(dom.window.document.getElementById('root'));
   try {
-    await act(async () => root.render(React.createElement(PackageControl, { storeId: 'kata-store', storeName: 'Kata Skincare Malaysia' })));
+    await act(async () => root.render(React.createElement(PackageControl, { storeId: 'kata-store', storeName: 'Kata Skincare Malaysia', staging: true })));
     const click = label => {
       const button = [...dom.window.document.querySelectorAll('button')].find(node => node.textContent === label);
       assert.ok(button, `Missing button: ${label}`);
       button.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
     };
+    async function assertSavedPhoto(version) {
+      const photo = dom.window.document.querySelector('img[alt="Current package image"]');
+      assert.ok(photo, 'the edit dialog requests the saved package photo');
+      assert.equal(new URL(photo.src).searchParams.get('version'), String(version));
+      assert.equal(new URL(photo.src).searchParams.get('kind'), 'package');
+      await act(async () => photo.dispatchEvent(new dom.window.Event('load')));
+      assert.equal(photo.parentElement.hidden, false);
+    }
     await act(async () => click('Edit / Modify'));
     assert.ok(dom.window.document.querySelector('.package-modal'));
+    await assertSavedPhoto(2);
     const pricingMode = [...dom.window.document.querySelectorAll('[aria-label="Package pricing"] button')]
       .find(button => button.textContent === 'Same Price Every Day');
     assert.equal(pricingMode?.getAttribute('aria-pressed'), 'true');
@@ -89,16 +108,34 @@ test('Save Changes refreshes and auto-opens metadata-only history without crashi
       'one-price mode displays one Original Price and one Discounted Price');
     await act(async () => click('Save Changes'));
     assert.equal(posts, 1);
+    assert.equal(uploads, 0);
     assert.equal(dom.window.document.querySelector('.package-modal'), null);
     assert.ok(dom.window.document.querySelector('.version-history'), 'history should auto-open');
     assert.match(dom.window.document.body.textContent, /Changes saved · Version 3/);
     assert.match(dom.window.document.body.textContent, /Kata Combo C PWP/);
     assert.equal(dom.window.document.querySelector('.calculator-history'), null);
     await act(async () => click('Edit / Modify'));
+    await assertSavedPhoto(3);
     assert.equal(dom.window.document.querySelector('[data-price-field="campaignSelling"]'), null);
     await act(async () => click('Save Changes'));
     assert.equal(posts, 2, 'reopening and saving the package retains its Campaign dates');
     assert.match(dom.window.document.body.textContent, /Changes saved · Version 4/);
+    await act(async () => click('Edit / Modify'));
+    await assertSavedPhoto(4);
+    const packageInput = [...dom.window.document.querySelectorAll('.package-modal input[type="file"]')]
+      .find(field => field.closest('label')?.textContent === 'Package image');
+    assert.ok(packageInput);
+    const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+    Object.defineProperty(packageInput, 'files', { value: [new File([image], 'new-package.png', { type: 'image/png' })] });
+    await act(async () => packageInput.dispatchEvent(new dom.window.Event('change', { bubbles: true })));
+    assert.ok(dom.window.document.querySelector('img[alt="Package image preview"]'));
+    assert.equal(dom.window.document.querySelector('img[alt="Current package image"]'), null);
+    await act(async () => click('Save Changes'));
+    assert.match(dom.window.document.body.textContent, /Images were not uploaded/);
+    await act(async () => click('Save Changes'));
+    assert.equal(posts, 3, 'an upload retry must not save another package version');
+    assert.equal(uploads, 2);
+    assert.match(dom.window.document.body.textContent, /Images uploaded to Drive · Version 5/);
   } finally {
     await act(async () => root.unmount());
     for (const key of keys) {
