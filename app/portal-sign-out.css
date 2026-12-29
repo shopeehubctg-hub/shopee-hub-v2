@@ -1,4 +1,4 @@
-.portal-sign-out button {
+.portal-sign-out .portal-sign-out-action {
   min-height: 36px;
   padding: 5px 8px;
   border: 1px solid var(--line);
@@ -9,19 +9,144 @@
   cursor: pointer;
 }
 
-.portal-sign-out button:disabled {
+.portal-sign-out-action:disabled {
   cursor: wait;
 }
 
-.portal-sign-out p {
+.portal-sign-out-error {
   margin: 4px 0 0;
   color: var(--red);
   font-size: 12px;
 }
 
+.portal-account {
+  position: relative;
+  flex: none;
+  min-width: 0;
+  margin-top: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.portal-account-trigger {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 44px;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+}
+
+.portal-account-avatar {
+  display: grid;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  background: #eaf2f5;
+  color: var(--navy);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.portal-account-trigger-text, .portal-account-identity {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.portal-account-trigger-text strong {
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.portal-account :is(.portal-account-trigger-text, .portal-account-identity) small {
+  color: #536373;
+  font-size: 10px;
+}
+
+.portal-account-chevron {
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  margin-inline-start: auto;
+  border-block-end: 1.5px solid var(--navy);
+  border-inline-end: 1.5px solid var(--navy);
+  transform: translateY(2px) rotate(225deg);
+}
+
+.portal-account-trigger:is(:hover, [aria-expanded="true"]),
+.portal-account .portal-sign-out-action:not(:disabled):hover { background: var(--paper); }
+
+.portal-account button:focus-visible {
+  outline: 2px solid var(--navy);
+  outline-offset: -2px;
+}
+
+.portal-account-panel {
+  position: absolute;
+  z-index: 2;
+  inset: auto auto calc(100% + 4px) 0;
+  width: max(100%, 228px);
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: 0 8px 24px rgb(23 32 45 / .12);
+  color: var(--ink);
+}
+
+.portal-account-identity {
+  margin-bottom: 4px;
+  padding: 6px 7px 9px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.portal-account .portal-sign-out-action {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: start;
+}
+
+.portal-account .portal-sign-out-action:not(:disabled) { cursor: pointer; }
+.portal-account .portal-sign-out-error { padding: 0 7px 5px; }
+
+@media (min-width: 681px) {
+  .app-shell .side:has(.portal-account-trigger[aria-expanded="true"]) { overflow: visible; }
+}
+
+.sidebar-collapsed .portal-account-trigger { justify-content: center; padding-inline: 0; }
+.sidebar-collapsed .portal-account :is(.portal-account-trigger-text, .portal-account-chevron) { display: none; }
+
+@media (max-width: 1100px) {
+  .portal-account-trigger { justify-content: center; padding-inline: 0; }
+  .portal-account :is(.portal-account-trigger-text, .portal-account-chevron) { display: none; }
+}
+
 @media (max-width: 680px) {
-  .side .portal-sign-out {
-    grid-column: 1 / -1;
-    justify-self: end;
+  .app-shell .side:has(.portal-account) { gap: 8px; }
+  .side:has(.portal-account) .mobile-nav-toggle { margin-inline-start: auto; }
+  .portal-account { width: 44px; margin: 0; padding: 0; border: 0; }
+  .portal-account-panel {
+    inset: calc(100% + 7px) 0 auto auto;
+    width: min(228px, calc(100vw - 36px));
   }
 }

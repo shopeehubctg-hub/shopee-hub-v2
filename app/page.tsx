@@ -498,6 +498,7 @@ export default function Home() {
     {(loadError || data) && <a href="/login">Back to sign in</a>}
     {shellData?.environment === "staging" && <PortalSignOut />}
   </section></main>;
+  const accessLabel = data.access?.role === "superadmin" ? "Super Admin access" : "Private access";
   return <main className={`app-shell${sidebarCollapsed?" sidebar-collapsed":""}${section==="overview"?" overview-shell":""}${section==="advertising"&&allStoresSelected?" advertising-all-shell":""}`}>
     <FeatureAnnouncementDialog />
     <button type="button" className="sidebar-toggle"
@@ -511,8 +512,9 @@ export default function Home() {
       <div className="logo"><img src="/shopee-hub-logo-transparent.png" alt="ShopeeHub"/><small>STORE COMMAND CENTER</small></div>
       <SidebarNavigation items={nav} section={section} onSelect={setSection} userKey={data.user.email} collapsed={sidebarCollapsed}/>
       <div className="fleet contact-card"><p>Contact Shopee Hub Specialist</p><strong>{allStoresSelected ? "Select a project" : (store?.contacts.length ? store.name : "Link unavailable")}</strong><div>{!allStoresSelected && store?.contacts.map(contact=><a key={contact.href} href={contact.href} target="_blank" rel="noopener noreferrer" title={contact.project}>{store.contacts.length > 1 ? contact.project : "Contact"} →</a>)}{!allStoresSelected && store?.storeGroupLink && <a href={store.storeGroupLink} target="_blank" rel="noopener noreferrer">Store group →</a>}</div></div>
-      <p className="access">{data.access?.role === "superadmin" ? "Super Admin access" : "Private access"}<br/><b>{data.user.email}</b></p>
-      {shellData?.environment === "staging" && <PortalSignOut />}
+      {shellData?.environment === "staging"
+        ? <PortalSignOut account={{ email: data.user.email, access: accessLabel }} />
+        : <p className="access">{accessLabel}<br/><b>{data.user.email}</b></p>}
     </aside>
 
     <section className="workspace">
