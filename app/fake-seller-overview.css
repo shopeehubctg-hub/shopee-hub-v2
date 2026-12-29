@@ -435,7 +435,10 @@
 .seller-overview-panel .sa-note { margin-block-start: 8px; }
 
 @container seller-overview (width > 630px) and (width <= 720px) {
-  .sa-x-labels:has(> :nth-child(9)) > span:nth-child(even) { visibility: hidden; }
+  .sa-x-labels:has(> :nth-child(9)) > span:nth-child(even) {
+    font-size: 0;
+    visibility: hidden;
+  }
 }
 
 @container seller-overview (max-width: 630px) {
@@ -467,7 +470,12 @@
   .sa-outcomes dd { padding-inline-start: 13px; gap: 3px; }
   .sa-outcomes dd small { width: auto; text-align: start; }
   .sa-weekly { padding-block-start: 14px; }
-  .sa-x-labels:has(> :nth-child(7)) > span:not(:nth-child(3n + 1)) { visibility: hidden; }
+  .sa-x-labels:has(> :nth-child(7)) > span:not(:nth-child(3n + 1)) {
+    font-size: 0;
+    visibility: hidden;
+  }
+
+  .sa-x-labels > span:last-child { text-align: end; }
   .sa-column button { display: none; }
   .sa-inspection { grid-template-columns: 1fr; }
 
@@ -498,6 +506,28 @@
   .seller-overview-metric dd small { font-size: 10px; }
   .sa-plot { grid-template-columns: 27px minmax(0, 1fr); grid-template-rows: auto 140px 24px; }
   .sa-outcomes dt { gap: 5px; font-size: 11px; }
+}
+
+@container seller-overview (max-width: 330px) {
+  .seller-overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  .seller-overview-metric:last-child {
+    grid-column: 1 / -1;
+    border-block-start: 1px solid var(--sa-line);
+    border-inline-start: 0;
+  }
+
+  .seller-overview-metric:last-child dd {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
+
+  .seller-overview-metric:last-child dd small {
+    flex: 1 1 122px;
+    margin: 0;
+  }
 }
 
 @media (pointer: coarse) {

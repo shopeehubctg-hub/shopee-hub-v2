@@ -297,6 +297,7 @@
 }
 
 .fake-seller-analytics-report .fake-seller-hero.dashboard-brand-banner {
+  display: flex;
   flex-wrap: wrap;
   gap: 9px 14px;
   padding: 14px clamp(13px, 2.6vw, 23px);
@@ -329,16 +330,14 @@
 }
 
 .fake-seller-analytics-report .report-context {
-  flex-wrap: wrap;
-  gap: 3px 7px;
+  display: block;
   padding-inline: 1px;
   color: var(--fs-secondary);
   font-size: 11px;
   line-height: 1.4;
 }
 
-.fake-seller-analytics-report .report-context .live-dot { flex-shrink: 0; }
-.fake-seller-analytics-report .report-context b { margin-inline-start: 0; }
+.fake-seller-analytics-report .report-context .live-dot { display: inline-block; }
 
 .fake-seller-analytics-report .protection-expiry {
   border-color: var(--fs-line);
@@ -351,6 +350,7 @@
 }
 
 .fake-seller-analytics-report .protection-expiry-summary > span { color: var(--fs-secondary); }
+.fake-seller-analytics-report .protection-expiry-table { min-width: 0; }
 
 .fake-seller-analytics-report :is(.protection-expiry-action, .protection-related-cases, .protection-listing-row a) {
   color: var(--fs-brand);
@@ -445,6 +445,12 @@
 
 .fake-seller-analytics-report .trademark-settings-header { background: var(--fs-tint); }
 .fake-seller-analytics-report .trademark-settings-header h2 { letter-spacing: -.02em; }
+
+@media (max-width: 520px) {
+  .fake-seller-analytics-report .protection-expiry-table :is(th, td) { padding-inline: 7px; }
+  .fake-seller-analytics-report .protection-expiry-table thead th:nth-child(-n + 2) { width: 36%; }
+  .fake-seller-analytics-report .protection-expiry-table td { font-size: 11px; }
+}
 
 @media (pointer: coarse) {
   .fake-seller-analytics-report :is(.trademark-settings-trigger, .protection-export) { min-height: 44px; }
