@@ -154,11 +154,12 @@
 }
 
 .overview-voucher-month-plot { display: flex; align-items: end; width: clamp(16px, 52%, 48px); }
-.overview-voucher-month-plot i { display: block; width: 100%; border-radius: 5px 5px 0 0; background: var(--overview-blue); opacity: .43; }
-.overview-voucher-chart-body[data-savings="true"] .overview-voucher-month-plot i { background: var(--green); }
+.overview-voucher-month-plot i { display: block; width: 100%; border-radius: 5px 5px 0 0; background: #588ca5; }
+.overview-voucher-chart-body[data-savings="true"] .overview-voucher-month-plot i { background: #579783; }
+.overview-voucher-month[aria-pressed="true"] .overview-voucher-month-plot i { background: var(--overview-blue); }
+.overview-voucher-chart-body[data-savings="true"] .overview-voucher-month[aria-pressed="true"] .overview-voucher-month-plot i { background: var(--green); }
 .overview-voucher-month-plot i[data-value="zero"] { max-width: 7px; min-height: 4px; margin-inline: auto; border-radius: 5px 5px 0 0; }
-.overview-voucher-month-plot i[data-value="missing"] { background: none; border-bottom: 2px dashed var(--overview-muted); }
-.overview-voucher-month[aria-pressed="true"] .overview-voucher-month-plot i { opacity: 1; }
+.overview-voucher-chart-body .overview-voucher-month .overview-voucher-month-plot i[data-value="missing"] { background: transparent; border-bottom: 2px dashed var(--overview-muted); }
 .overview-voucher-month-label { align-self: center; padding: 2px 5px; border-radius: 5px; white-space: nowrap; }
 .overview-voucher-month[aria-pressed="true"] .overview-voucher-month-label { background: var(--overview-wash); color: var(--overview-blue); font-weight: 750; }
 .overview-voucher-month:hover .overview-voucher-month-label { text-decoration: underline; }
@@ -198,4 +199,9 @@
   .overview-voucher-layout { grid-template-columns: minmax(155px, 1fr) minmax(270px, 1.2fr); }
   .overview-voucher-chart { --voucher-plot-height: 144px; }
   .overview-voucher-footer { justify-content: end; }
+}
+
+@media (max-width: 360px) {
+  .overview-flow > .overview-voucher-performance,
+  #overview-sales .overview-analysis > .card.overview-voucher-performance { padding-inline: 10px; }
 }
