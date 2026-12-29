@@ -3,6 +3,7 @@ import test from "node:test";
 import vm from "node:vm";
 import {createRequire} from "node:module";
 import {build} from "esbuild";
+import {PgDialect} from "drizzle-orm/pg-core";
 
 const mocks = {
   "server-only": "",
@@ -26,21 +27,28 @@ function fixture(options={}){
   const results=[
     [{active:true,tenantId:"tenant",role:"superadmin",canOpenDashboardUpload:false,...f.member}],
     [{storeId:"store",name:"Store",status:"active"}],
-    [{id:"published",version:2,sync:"synced",settings:{}}],
+    [f.latest??{id:"published",version:2,sync:"synced",settings:{}}],
+    [{id:"published",version:2}],
   ];
   f.db={
     select:()=>({from:()=>{const chain={innerJoin:()=>chain,where:()=>chain,orderBy:()=>chain,limit:async()=>results[f.reads++]};return chain;}}),
     selectDistinct:()=>({from:()=>({where:async()=>f.prices??[{market:"MY",currency:"MYR"}]})}),
-    execute:async()=>f.receipts??[receipt],
+    execute:async query=>{
+      f.imageQuery=new PgDialect().sqlToQuery(query);
+      return f.receipts??[receipt];
+    },
   };
   const context={fixture:f,module:{exports:{}},exports:{},require:createRequire(import.meta.url),
     Blob,Headers,Request,Response,URLSearchParams,AbortSignal,
     fetch:async()=>{f.assets++;return new Response(f.bytes??pixel,{headers:{"Content-Type":"image/png"}});},
   };
   vm.runInNewContext(bundled.outputFiles[0].text,context);
-  return {f,load:(version="2",market="MY",email="user@example.test",open="")=>context.module.exports.packageThumbnail(
-    new Request("https://stage.example.test"),email,"package-id",new URLSearchParams({version,market,open}),
-  )};
+  return {f,load:(version="2",market="MY",email="user@example.test",open="",kind="package")=>{
+    f.reads=0;
+    return context.module.exports.packageThumbnail(
+      new Request("https://stage.example.test"),email,"package-id",new URLSearchParams({version,market,open,kind}),
+    );
+  }};
 }
 
 test("only current, authorized, single-destination package images get a Drive read",async()=>{
@@ -61,6 +69,22 @@ test("only current, authorized, single-destination package images get a Drive re
   assert.deepEqual(Buffer.from(await result.arrayBuffer()),pixel);
   assert.equal(f.tokens,1);
   assert.equal(f.assets,1);
+});
+
+test("photo lookup scopes fallback to the displayed version, selected market and kind", async () => {
+  const {f,load}=fixture({
+    latest:{id:"pending",version:3,sync:"pending",settings:{}},
+    prices:[{market:"SG",currency:"SGD"}],
+  });
+  assert.equal((await load("3","SG")).status,404);
+  assert.equal((await load("2","SG",undefined,"","other")).status,404);
+  assert.equal((await load("2","SG",undefined,"drive","main")).status,404);
+  assert.equal(f.imageQuery,undefined);
+  assert.equal((await load("2","SG",undefined,"","main")).status,200);
+  assert.deepEqual(f.imageQuery.params,["package-id",2,"published","SG","main","SG","main"]);
+  assert.match(f.imageQuery.sql,/v\.version <= \$2/);
+  assert.match(f.imageQuery.sql,/v\.sheet_sync_status = 'synced'/);
+  assert.match(f.imageQuery.sql,/r\.uploaded_at is not null\s*\)\s*order by v\.version desc\s*limit 1/);
 });
 
 test("proxy rejects incorrect image bytes and streamed downloads at the size limit",async()=>{

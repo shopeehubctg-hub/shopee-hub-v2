@@ -1980,6 +1980,8 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       </div>}
       {canChoosePackageImages && <div className="form-section">
         <PackageImageFields images={packageImages} markets={imageMarkets} packageRequired={packageImageRequired}
+          savedVersion={editingPackageId && editingVersion && !editingDraft
+            ? imageRetry ?? {packageId:editingPackageId,version:editingVersion} : undefined}
           onChange={(kind, file) => setPackageImages(current => ({ ...current, [kind]: file }))}
           onValidationChange={(kind, state) => {
             setImageValidation(current => ({ ...current, [kind]: state }));
@@ -1987,7 +1989,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
           }}
           mizino={imageProjectRequired} project={imageProject}
           onProjectChange={setImageProject} disabled={saving || Boolean(imageRetry)} />
-        {editingPackageId && !editingDraft && <p><small>Selected images upload to Drive when you save changes.</small></p>}
+        {editingPackageId && !editingDraft && <p><small>Saved images carry forward. Select a new image to replace it when you save.</small></p>}
       </div>}
 
       {prefillBatch.length>0&&<section className="calculator-batch-transfer"><div><b>{prefillQueue.length+1} Calculator Packages Remaining</b><span>Non-Campaign and Campaign prices are grouped by package. Save each completed package as a draft to open the next one.</span></div><div className="calculator-batch-list">{groupPrefills(prefillBatch).slice(0,3).map((group,index)=>{const nonCampaign=group.find(item=>item.calculatorSettings.serviceScenario==="Non-Campaign Day")??group[0];const campaign=group.find(item=>item.calculatorSettings.serviceScenario==="Campaign Day")??group[0];return <div className={index===0?"current":""} key={batchIdentity(group[0])}><span>{index===0?"Current":"Queued"}</span><b>{group[0].name}</b><strong><small>Non-Campaign</small>{money(nonCampaign.sellingPrice,"MY")}</strong><strong><small>Campaign</small>{money(campaign.sellingPrice,"MY")}</strong></div>})}{prefillQueue.length>2&&<small>+ {prefillQueue.length-2} more in queue</small>}</div></section>}
