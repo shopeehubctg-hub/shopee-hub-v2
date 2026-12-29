@@ -59,7 +59,6 @@ export function OverviewVoucherPerformance({storeId, refreshKey}: {storeId: stri
       {current?.status === "ready" && <a className="overview-voucher-link" href={`?${reportQuery}`}>
         View Voucher Performance <span aria-hidden="true">›</span>
       </a>}
-      {summary?.partial && <p className="overview-voucher-coverage">Some usage or savings data is incomplete.</p>}
     </div>
   </section>;
 }
