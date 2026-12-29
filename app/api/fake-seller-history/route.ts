@@ -49,8 +49,8 @@ async function loadHistory(requestedStore: string | null) {
   if (!user) return Response.json({ error: "Authentication required" }, { status: 401, headers });
   const target = deploymentTarget();
   if (target === "local") return Response.json({ error: "Report unavailable" }, { status: 404, headers });
-  // Production uses the existing historical case evidence and canonical imported summaries.
-  const hasStoreMappings = target === "staging";
+  // The older monitored-listing ownership tables are installed only on Staging.
+  const hasMonitoredListingOwners = target === "staging";
 
   if (!requestedStore) return Response.json({ error: "Select a store" }, { status: 400, headers });
 
@@ -78,7 +78,7 @@ async function loadHistory(requestedStore: string | null) {
       dbStoreAccessIds(db, member),
       db.select({ id: stores.id, name: stores.name, displayName: stores.displayName, serviceStatus:stores.serviceStatus }).from(stores)
         .where(eq(stores.tenantId, member.tenantId)),
-      hasStoreMappings ? db.execute<FakeSellerOwnership>(sql`
+      hasMonitoredListingOwners ? db.execute<FakeSellerOwnership>(sql`
         select b.brand_name, b.store_id, null::text as canonical_url
         from public.fake_seller_brands b
         join public.stores s on s.id=b.store_id and s.tenant_id=b.tenant_id
@@ -116,7 +116,8 @@ async function loadHistory(requestedStore: string | null) {
     if (summaries.length > maxHistoryRows) return Response.json({ error: "Too many case summaries." }, { status: 422, headers });
     const importedCaseOwners = new Map(summaries.map(item=>[item.caseId,item.storeId]));
     const scopedImportedCases = new Set(summaries.filter(item=>requestedIds.has(item.storeId)).map(item=>item.caseId));
-    const assignments = hasStoreMappings && requestedIds.size ? Array.from(await db.execute<FakeSellerRegistration & {storeId:string}>(sql`
+    // Resolve ownership across the tenant before filtering the viewer's registrations.
+    const assignments = requestedIds.size ? Array.from(await db.execute<FakeSellerRegistration & {storeId:string}>(sql`
       select r.trademark_id as number,r.trademark as mark,r.expiry_date::text as "expiresOn",a.store_id as "storeId"
       from private.active_trademark_store_assignments a
       join lateral (
