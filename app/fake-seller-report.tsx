@@ -14,6 +14,8 @@ const statusTone: Record<string, string> = {
   Approved: "approved", "Partially Approved": "partial", Rejected: "rejected", "Under Review": "review",
 };
 const caseStatuses = brandIpStatuses;
+const casePageSizes = [10, 20, 50, 100] as const;
+const caseNumber = new Intl.NumberFormat("en-MY");
 
 const caseKey = (item: FakeSellerHistoryCase) => JSON.stringify([item.caseId,item.brand,item.storeName]);
 const selectionKey = (item: FakeSellerHistoryCase, link: FakeSellerHistoryLink) => JSON.stringify([caseKey(item),link.url]);
@@ -87,6 +89,8 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [query, setQuery] = useState("");
+  const [casePageSize, setCasePageSize] = useState<number>(casePageSizes[0]);
+  const [casePage, setCasePage] = useState(0);
   const [openCase, setOpenCase] = useState<string | null>(null);
   const [selectedLinks,setSelectedLinks] = useState<Set<string>>(() => new Set());
   const [showTrademarkSettings,setShowTrademarkSettings] = useState(false);
@@ -96,6 +100,7 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
     const abort = new AbortController();
     setReport({ kind: "loading" });
     setOpenCase(null);
+    setCasePage(0);
     setSelectedLinks(new Set());
     void (async () => {
       try {
@@ -138,10 +143,20 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
     status, query,
   });
   const filtered = invalidDates ? [] : results;
-  const defaultOpenCase = listingSearch && filtered.length ? caseKey(filtered[0].item) : "";
+  const lastCasePage = Math.max(0, Math.ceil(filtered.length / casePageSize) - 1);
+  const currentCasePage = Math.min(casePage, lastCasePage);
+  const firstCaseIndex = currentCasePage * casePageSize;
+  const endCaseIndex = Math.min(firstCaseIndex + casePageSize, filtered.length);
+  const pageCases = filtered.slice(firstCaseIndex, endCaseIndex);
+  const defaultOpenCase = listingSearch && pageCases.length ? caseKey(pageCases[0].item) : "";
   const filtersActive = range !== "all" || !!status || !!query.trim();
+  function showCasePage(page: number) {
+    setCasePage(page);
+    setOpenCase(null);
+  }
+
   function clearFilters() {
-    setRange("all"); setFromDate(""); setToDate(""); setStatus(""); setQuery(""); setOpenCase(null);
+    setRange("all"); setFromDate(""); setToDate(""); setStatus(""); setQuery(""); showCasePage(0);
   }
   const visibleKeys=filtered.flatMap(({item,links})=>links.map(link=>selectionKey(item,link)));
   const visibleSelected=visibleKeys.filter(key=>selectedLinks.has(key)).length;
@@ -214,23 +229,23 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
         <div className="protection-list-head">
           <h3>Cases Reported</h3>
           <div className="protection-filters" role="group" aria-label="Case history filters">
-            <select aria-label="Reporting period" value={range} onChange={event => { setRange(event.target.value); setOpenCase(null); }}>
+            <select aria-label="Reporting period" value={range} onChange={event => { setRange(event.target.value); showCasePage(0); }}>
               <option value="all">All Dates</option><option value="7">Latest 7 Days</option>
               <option value="30">Latest 30 Days</option><option value="custom">Custom Range</option>
             </select>
-            <select aria-label="Case status" value={status} onChange={event => { setStatus(event.target.value); setOpenCase(null); }}>
+            <select aria-label="Case status" value={status} onChange={event => { setStatus(event.target.value); showCasePage(0); }}>
               <option value="">All Statuses</option>
               {caseStatuses.map(value => <option key={value}>{value}</option>)}
             </select>
             <input type="search" aria-label="Search case ID, brand, store or listing link" value={query}
-              onChange={event => { setQuery(event.target.value); setOpenCase(null); }}
+              onChange={event => { setQuery(event.target.value); showCasePage(0); }}
               placeholder="Search Case ID, Brand or Listing Link"/>
             {filtersActive && <button type="button" className="protection-filter-clear" onClick={clearFilters}>Clear Filters</button>}
             {range === "custom" && <div className="protection-filter-dates">
               <label>From <input type="date" aria-label="From date" value={fromDate} max={toDate || undefined}
-                onChange={event => { setFromDate(event.target.value); setOpenCase(null); }}/></label>
+                onChange={event => { setFromDate(event.target.value); showCasePage(0); }}/></label>
               <label>To <input type="date" aria-label="To date" value={toDate} min={fromDate || undefined}
-                onChange={event => { setToDate(event.target.value); setOpenCase(null); }}/></label>
+                onChange={event => { setToDate(event.target.value); showCasePage(0); }}/></label>
             </div>}
             {invalidDates && <p className="protection-filter-error" role="alert">From Date must be on or before To Date.</p>}
           </div>
@@ -249,9 +264,9 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
             <th scope="col">Approved Listings</th>
             <th scope="col" className="protection-case-resubmissions">Resubmitted / Rejected</th>
           </tr></thead>
-          {filtered.map(({ item, links }, index) => {
+          {pageCases.map(({ item, links }, index) => {
             const key = caseKey(item);
-            const expandedId = `fake-seller-listings-${index}`;
+            const expandedId = `fake-seller-listings-${firstCaseIndex + index}`;
             const open = key === (openCase ?? defaultOpenCase);
             const {approved, rejected, unknown, sellers, listings} = caseReportCounts(item);
             const followUp = caseResubmissions(item.links);
@@ -354,6 +369,27 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
               : "No cases match these filters." : "No reports available for this store."}
           </td></tr></tbody>}
         </table></div>
+        {filtered.length > 0 && <nav className="protection-case-pagination" aria-label="Cases Reported pagination">
+          <label>Cases per page
+            <select value={casePageSize} onChange={event => {
+              setCasePageSize(Number(event.target.value));
+              showCasePage(0);
+            }}>
+              {casePageSizes.map(size => <option key={size} value={size}>{size}</option>)}
+            </select>
+          </label>
+          <div className="protection-case-page-controls">
+            <span aria-live="polite" aria-atomic="true">
+              {caseNumber.format(firstCaseIndex + 1)}–{caseNumber.format(endCaseIndex)} of {caseNumber.format(filtered.length)}
+            </span>
+            <div className="protection-case-page-buttons">
+              <button type="button" aria-label="Previous page" disabled={currentCasePage === 0}
+                onClick={() => showCasePage(currentCasePage - 1)}><i aria-hidden="true"/></button>
+              <button type="button" aria-label="Next page" disabled={currentCasePage === lastCasePage}
+                onClick={() => showCasePage(currentCasePage + 1)}><i aria-hidden="true"/></button>
+            </div>
+          </div>
+        </nav>}
       </section>
     </>}
   </div>;
