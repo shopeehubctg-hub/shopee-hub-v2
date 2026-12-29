@@ -5,27 +5,28 @@ import "./fake-seller-overview.css";
 
 const number = new Intl.NumberFormat("en-MY");
 const share = new Intl.NumberFormat("en-MY", { style: "percent", maximumFractionDigits: 1 });
-const outcomeLabels = [
+const tierLabels = [
+  { label: "Reported Listings", status: "reported", key: "reported" },
   { label: "Approved", status: "approved", key: "approved" },
   { label: "Rejected", status: "rejected", key: "rejected" },
   { label: "Under Review", status: "review", key: "underReview" },
 ] as const;
-type ListingOutcome = typeof outcomeLabels[number] & { count: number };
 
-function ListingFunnel({ total, outcomes }: { total: number; outcomes: readonly ListingOutcome[] }) {
+function ListingFunnel({ totals }: { totals: NonNullable<ReturnType<typeof reportListingTotals>> }) {
+  const tiers = tierLabels.map(tier => ({ ...tier, count: totals[tier.key] }));
   return <div className="seller-broken-funnel">
-    <svg className="seller-funnel-art" viewBox="0 0 300 240" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-      <path d="M132 26V208" stroke="#c6dce5" strokeDasharray="2 5" vectorEffect="non-scaling-stroke" />
-      {outcomes.map((outcome, index) => {
+    <svg className="seller-funnel-art" viewBox="0 0 300 320" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+      <path d="M132 26V288" stroke="#c6dce5" strokeDasharray="2 5" vectorEffect="non-scaling-stroke" />
+      {tiers.map((tier, index) => {
         const y = 40 + 80 * index;
-        // All tiers use the same scale. The rim is the full width for that outcome.
-        const radius = 120 * outcome.count / total;
+        // The intake uses the full width. Each outcome takes its share of that total.
+        const radius = 120 * tier.count / totals.reported;
         const rimHeight = Math.min(12, radius / 2);
         const baseRadius = radius * .7;
         const left = 132 - radius;
         const right = 132 + radius;
-        const color = `var(--seller-${outcome.status})`;
-        return <g key={outcome.status} data-status={outcome.status}>
+        const color = `var(--seller-${tier.status}, var(--navy))`;
+        return <g key={tier.status} data-status={tier.status}>
           <path d={`M${right + 7} ${y}H300`} stroke={color} strokeOpacity=".7" strokeDasharray="3 4"
             vectorEffect="non-scaling-stroke" />
           {radius > 0 ? <>
@@ -39,11 +40,12 @@ function ListingFunnel({ total, outcomes }: { total: number; outcomes: readonly 
       })}
     </svg>
     <dl className="seller-funnel-callouts">
-      {outcomes.map(outcome => <div key={outcome.status} className="seller-funnel-callout"
-        data-status={outcome.status} data-empty={outcome.count === 0}>
-        <dt><span className="seller-funnel-callout-marker" aria-hidden="true"/><span>{outcome.label}</span></dt>
+      {tiers.map(tier => <div key={tier.status} className="seller-funnel-callout"
+        data-status={tier.status} data-empty={tier.count === 0}>
+        <dt><span className="seller-funnel-callout-marker" aria-hidden="true"/><span>{tier.label}</span></dt>
         <dd className="seller-funnel-callout-values">
-          <strong>{number.format(outcome.count)}</strong><small>{share.format(outcome.count / total)}</small>
+          <strong>{number.format(tier.count)}</strong>
+          {tier.status !== "reported" && <small>{share.format(tier.count / totals.reported)}</small>}
         </dd>
       </div>)}
     </dl>
@@ -58,7 +60,6 @@ export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSel
     : sellers.source === "verified" ? "Verified Unique Shops" : "Unique Shopee Shops";
   const unknownCases = submitted - brandIpStatuses.reduce((total, label) => total + (byStatus.get(label) ?? 0), 0);
   const caseRate = submitted && !unknownCases ? share.format(approvedOrPartial / submitted) : "—";
-  const listingOutcomes = listings ? outcomeLabels.map(outcome => ({ ...outcome, count: listings[outcome.key] })) : [];
 
   return <section className="seller-overview" aria-labelledby="seller-overview-title">
     <header className="seller-insights">
@@ -72,10 +73,6 @@ export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSel
           <p className="seller-chart-subtitle">By Listing Review Status</p>
         </div>
         <dl className="seller-overview-metrics">
-          <div className="seller-overview-metric seller-overview-intake">
-            <dt>Reported Listings</dt>
-            <dd><strong>{listings ? number.format(listings.reported) : "—"}</strong></dd>
-          </div>
           <div className="seller-overview-metric">
             <dt>Cases Submitted</dt>
             <dd><strong>{number.format(submitted)}</strong></dd>
@@ -98,7 +95,7 @@ export function FakeSellerOverview({ cases, filters }: { cases: readonly FakeSel
         </dl>
       </div>
       {listings && listings.reported > 0
-        ? <ListingFunnel total={listings.reported} outcomes={listingOutcomes} />
+        ? <ListingFunnel totals={listings} />
         : <p className="seller-chart-empty" role="status">{submitted === 0 ? "No cases in this view."
           : listings ? "No reported listings in this view." : "Listing totals are unavailable."}</p>}
     </section>

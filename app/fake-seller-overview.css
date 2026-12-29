@@ -1,5 +1,6 @@
 .seller-overview {
   --seller-text-secondary: #566677;
+  --seller-reported: var(--navy);
   --seller-approved: #157752;
   --seller-rejected: #b73735;
   --seller-review: #9b6409;
@@ -98,17 +99,13 @@
   padding: 8px 9px;
 }
 
-.seller-overview-metric:nth-child(even) {
+.seller-overview-metric:nth-child(2) {
   border-inline-start: 1px solid var(--line);
 }
 
-.seller-overview-metric:nth-child(n + 3) {
+.seller-overview-metric:last-child {
+  grid-column: 1 / -1;
   border-block-start: 1px solid var(--line);
-}
-
-.seller-overview-intake {
-  background: #ebf4f8;
-  border-start-start-radius: 9px;
 }
 
 .seller-overview-metric dt,
@@ -134,11 +131,6 @@
   overflow-wrap: anywhere;
 }
 
-.seller-overview-intake dd {
-  color: var(--navy);
-  font-size: clamp(22px, 3cqi, 31px);
-}
-
 .seller-overview-metric dd small {
   display: block;
   margin-block-start: 3px;
@@ -147,15 +139,27 @@
   letter-spacing: 0;
 }
 
+.seller-overview-metric:last-child dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.seller-overview-metric:last-child dd small {
+  flex: 1 1 126px;
+  margin-block-start: 0;
+}
+
 .seller-broken-funnel {
-  --seller-funnel-label-width: clamp(101px, 21cqi, 138px);
+  --seller-funnel-label-width: clamp(116px, 21cqi, 146px);
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--seller-funnel-label-width);
   justify-self: center;
   inline-size: min(100%, 490px);
   min-inline-size: 0;
-  min-block-size: 168px;
+  min-block-size: 192px;
   background: radial-gradient(ellipse 50% 49% at 42% 50%, #f1f8fb, transparent 100%);
 }
 
@@ -171,7 +175,7 @@
 .seller-funnel-callouts {
   display: grid;
   grid-column: 2;
-  grid-template-rows: repeat(3, minmax(56px, 1fr));
+  grid-template-rows: repeat(4, minmax(48px, 1fr));
   min-inline-size: 0;
   margin: 0;
 }
@@ -185,6 +189,7 @@
   padding-inline-start: 7px;
 }
 
+.seller-funnel-callout[data-status="reported"] { --seller-outcome: var(--seller-reported); }
 .seller-funnel-callout[data-status="approved"] { --seller-outcome: var(--seller-approved); }
 .seller-funnel-callout[data-status="rejected"] { --seller-outcome: var(--seller-rejected); }
 .seller-funnel-callout[data-status="review"] { --seller-outcome: var(--seller-review); }
@@ -233,6 +238,10 @@
   letter-spacing: -.03em;
 }
 
+.seller-funnel-callout[data-status="reported"] .seller-funnel-callout-values strong {
+  font-size: clamp(21px, 2.7cqi, 29px);
+}
+
 .seller-funnel-callout-values small {
   color: var(--seller-text-secondary);
   font-size: 11px;
@@ -263,11 +272,31 @@
   }
 
   .seller-broken-funnel {
-    min-block-size: 192px;
+    min-block-size: 208px;
   }
 
   .seller-funnel-callout dt {
     font-size: 13px;
+  }
+}
+
+@container seller-overview (min-width: 900px) {
+  .seller-overview-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .seller-overview-metric:last-child {
+    grid-column: auto;
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--line);
+  }
+
+  .seller-overview-metric:last-child dd {
+    display: block;
+  }
+
+  .seller-overview-metric:last-child dd small {
+    margin-block-start: 3px;
   }
 }
 
@@ -286,11 +315,11 @@
   }
 
   .seller-broken-funnel {
-    min-block-size: 150px;
+    min-block-size: 184px;
   }
 
   .seller-funnel-callouts {
-    grid-template-rows: repeat(3, minmax(50px, 1fr));
+    grid-template-rows: repeat(4, minmax(46px, 1fr));
   }
 
   .seller-insights .protection-filters {
