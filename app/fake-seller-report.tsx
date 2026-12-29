@@ -1,55 +1,336 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { marketDate } from "./markets";
+import { caseReportCounts, caseResubmissionRatio, caseResubmissions, fakeSellerAnnualCases, reportedShop, trademarkExpiry,
+  type FakeSellerHistoryCase, type FakeSellerHistoryLink, type FakeSellerRegistration } from "./fake-seller-history";
+import { FakeSellerOverview } from "./fake-seller-overview";
+import { FakeSellerTrademarkSettings } from "./fake-seller-trademark-settings";
+import { brandIpStatuses } from "./brand-ip-case-import";
+import "./fake-seller-report.css";
 
-export type FakeSellerCase = {
-  caseId: string; store?: string; brand: string; region: string; createdAt: string; updatedAt?: string;
-  status: "Approved" | "Partially Approved" | "Rejected" | "Under Review";
-  sellerCount: number; listingCount: number; approvedListings?: number; ipType?: string; registrationNo?: string;
+const statusTone: Record<string, string> = {
+  Approved: "approved", "Partially Approved": "partial", Rejected: "rejected", "Under Review": "review",
 };
+const caseStatuses = brandIpStatuses;
 
-const portalSnapshot: FakeSellerCase[] = [
-  {caseId:"2152420",store:"SkinDae Official Store",brand:"SkinDae",region:"Malaysia",createdAt:"2026-07-08",updatedAt:"2026-07-09",status:"Approved",sellerCount:1,listingCount:1,approvedListings:1,ipType:"Trademark",registrationNo:"TM2024033727"},
-  {caseId:"2152403",store:"NatureLish Healthcare",brand:"natureLISH",region:"Malaysia",createdAt:"2026-07-08",status:"Approved",sellerCount:1,listingCount:1,approvedListings:1,ipType:"Trademark",registrationNo:"TM2023001826"},
-  {caseId:"2152398",store:"NatureLish Healthcare",brand:"natureLISH",region:"Malaysia",createdAt:"2026-07-08",status:"Partially Approved",sellerCount:1,listingCount:1,approvedListings:0,ipType:"Trademark",registrationNo:"TM2023001826"},
-  {caseId:"2152371",store:"Bonlife Official Store",brand:"Bonlife",region:"Malaysia",createdAt:"2026-07-08",status:"Approved",sellerCount:1,listingCount:1,approvedListings:1,ipType:"Trademark",registrationNo:"2018014574"},
-  {caseId:"2152342",store:"Berlanco Beauty Official",brand:"Berlanco",region:"Malaysia",createdAt:"2026-07-08",status:"Approved",sellerCount:1,listingCount:1,approvedListings:1,ipType:"Trademark",registrationNo:"TM2020029876"},
-  {caseId:"2152273",store:"Mizino Official Store",brand:"Mizino",region:"Malaysia",createdAt:"2026-07-08",status:"Approved",sellerCount:1,listingCount:1,approvedListings:1,ipType:"Trademark",registrationNo:"TM2022029147"},
-  {caseId:"2152232",store:"Mizino Official Store",brand:"Mizino",region:"Malaysia",createdAt:"2026-07-08",status:"Partially Approved",sellerCount:1,listingCount:1,approvedListings:0,ipType:"Trademark",registrationNo:"TM2022029147"},
-  {caseId:"2152224",store:"AgePros By Swissmed",brand:"Swissmed",region:"Malaysia",createdAt:"2026-07-08",status:"Approved",sellerCount:1,listingCount:1,approvedListings:1,ipType:"Trademark",registrationNo:"TM2021012112"},
-  {caseId:"2148715",store:"Petavit Official Store",brand:"Petavit",region:"Malaysia",createdAt:"2026-07-06",status:"Rejected",sellerCount:1,listingCount:1,approvedListings:0,ipType:"Trademark",registrationNo:"TM2021004678"},
-  {caseId:"2136354",store:"NatureLish Healthcare",brand:"natureLISH",region:"Malaysia",createdAt:"2026-06-25",status:"Partially Approved",sellerCount:1,listingCount:1,approvedListings:0,ipType:"Trademark",registrationNo:"TM2023001826"},
-];
-const brandByStore: Record<string,string> = {
-  "SkinDae Official Store":"SkinDae", "SkinDae SG":"SkinDae",
-  "NatureLish Healthcare":"natureLISH", "Naturelish Healthcare Singapore":"natureLISH",
-  "Bonlife Official Store":"Bonlife", "Bonlife SG":"Bonlife",
-  "Berlanco Beauty Official":"Berlanco", "Berlanco SG":"Berlanco",
-  "Mizino Official Store":"Mizino", "Mizino Premium":"Mizino",
-  "AgePros By Swissmed":"Swissmed", "BioTech by Swissmed":"Swissmed",
-  "Petavit Official Store":"Petavit",
-};
-const statusTone: Record<FakeSellerCase["status"], string> = {Approved:"approved","Partially Approved":"partial",Rejected:"rejected","Under Review":"review"};
-function dateLabel(value:string){return new Date(`${value}T00:00:00`).toLocaleDateString("en-MY",{day:"2-digit",month:"short",year:"numeric"})}
+const caseKey = (item: FakeSellerHistoryCase) => JSON.stringify([item.caseId,item.brand,item.storeName]);
+const selectionKey = (item: FakeSellerHistoryCase, link: FakeSellerHistoryLink) => JSON.stringify([caseKey(item),link.url]);
 
-export function FakeSellerReport({storeName,allStores,cases}:{storeName:string;allStores:boolean;cases?:FakeSellerCase[]}){
-  const [status,setStatus]=useState("All"); const [range,setRange]=useState("all"); const [query,setQuery]=useState("");
-  const source=cases?.length?cases:portalSnapshot;
-  const selectedBrand=brandByStore[storeName];
-  const scoped=useMemo(()=>source.filter(item=>allStores||(selectedBrand!=null&&item.brand.toLowerCase()===selectedBrand.toLowerCase())),[source,allStores,selectedBrand]);
-  const latestDate=scoped.reduce((latest,item)=>item.createdAt>latest?item.createdAt:latest,"");
-  const rangeStart=range==="7"&&latestDate?new Date(`${latestDate}T00:00:00`).getTime()-6*86400000:null;
-  const filtered=scoped.filter(item=>(rangeStart==null||new Date(`${item.createdAt}T00:00:00`).getTime()>=rangeStart)&&(status==="All"||item.status===status)&&`${item.caseId} ${item.brand} ${item.store??""}`.toLowerCase().includes(query.toLowerCase()));
-  const casesSubmitted=filtered.length, sellersReported=filtered.reduce((n,x)=>n+x.sellerCount,0), listingsReported=filtered.reduce((n,x)=>n+x.listingCount,0), approvedListings=filtered.reduce((n,x)=>n+(x.approvedListings??0),0);
-  const successfulCases=filtered.filter(x=>x.status==="Approved"||x.status==="Partially Approved").length, successRate=casesSubmitted?Math.round(successfulCases/casesSubmitted*100):0;
-  return <div className="fake-seller-module">
-    <section className="fake-seller-hero"><div><p className="kicker">BRAND PROTECTION</p><h2>Fake Seller Reporting</h2><p>Weekly proof of the sellers and listings reported on behalf of {allStores?"all projects":storeName}.</p></div>{!allStores&&<div className="project-brand"><span>Project brand</span><strong>{selectedBrand??"No brand assigned"}</strong></div>}</section>
-    <div className="report-context"><span className="live-dot"/>Source: Shopee Brand IP Portal · Case and listing-level results <b>{latestDate?`· Latest case ${dateLabel(latestDate)}`:""}</b></div>
-    <section className="metric-grid protection-metrics"><article className="metric"><span>Cases submitted</span><strong>{casesSubmitted}</strong><em>Selected period</em></article><article className="metric"><span>Fake sellers reported</span><strong>{sellersReported}</strong><em>{listingsReported} infringing listings</em></article><article className="metric protection-success"><span>Successful cases</span><strong>{successfulCases}</strong><em>Approved or partially approved</em></article><article className="metric"><span>Success rate</span><strong>{successRate}%</strong><em>{approvedListings} listings approved</em></article></section>
-    <section className="protection-breakdown card"><div><p className="kicker">CASE OUTCOME</p><h3>Enforcement result</h3></div>{["Approved","Partially Approved","Rejected","Under Review"].map(label=>{const resultCases=filtered.filter(x=>x.status===label);const count=resultCases.length;const resultListings=resultCases.reduce((n,x)=>n+(label==="Approved"||label==="Partially Approved"?(x.approvedListings??0):x.listingCount),0);return <div className="outcome" key={label}><span className={`case-status ${statusTone[label as FakeSellerCase["status"]]}`}>{label}</span><b>{resultListings}</b><small>listings · {count} cases</small><i><span style={{width:`${listingsReported?resultListings/listingsReported*100:0}%`}}/></i></div>})}</section>
-    <section className="protection-list"><div className="protection-list-head"><div><p className="kicker">REPORT LOG</p><h3>Cases reported for this project</h3></div><div className="protection-filters"><select aria-label="Reporting period" value={range} onChange={e=>setRange(e.target.value)}><option value="all">All available dates</option><option value="7">Latest 7 days</option></select><select aria-label="Case status" value={status} onChange={e=>setStatus(e.target.value)}><option>All</option><option>Approved</option><option>Partially Approved</option><option>Rejected</option><option>Under Review</option></select><input aria-label="Search cases" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search case or brand"/></div></div>
-      <div className="card table-card"><table className="protection-table"><thead><tr><th>Case ID</th><th>Brand / Project</th><th>Submitted</th><th>Fake sellers</th><th>Listings</th><th>Result</th><th>Approved listings</th><th>IP registration</th></tr></thead><tbody>{filtered.map(item=><tr key={item.caseId}><td><b>#{item.caseId}</b></td><td><b>{item.brand}</b><small>{item.region}</small></td><td>{dateLabel(item.createdAt)}</td><td>{item.sellerCount}</td><td>{item.listingCount}</td><td><span className={`case-status ${statusTone[item.status]}`}>{item.status}</span></td><td>{item.approvedListings??"—"}</td><td><span>{item.ipType??"—"}</span><small>{item.registrationNo??"—"}</small></td></tr>)}{!filtered.length&&<tr><td colSpan={8} className="protection-empty">No cases found for this project and filter.</td></tr>}</tbody></table></div>
-      <p className="report-note">“Fake sellers reported” counts unique seller records inside imported cases. A partially approved case is treated as successful, while enforced listings only count approved listings.</p>
+function ListingsExport({cases,storeId,filename,label}: {
+  cases: {caseId:string;links:FakeSellerHistoryLink[]}[];
+  storeId: string;
+  filename: string;
+  label: string;
+}) {
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [result,setResult]=useState<{csv:string;missing:number;restricted:boolean}>();
+  const download=useRef<HTMLAnchorElement>(null);
+  const controller=useRef<AbortController>(null);
+  const selection=JSON.stringify(cases.flatMap(item=>item.links.map(link=>[item.caseId,link.url])));
+  useEffect(()=>{
+    setResult(undefined);setError("");setBusy(false);
+    return ()=>controller.current?.abort();
+  },[selection,storeId]);
+  useEffect(()=>{
+    if(result) download.current?.click();
+  },[result]);
+
+  async function prepare() {
+    const abort=new AbortController();
+    controller.current=abort;
+    setBusy(true);setError("");
+    try {
+      const response=await fetch("/api/fake-seller-history",{
+        method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",signal:abort.signal,
+        body:`{"storeId":${JSON.stringify(storeId)},"listings":${selection}}`,
+      });
+      const outcome=await response.json();
+      if(!response.ok || typeof outcome.csv!=="string") throw Error(outcome.error??"Could not prepare the CSV.");
+      if(!abort.signal.aborted) setResult(outcome);
+    } catch(error) {
+      if(!abort.signal.aborted) setError(error instanceof Error?error.message:"Could not prepare the CSV.");
+    } finally {
+      if(!abort.signal.aborted) setBusy(false);
+    }
+  }
+  return <>
+    <button type="button" className="protection-export" disabled={!cases.length||busy} onClick={()=>void prepare()}>
+      {busy?"Preparing CSV…":label}
+    </button>
+    {error&&<span className="protection-export-message" role="alert">{error}</span>}
+    {result&&<>
+      <a ref={download} className="protection-export" href={`data:text/csv;charset=utf-8,${encodeURIComponent(result.csv)}`} download={filename}>Download CSV</a>
+      <span className="protection-export-message" role="status">{result.missing>0
+        ? `${result.missing} ${result.missing===1?"listing has":"listings have"} no verified shop name.${result.restricted?" Shopee restricted public lookups.":""}`
+        : "CSV Ready."}</span>
+    </>}
+  </>;
+}
+
+const dateLabel = (value: string) => new Intl.DateTimeFormat("en-MY", {
+  day: "2-digit", month: "short", year: "numeric", timeZone: "UTC",
+}).format(new Date(value + "T00:00:00Z"));
+
+type Report = { kind: "loading" } | { kind: "ready"; cases: FakeSellerHistoryCase[]; assignedRegistrations: FakeSellerRegistration[] } | { kind: "error"; message: string };
+
+export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrademarks, canViewWeeklyListingProgress }: {
+  storeName: string; storeId: string; refreshKey: number; canManageTrademarks: boolean; canViewWeeklyListingProgress: boolean;
+}) {
+  const [report, setReport] = useState<Report>({ kind: "loading" });
+  const [retry, setRetry] = useState(0);
+  const [status, setStatus] = useState("");
+  const [range, setRange] = useState("7");
+  const [fromDate, setFromDate] = useState("");
+  const [query, setQuery] = useState("");
+  const [openCase, setOpenCase] = useState("");
+  const [selectedLinks,setSelectedLinks] = useState<Set<string>>(() => new Set());
+  const [showTrademarkSettings,setShowTrademarkSettings] = useState(false);
+
+  useEffect(() => {
+    if (!storeId) return;
+    const abort = new AbortController();
+    setReport({ kind: "loading" });
+    setOpenCase("");
+    setSelectedLinks(new Set());
+    void (async () => {
+      try {
+        const params = new URLSearchParams({ storeId });
+        const response = await fetch("/api/fake-seller-history?" + params, { cache: "no-store", signal: abort.signal });
+        if (response.status === 401 || response.status === 403) {
+          if (!abort.signal.aborted) setReport({ kind: "error", message: "You do not have access to this report." });
+          return;
+        }
+        if (response.status === 422) {
+          if (!abort.signal.aborted) setReport({ kind: "error", message: "Too many records. Select an individual store." });
+          return;
+        }
+        if (!response.ok) throw Error("Report unavailable");
+        const data: { cases: FakeSellerHistoryCase[]; assignedRegistrations?: FakeSellerRegistration[] } = await response.json();
+        if (!Array.isArray(data.cases)) throw Error("Invalid report");
+        if (!abort.signal.aborted) {
+          setReport({ kind: "ready", cases: data.cases, assignedRegistrations: data.assignedRegistrations ?? [] });
+        }
+      } catch {
+        if (!abort.signal.aborted) setReport({ kind: "error", message: "Fake Seller Reports could not load." });
+      }
+    })();
+    return () => abort.abort();
+  }, [storeId, refreshKey, retry]);
+
+  if (!storeId) return <p className="card" role="status">Select a store to view Fake Seller Reports.</p>;
+
+  const cases = report.kind === "ready" ? report.cases : [];
+  const latestDate = cases.reduce((latest, item) => item.createdOn && item.createdOn > latest ? item.createdOn : latest, "");
+  const rangeStart = range === "since" && fromDate ? Date.parse(fromDate)
+    : latestDate ? Date.parse(latestDate) - (range === "30" ? 29 : 6) * 86_400_000 : null;
+  const text = query.trim().toLowerCase();
+  const filtered = cases.filter(item => (!status || item.status === status) &&
+    rangeStart !== null && item.createdOn !== null && Date.parse(item.createdOn) >= rangeStart &&
+    `${item.caseId} ${item.brand} ${item.storeName ?? ""}`.toLowerCase().includes(text));
+  const visibleKeys=filtered.flatMap(item=>item.links.map(link=>selectionKey(item,link)));
+  const visibleSelected=visibleKeys.filter(key=>selectedLinks.has(key)).length;
+  const selectedCases=cases.flatMap(item=>{
+    const links=item.links.filter(link=>selectedLinks.has(selectionKey(item,link)));
+    return links.length?[{caseId:item.caseId,links}]:[];
+  });
+  const selectKeys = (keys: readonly string[], checked: boolean) => setSelectedLinks(current=>{
+    const next = new Set(current);
+    for (const key of keys) {
+      if (checked) next.add(key); else next.delete(key);
+    }
+    return next;
+  });
+  const today = marketDate("MY");
+  const year = today.slice(0, 4);
+  const annual = fakeSellerAnnualCases(cases, year);
+  const recordedDates = annual.first && annual.last ? annual.first === annual.last ? dateLabel(annual.first)
+    : dateLabel(annual.first) + " – " + dateLabel(annual.last) : undefined;
+  const assignedRegistrations = report.kind==="ready"?report.assignedRegistrations:[];
+  const registrations = [...new Map([...cases.flatMap(item => item.registrations),...assignedRegistrations].map(reg => [reg.number,reg])).values()]
+    .sort((a,b) => (a.expiresOn ?? "9999-12-31").localeCompare(b.expiresOn ?? "9999-12-31"));
+  const datedRegistrations = registrations.flatMap(reg => reg.expiresOn
+    ? [{...reg,expiresOn:reg.expiresOn,...trademarkExpiry(reg.expiresOn,today)}] : []);
+  const expiring = datedRegistrations.filter(reg => reg.status !== "scheduled");
+  const nextExpiry = datedRegistrations.find(reg => reg.status === "scheduled");
+
+  return <div className="fake-seller-module fake-seller-analytics-report">
+    <section className="fake-seller-hero dashboard-brand-banner">
+      <div><p className="kicker">BRAND PROTECTION</p><h2>Fake Seller Reporting</h2><p>{storeName} · Shopee Malaysia</p></div>
+      {canManageTrademarks&&<button type="button" className="trademark-settings-trigger"
+        onClick={()=>setShowTrademarkSettings(true)}>Trademark Settings</button>}
     </section>
-  </div>
+    {showTrademarkSettings&&canManageTrademarks&&<FakeSellerTrademarkSettings allStores={storeId==="all"}
+      onClose={()=>setShowTrademarkSettings(false)} onSaved={()=>setRetry(value=>value+1)}/>}
+    {report.kind === "loading" && <p className="card protection-empty" role="status">Loading reports…</p>}
+    {report.kind === "error" && <div className="card protection-empty" role="alert">
+      <p>{report.message}</p><button type="button" onClick={() => setRetry(value => value + 1)}>Retry</button>
+    </div>}
+    {report.kind === "ready" && <>
+      <div className="report-context">
+        <span className="live-dot"/>Source: Shopee Brand IP Portal · Case and listing records
+        {latestDate && <b>· Latest case {dateLabel(latestDate)}</b>}
+      </div>
+      {datedRegistrations.length > 0 && <section className="protection-expiry" aria-label="Trademark Expiry">
+        {expiring.length > 0 && <ul className="protection-expiry-alerts">{expiring.map(reg => <li key={reg.number} className="protection-expiry-alert" data-status={reg.status}>
+          <strong>{reg.status === "expired" ? "Expired" : reg.status === "today" ? "Expires Today" : `Expires in ${reg.days} ${reg.days === 1 ? "Day" : "Days"}`}</strong>
+          <span>{reg.mark} · {reg.number} · {dateLabel(reg.expiresOn)}</span>
+        </li>)}</ul>}
+        <details>
+          <summary>
+            <span className="protection-expiry-summary">
+              <strong>{nextExpiry ? "Next Trademark Expiry" : "Trademark Expiry"}</strong>
+              {nextExpiry && <span>{nextExpiry.mark} · <time dateTime={nextExpiry.expiresOn}>{dateLabel(nextExpiry.expiresOn)}</time></span>}
+            </span>
+            <span className="protection-expiry-action"><span className="expiry-open-label">View All</span><span className="expiry-close-label">Hide List</span><i aria-hidden="true"/></span>
+          </summary>
+          <table className="protection-expiry-table">
+            <thead><tr><th scope="col">Trademark</th><th scope="col">Registration No.</th><th scope="col">Expiry Date</th></tr></thead>
+            <tbody>{datedRegistrations.map(reg => <tr key={reg.number}>
+              <th scope="row">{reg.mark}</th><td>{reg.number}</td><td><time dateTime={reg.expiresOn}>{dateLabel(reg.expiresOn)}</time></td>
+            </tr>)}</tbody>
+          </table>
+        </details>
+      </section>}
+      <FakeSellerOverview cases={annual.cases} year={year} recordedDates={recordedDates}
+        canViewWeeklyListingProgress={canViewWeeklyListingProgress} />
+      <section className="protection-list">
+        <div className="protection-list-head">
+          <h3>Cases Reported</h3>
+          <div className="protection-filters" role="group" aria-label="Case history filters">
+            <select aria-label="Reporting period" value={range} onChange={event => setRange(event.target.value)}>
+              <option value="7">Latest 7 Days</option><option value="30">Latest 30 Days</option><option value="since">From Date</option>
+            </select>
+            {range === "since" && <input type="date" aria-label="Cases created on or after"
+              value={fromDate} onChange={event => setFromDate(event.target.value)}/>}
+            <select aria-label="Case status" value={status} onChange={event => setStatus(event.target.value)}>
+              <option value="">All Statuses</option>
+              {caseStatuses.map(value => <option key={value}>{value}</option>)}
+            </select>
+            <input type="search" aria-label="Search case, brand or store" value={query} onChange={event => setQuery(event.target.value)}
+              placeholder="Search case, brand or store"/>
+          </div>
+        </div>
+        {filtered.length>0&&<div className="protection-bulk-toolbar">
+          <label><input type="checkbox" checked={visibleKeys.length>0&&visibleSelected===visibleKeys.length}
+            ref={node=>{if(node)node.indeterminate=visibleSelected>0&&visibleSelected<visibleKeys.length;}}
+            onChange={event=>selectKeys(visibleKeys,event.target.checked)}/> Select All Cases</label>
+          <span aria-live="polite">{selectedLinks.size} Listings Selected{selectedCases.length>0&&` Across ${selectedCases.length} Cases`}</span>
+          <ListingsExport cases={selectedCases} storeId={storeId} filename="fake-seller-selected-listings.csv" label="Export Selected CSV"/>
+        </div>}
+        <div className="card table-card" role="region" aria-label="Fake Seller Case History" tabIndex={0}><table className="protection-table">
+          <colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
+          <thead className="protection-main-head"><tr><th scope="col" colSpan={2}>Case ID</th><th scope="col" colSpan={2}>Brand / Project</th><th scope="col">Submitted</th>
+            <th scope="col">Fake Sellers</th><th scope="col">Listings</th><th scope="col">Result</th>
+            <th scope="col">Approved Listings</th>
+            <th scope="col" className="protection-case-resubmissions">Resubmitted / Rejected</th>
+          </tr></thead>
+          {filtered.map((item, index) => {
+            const key = caseKey(item);
+            const expandedId = `fake-seller-listings-${index}`;
+            const open = key === openCase;
+            const {approved, rejected, unknown, sellers, listings} = caseReportCounts(item);
+            const followUp = caseResubmissions(item.links);
+            const resubmissions = caseResubmissionRatio(item.links, rejected, unknown, followUp.resubmittedListings);
+            const selected = item.links.filter(link => selectedLinks.has(selectionKey(item,link)));
+            const selectCase = (checked:boolean) => selectKeys(item.links.map(link=>selectionKey(item,link)),checked);
+            const listingGroups=open ? [
+              {key:"success",label:"Success Appeal",links:item.links.filter(link=>link.appeal==="success")},
+              {key:"resubmitted",label:"Resubmitted",links:item.links.filter(link=>link.appeal==="resubmitted")},
+              {key:"other",label:"Other Listings",links:item.links.filter(link=>!link.appeal)},
+            ].filter(group=>group.links.length) : [];
+            return <Fragment key={key}>
+              <tbody><tr className={`protection-case-row${open ? " protection-case-open" : ""}`}>
+                <td colSpan={2}><div className="protection-case-id">
+                  {item.links.length > 0 && <><input type="checkbox" aria-label={`Select All Listings for Case ${item.caseId}`}
+                    checked={selected.length===item.links.length}
+                    ref={node=>{if(node)node.indeterminate=selected.length>0&&selected.length<item.links.length;}}
+                    onChange={event=>selectCase(event.target.checked)}/>
+                  <button type="button" className="protection-case-toggle" aria-expanded={open} aria-controls={expandedId}
+                    aria-label={`${open ? "Collapse" : "Expand"} Case ${item.caseId} Listings`}
+                    onClick={() => setOpenCase(open ? "" : key)}>
+                    <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+                  </button></>}
+                  <b>#{item.caseId}</b>
+                </div></td>
+                <td colSpan={2}><b>{item.brand}</b><small>{item.storeName ?? "Store Unassigned"}</small></td>
+                <td>{item.createdOn ? dateLabel(item.createdOn) : "—"}</td>
+                <td className="protection-case-count">{sellers ?? "—"}</td>
+                <td className="protection-case-count">{listings}</td>
+                <td>
+                  <div className="protection-case-status">
+                    <span className={`case-status ${statusTone[item.status ?? ""] ?? "review"}`}>{item.status ?? "Unavailable"}</span>
+                  </div>
+                  {item.observedOn && <small>Checked {dateLabel(item.observedOn)}</small>}
+                </td>
+                <td className="protection-case-count">
+                  {unknown === listings ? "—" : unknown ? `${approved} Confirmed` : `${approved} / ${listings}`}
+                  {unknown > 0 && <small className="protection-listing-unknown">{unknown} Awaiting Status</small>}
+                </td>
+                <td className="protection-case-resubmissions" aria-label={resubmissions.description} title={resubmissions.description}>
+                  {resubmissions.label}
+                  {resubmissions.note && <small>{resubmissions.note}</small>}
+                </td>
+              </tr></tbody>
+              <tbody id={expandedId} className="protection-expanded" aria-label={`Case ${item.caseId} Listings`} hidden={!open}>
+                {open && <>
+                  <tr className="protection-detail-toolbar"><td colSpan={10}>
+                    <div>
+                      <label><input type="checkbox" checked={selected.length === item.links.length && item.links.length > 0}
+                        ref={node => {if (node) node.indeterminate = selected.length > 0 && selected.length < item.links.length;}}
+                        onChange={event => selectCase(event.target.checked)}/> Select All</label>
+                      <span>{selected.length} of {item.links.length} Selected</span>
+                      <ListingsExport cases={selected.length ? [{caseId:item.caseId,links:selected}] : []} storeId={storeId}
+                        filename={`fake-seller-case-${item.caseId}-listings.csv`} label="Export CSV"/>
+                    </div>
+                    {(followUp.later.length > 0 || followUp.earlier.length > 0) && <div className="protection-related-cases">
+                      {followUp.later.length > 0 && <span><b>Later Cases</b> {followUp.later.map(id=>`#${id}`).join(", ")}</span>}
+                      {followUp.earlier.length > 0 && <span><b>Resubmitted From</b> {followUp.earlier.map(id=>`#${id}`).join(", ")}</span>}
+                    </div>}
+                  </td></tr>
+                  <tr className="protection-detail-labels"><th scope="col">Select</th>
+                    <th scope="col" colSpan={2}>Shop ID</th><th scope="col">Product ID</th><th scope="col" colSpan={3}>Listing Link</th>
+                    <th scope="col" colSpan={2}>Review Status</th><th scope="col">Shop Link</th></tr>
+                  {listingGroups.map(group=><Fragment key={group.key}>
+                    {(group.key!=="other"||listingGroups.length>1)&&<tr className="protection-listing-group" data-group={group.key}>
+                      <th colSpan={10}>
+                        <span title={group.key==="success"?"The same listing was approved in a later Shopee report."
+                          :group.key==="resubmitted"?"The same listing appears in a later report, with no confirmed later approval.":undefined}>
+                          {group.label}
+                        </span>
+                        <small>{group.links.length} {group.links.length===1?"listing":"listings"}</small>
+                      </th>
+                    </tr>}
+                    {group.links.map((link,index) => {
+                      const shop = reportedShop(link.url);
+                      const review = link.reviewStatus === "Approved" || link.reviewStatus === "Rejected"
+                        ? link.reviewStatus : "Under Review";
+                      return <tr className="protection-listing-row" key={link.url}>
+                        <td><input type="checkbox" aria-label={`Select Listing ${link.productId ?? index+1}`}
+                          checked={selectedLinks.has(selectionKey(item,link))}
+                          onChange={event=>selectKeys([selectionKey(item,link)],event.target.checked)}/></td>
+                        <td colSpan={2}>{link.shopId ?? "—"}</td><td>{link.productId ?? "—"}</td>
+                        <td colSpan={3}><a className="protection-listing-link" href={link.url} target="_blank" rel="noopener noreferrer">{link.url}</a></td>
+                        <td colSpan={2}><div className="protection-case-status">
+                          <span className={`case-status ${statusTone[review] ?? "review"}`}>{review}</span>
+                          {review === "Rejected" && !!link.laterCaseIds?.length && <span className="case-follow-up matched"
+                            title={`Later cases ${link.laterCaseIds.map(id=>`#${id}`).join(", ")}`}>Resubmitted</span>}
+                        </div></td>
+                        <td>{shop ? <a href={shop.href} target="_blank" rel="noopener noreferrer"
+                          aria-label={`Open Shopee Shop ${shop.id}`}>Open Shop ↗</a> : "—"}</td>
+                      </tr>;
+                    })}
+                  </Fragment>)}
+                </>}
+              </tbody>
+            </Fragment>;
+          })}
+          {!filtered.length && <tbody><tr><td colSpan={10} className="protection-empty">
+            {cases.length ? "No cases match these filters." : "No reports available for this store."}
+          </td></tr></tbody>}
+        </table></div>
+      </section>
+    </>}
+  </div>;
 }
