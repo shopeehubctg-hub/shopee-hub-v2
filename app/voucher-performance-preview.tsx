@@ -216,10 +216,10 @@ export function VoucherPerformancePreview({refreshKey}: {refreshKey: number}) {
         <header className="voucher-preview-panel-head">
           <div>
             <h2 id="voucher-preview-detail-title">{upcomingOnly ? "Upcoming Vouchers" : selectedMonth && `${monthName(selectedMonth.month)} Vouchers`}</h2>
-            <p>{count(matchingVouchers.length)} {matchingVouchers.length === 1 ? "offer" : "offers"}
+            {(!upcomingOnly || monthVouchers.length > 0) && <p>{count(matchingVouchers.length)} {matchingVouchers.length === 1 ? "offer" : "offers"}
               {upcomingOnly ? ` · ${count(knownTotal(matchingVouchers.map(voucher => voucher.issued)))} allocated` : selectedMonth &&
                 ` · ${money(selectedMonth.issuedValueCents)} total voucher value · ${savings(selectedMonth.savingsHalfCents)} estimated savings`}
-            </p>
+            </p>}
           </div>
           {monthVouchers.length > 0 && <input className="voucher-preview-search" type="search" value={voucherQuery}
             aria-label={store === "all" ? "Search voucher name, code or store" : "Search voucher name or code"}

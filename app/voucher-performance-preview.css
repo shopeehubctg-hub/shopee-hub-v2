@@ -321,6 +321,7 @@
   overflow-wrap: anywhere;
 }
 .voucher-preview-table tr > :last-child { padding-inline-end: 16px; }
+.voucher-preview-table tbody th { background: transparent; color: var(--ink); text-transform: none; }
 .voucher-preview-table tbody td { white-space: nowrap; }
 .voucher-preview-table tbody small {
   display: block;
