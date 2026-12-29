@@ -31,10 +31,10 @@
 .portal-account-trigger {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 7px;
   width: 100%;
   min-height: 44px;
-  padding: 5px 7px;
+  padding: 5px 6px;
   border: 0;
   border-radius: 7px;
   background: transparent;
