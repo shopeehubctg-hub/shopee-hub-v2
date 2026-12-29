@@ -152,7 +152,7 @@
 }
 
 .seller-broken-funnel {
-  --seller-funnel-label-width: clamp(116px, 21cqi, 146px);
+  --seller-funnel-label-width: clamp(126px, 21cqi, 146px);
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--seller-funnel-label-width);
