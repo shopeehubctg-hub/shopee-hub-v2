@@ -19,7 +19,7 @@ export async function GET(){
     }) : [];
   return Response.json({features:rows.filter(row=>ALL_PERMISSION_IDS.includes(row.module_id as never)
     &&row.module_id!=='overview_leaderboard_all_stores'&&(!scopedModules.has(row.module_id)||effective.includes(row.module_id))
-    &&(row.module_id!==voucherModule||deploymentTarget()==='staging'))
+    &&(row.module_id!==voucherModule||deploymentTarget()!=='local'))
     .map(row=>({id:row.id,moduleId:row.module_id,label:labels.get(row.module_id)??row.module_id,grantedAt:row.granted_at}))},{headers:{'Cache-Control':'private, no-store'}});
 }
 export async function PATCH(request:Request){if(!samePermissionOrigin(request))return Response.json({error:'Reload the dashboard before continuing'},{status:403});const current=await member();if(!current)return Response.json({error:'Authentication required'},{status:401});const body=await request.json().catch(()=>null)as{ids?:unknown}|null;if(!Array.isArray(body?.ids)||body.ids.length<1||body.ids.length>20||!body.ids.every(id=>Number.isSafeInteger(id)&&Number(id)>0))return Response.json({error:'Choose valid notifications'},{status:400});const result=await supabaseRest<{acknowledged:number}>('rpc/ack_feature_grant_notifications',{method:'POST',body:JSON.stringify({p_tenant:current.tenant_id,p_user_id:current.id,p_ids:body.ids})});return Response.json(result,{headers:{'Cache-Control':'private, no-store'}});}

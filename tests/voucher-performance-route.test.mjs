@@ -57,7 +57,7 @@ beforeEach(() => {
       if (url.pathname === "/customer_users") return [this.membership];
       if (url.pathname === "/tenants") {
         assert.equal(params.get("id"), "eq.test-tenant");
-        return [{active: this.activeTenant}];
+        return [{active: this.activeTenant,voucher_performance_default: this.tenantVoucherDefault === true}];
       }
       if (url.pathname === "/stores") {
         assert.equal(params.get("tenant_id"), "eq.test-tenant");
@@ -70,8 +70,7 @@ beforeEach(() => {
         assert.equal(params.get("enabled"), "eq.true");
         return this.grants;
       }
-      if (url.pathname === "/tenant_module_permissions") return this.tenantVoucherDefault
-        ? [{module_id:"overview_voucher_performance",enabled:true}] : [];
+      if (url.pathname === "/tenant_module_permissions") return [];
       if (url.pathname === "/user_module_permissions") return this.moduleAccess ? [{module_id: "overview", enabled: true}] : [];
       if (url.pathname.startsWith("/voucher_performance_")) {
         assert.equal(params.get("tenant_id"), "eq.test-tenant");
@@ -206,13 +205,15 @@ test("upcoming vouchers use the latest claim start independently of issuance mon
   assert.equal(buildReport(start).upcoming.length,0);
 });
 
-test("Production, inactive tenants and unsigned requests cannot access the report", async () => {
+test("Production serves the same authorized report, and rejects inactive tenants or unsigned requests", async () => {
   assert.equal((await request("period=bad")).status, 400);
+  fixture.target = "production";
+  assert.equal((await request()).status, 200);
   fixture.activeTenant = false;
   assert.equal((await request()).status, 403);
   fixture.actor = null;
   assert.equal((await request()).status, 401);
-  fixture.target = "production";
-  fixture.read = () => assert.fail("Production accessed preview data");
+  fixture.target = "local";
+  fixture.read = () => assert.fail("Local deployment attempted to access deployed voucher data");
   assert.equal((await request()).status, 404);
 });

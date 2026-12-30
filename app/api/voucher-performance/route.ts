@@ -37,7 +37,7 @@ const malaysiaMonth = new Intl.DateTimeFormat("en-CA", {year: "numeric", month: 
 
 export async function GET(request: Request) {
   try {
-    if (assertDeploymentIsolation() !== "staging") return response({error: "Report unavailable."}, 404);
+    if (assertDeploymentIsolation() === "local") return response({error: "Report unavailable."}, 404);
     const actor = await getChatGPTUser();
     if (!actor) return response({error: "Sign in to view this report."}, 401);
 
@@ -55,7 +55,7 @@ export async function GET(request: Request) {
     if (!member?.active) return accessDenied();
     const tenant = "eq." + member.tenant_id;
     const [[workspace], assignedIds, stores, grants, tenantModules, userModules] = await Promise.all([
-      supabaseRest<{active: boolean}[]>("tenants?" + new URLSearchParams({select: "active", id: tenant, limit: "1"})),
+      supabaseRest<{active: boolean; voucher_performance_default: boolean}[]>("tenants?" + new URLSearchParams({select: "active,voucher_performance_default", id: tenant, limit: "1"})),
       restStoreAccessIds(member),
       supabaseRest<Store[]>("stores?" + new URLSearchParams({select: "id,name,display_name,service_status_version",
         tenant_id: tenant, platform: 'in.(Shopee,"Shopee MY")', service_status: "eq.active", order: "name.asc"})),
@@ -69,7 +69,7 @@ export async function GET(request: Request) {
         "user_module_permissions?" + new URLSearchParams({select: "module_id,enabled,additive_grant", user_id: "eq." + member.id}),
       ),
     ]);
-    if (!workspace?.active || !effectivePermissionModules(member,tenantModules,userModules).includes(OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id))
+    if (!workspace?.active || !effectivePermissionModules(member,tenantModules,userModules,workspace.voucher_performance_default).includes(OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id))
       return accessDenied();
 
     const currentGrants = new Set(grants.map(grant => JSON.stringify([canonicalStoreId(grant.store_id), grant.service_access_version])));

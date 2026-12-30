@@ -158,7 +158,7 @@ export default function Home() {
   );
   const allowedSections = shellData?.access?.enabledModules ?? [];
   const canOpenOverview = allowedSections.includes("overview");
-  const canViewVoucherPreview = shellData?.environment === "staging" && canOpenOverview
+  const canViewVoucherPreview = (shellData?.environment === "staging" || shellData?.environment === "production") && canOpenOverview
     && allowedSections.includes(OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id);
   const fallbackSection = allowedSections[0];
   const canViewRequestedSection = requestedSection === VOUCHER_PREVIEW_SECTION ? canViewVoucherPreview

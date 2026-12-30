@@ -31,7 +31,7 @@ beforeEach(()=>{
     };
     const requestedUserIds = params.get("user_id")?.match(/^in\.\((.*)\)$/)?.[1].split(",").map(Number);
     if(path.startsWith('customer_users?')){const email=path.match(/&email=eq\.([^&]+)/)?.[1];return email?state.users.filter(u=>u.email===decodeURIComponent(email)):page(state.users);}
-    if(path.startsWith('tenants?'))return [{active:state.tenantActive}];
+    if(path.startsWith('tenants?'))return [{active:state.tenantActive,voucher_performance_default:state.voucherDefault===true}];
     if(path.startsWith('tenant_module_permissions?'))return ['overview','design','calculator','packages','advertising','orders','health','protection','actions','live_calendar'].map(module_id=>({module_id,enabled:state.modules.includes(module_id)}));
     if(path.startsWith('user_module_permissions?')){
       const id=Number(path.match(/&user_id=eq\.(\d+)/)?.[1]);
@@ -56,9 +56,9 @@ test('Super Admin can see the independent switch without adding a default client
   assert.deepEqual(data.clientDefaults,state.modules);assert.equal(data.clientDefaults.includes('permission_settings'),false);assert.equal(data.users.find(u=>u.id===3).permissionsVersion,0);
 });
 
-test('Voucher Performance is a Staging-only per-user setting saved through the atomic Overview RPC', async () => {
+test('Voucher Performance uses the canonical tenant default and the atomic per-user Overview RPC in Production', async () => {
   const prior = process.env.DASHBOARD_ENVIRONMENT;
-  process.env.DASHBOARD_ENVIRONMENT = 'staging';
+  process.env.DASHBOARD_ENVIRONMENT = 'production';
   try {
     state.users.forEach(user => { user.can_view_voucher_performance = false; user.voucher_performance_override = null; });
     state.modules.push('overview');
@@ -69,6 +69,10 @@ test('Voucher Performance is a Staging-only per-user setting saved through the a
     assert.equal(settings.access.canConfigureVoucherPerformance, true);
     assert.equal(settings.clientDefaults.includes('overview_voucher_performance'), false);
     assert.equal(settings.users.find(user=>user.id===3).enabledModules.includes('overview_voucher_performance'), false);
+    state.voucherDefault=true;
+    const inheritedSettings=await (await GET()).json();
+    assert.equal(inheritedSettings.clientDefaults.includes('overview_voucher_performance'),true);
+    assert.equal(inheritedSettings.users.find(user=>user.id===3).enabledModules.includes('overview_voucher_performance'),false);
     assert.equal((await PATCH(request({...payload, overviewSections:{voucherPerformance:'true'}}))).status, 400);
     globalThis.__permissionActor={email:'delegate@test.local'};
     assert.equal((await PATCH(request({...payload, overviewSections:{voucherPerformance:true}}))).status, 403);
@@ -78,7 +82,7 @@ test('Voucher Performance is a Staging-only per-user setting saved through the a
     assert.equal(state.writes[0].path,'rpc/save_user_access_with_overview_sections');
     assert.deepEqual(state.writes[0].body.p_sections,{voucherPerformance:true});
     assert.deepEqual(state.writes[0].body.p_payload.enabledModules,['overview']);
-    process.env.DASHBOARD_ENVIRONMENT = 'production';
+    process.env.DASHBOARD_ENVIRONMENT = 'local';
     assert.equal((await PATCH(request({...payload, overviewSections:{voucherPerformance:true}}))).status, 400);
   } finally {
     if (prior === undefined) delete process.env.DASHBOARD_ENVIRONMENT;
