@@ -1,9 +1,9 @@
-import { CLIENT_DEFAULT_MODULE_IDS, OVERVIEW_SECTION_MODULES, isClientDefaultEnabled } from "../../../module-permissions";
+import { CLIENT_DEFAULT_MODULE_IDS, OVERVIEW_SECTION_MODULES, OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION, explicitVoucherPermission, isClientDefaultEnabled } from "../../../module-permissions";
 import { canonicalStoreId } from "../../../live-calendar-model";
 import { supabaseRest } from "../../../supabase-rest";
 import { supabaseConfig } from "../../../supabase-rest";
 import { randomBytes } from "node:crypto";
-import { permissionManagement, permissionSaveError, manageablePermissionUser, effectivePermissionModules, type PermissionContext, type PermissionMember } from "../../../permission-management";
+import { permissionManagement, permissionSaveError, manageablePermissionUser, effectivePermissionModules, supportsVoucherPermissionSettings, type PermissionContext, type PermissionMember } from "../../../permission-management";
 import { storeDetails, storeDirectory } from "../../../store-directory";
 import { malaysiaDate } from "../../../account-ledger";
 import { accountAccessGranted } from "../../../account-security-server";
@@ -106,13 +106,16 @@ async function portalUsers(auth: PermissionContext){
     ),
   ]);
   const configured = new Map(tenantModules.map(row => [row.module_id, row.enabled]));
-  const clientDefaults = CLIENT_DEFAULT_MODULE_IDS.filter(id => isClientDefaultEnabled(id, configured));
+  configured.set(OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id,auth.voucherPerformanceDefault);
+  const canConfigureVoucherPerformance = auth.isSuperAdmin && supportsVoucherPermissionSettings(auth.member);
+  const defaultIds = canConfigureVoucherPerformance ? [...CLIENT_DEFAULT_MODULE_IDS, OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id] : CLIENT_DEFAULT_MODULE_IDS;
+  const clientDefaults = defaultIds.filter(id => isClientDefaultEnabled(id, configured));
   const allowedStores=tenantStores.filter(store=>auth.storeIds.includes(store.id));
   const exposedUsers=users.flatMap(user=>{
     const rows=moduleRows.filter(row=>row.user_id===user.id);
     const delegated=user.can_manage_permissions===true;
     const storeIds=user.store_access_mode==="selected"?[...new Set(storeRows.filter(row=>row.user_id===user.id).map(row=>canonicalStoreId(row.store_id)))].filter(id=>tenantStores.some(store=>store.id===id)):tenantStores.map(store=>store.id);
-    const enabledModules=effectivePermissionModules(user,tenantModules,rows);
+    const enabledModules=effectivePermissionModules(user,tenantModules,rows,auth.voucherPerformanceDefault);
     const editable=manageablePermissionUser(auth,user,storeIds,delegated)
       && (auth.isSuperAdmin||enabledModules.every(id=>auth.grantableModules.includes(id)));
     if(!auth.isSuperAdmin&&!editable)return [];
@@ -122,11 +125,13 @@ async function portalUsers(auth: PermissionContext){
       hasExplicitStoreHealth:rows.some(row=>row.module_id==="health"&&row.enabled&&row.additive_grant),
       canOpenDashboardUpload:user.role==="manager"&&user.can_open_dashboard_upload===true,
       canViewNotificationCenter:user.can_view_notification_center,
+      ...(canConfigureVoucherPerformance ? {voucherPerformanceOverride:explicitVoucherPermission(user.can_view_voucher_performance,user.voucher_performance_override)} : {}),
       permissionsVersion:user.permissions_version}];
   });
   return{stores:allowedStores,accountRegisteredNamesAvailable:accountReadable&&registeredNamesAvailable===true,accountSettingsAvailable:accountReadable&&accountStatus.available&&storeSetupAvailable===true,
     clientDefaults,users:exposedUsers,access:{isSuperAdmin:auth.isSuperAdmin,canManageStores:true,
-      canRegisterStorefronts:auth.isSuperAdmin||auth.member.role==="manager",canManageDefaults:auth.isSuperAdmin,grantableModules:auth.grantableModules}};
+      canRegisterStorefronts:auth.isSuperAdmin||auth.member.role==="manager",canManageDefaults:auth.isSuperAdmin,grantableModules:auth.grantableModules,
+      canConfigureVoucherPerformance}};
 }
 
 export async function GET(){
@@ -165,8 +170,10 @@ export async function PATCH(request:Request){
       if (!auth.isSuperAdmin) return Response.json({error:"Super Admin access required"},{status:403,headers});
       const sections = body.overviewSections;
       const sectionIds: string[] = [...OVERVIEW_SECTION_MODULES.map(section => section.id), "notificationCenter"];
+      if (supportsVoucherPermissionSettings(auth.member)) sectionIds.push("voucherPerformance");
       if (!sections || typeof sections !== "object" || Array.isArray(sections) || !Object.keys(sections).length ||
-        Object.entries(sections).some(([id,enabled]) => !sectionIds.includes(id) || typeof enabled !== "boolean")) {
+        Object.entries(sections).some(([id,enabled]) => !sectionIds.includes(id) ||
+          (typeof enabled !== "boolean" && !(id === "voucherPerformance" && enabled === "default")))) {
         return Response.json({error:"Select valid Overview sections"},{status:400,headers});
       }
     }

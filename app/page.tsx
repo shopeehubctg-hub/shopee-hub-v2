@@ -13,7 +13,7 @@ import { hasCurrentTopUpInputs, malaysiaDate } from "./ad-balance-validation.js"
 import type { ProjectProductProfile } from "./product-catalog";
 import { LiveSalesMonitor } from "./live-sales-monitor";
 import { useSalesCastAccess } from "./sales-cast-access";
-import { PORTAL_MODULES, type PortalModuleId } from "./module-permissions";
+import { PORTAL_MODULES, OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION, type PortalModuleId } from "./module-permissions";
 import { DashboardLoading } from "./dashboard-loading";
 import { projectDriveFolders } from "./project-drive-folders";
 import { DashboardModuleBoundary, ModuleLoading } from "./dashboard-module-boundary";
@@ -24,8 +24,9 @@ import { OverviewLiveLeaderboard, type OverviewRankingHighlight } from "./overvi
 import { SalesByRegion } from "./sales-by-region";
 import type { SalesRegionReport } from "./store-sales-model";
 import { OverviewMobileNavigation } from "./overview-mobile-navigation";
-import "./overview-mobile.css";
+import { OverviewVoucherPerformance } from "./overview-voucher-performance";
 import { FeatureAnnouncementDialog } from "./feature-announcement-dialog";
+import "./overview-mobile.css";
 const PackageControl=lazy(()=>import("./package-control").then(module=>({default:module.PackageControl})));
 const PriceCalculator=lazy(()=>import("./price-calculator").then(module=>({default:module.PriceCalculator})));
 const DesignChecker=lazy(()=>import("./design-checker").then(module=>({default:module.DesignChecker})));
@@ -37,6 +38,8 @@ const OverviewStoreSales=lazy(()=>import("./overview-store-sales").then(module=>
 const OverviewSales=lazy(()=>import("./overview-sales").then(module=>({default:module.OverviewSales})));
 const LateShipmentOrders=lazy(()=>import("./late-shipment-orders").then(module=>({default:module.LateShipmentOrders})));
 const PaymentGateway=lazy(()=>import("./payment-gateway").then(module=>({default:module.PaymentGateway})));
+const VoucherPerformancePreview=lazy(()=>import("./voucher-performance-preview").then(module=>({default:module.VoucherPerformancePreview})));
+const VOUCHER_PREVIEW_SECTION = "voucher_performance";
 const SNAPSHOT_SECTIONS=new Set(["overview","advertising","actions","calculator","health"]);
 
 import {StoreProjectSelector} from "./store-project-selector";
@@ -130,6 +133,7 @@ function startLoadTiming(requestKind:"bootstrap"|"module",section:string,storeId
 
 export default function Home() {
   const [requestedSection, setRequestedSection] = useState("overview");
+  const [voucherReportSelection, setVoucherReportSelection] = useState<{store?: string; month?: string}>({});
   const [stagingPreview,setStagingPreview] = useState(false);
   const [sidebarCollapsed,setSidebarCollapsed] = useState(false);
   const [shellData, setShellData] = useState<(DashboardResponse & { user: { email:string } }) | null>(null);
@@ -153,8 +157,16 @@ export default function Home() {
   );
   const allowedSections = shellData?.access?.enabledModules ?? [];
   const canOpenOverview = allowedSections.includes("overview");
+  const canViewVoucherPreview = (shellData?.environment === "staging" || shellData?.environment === "production") && canOpenOverview
+    && allowedSections.includes(OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id);
   const fallbackSection = allowedSections[0];
-  const section = (requestedSection === "live_sales_monitor" ? castEnvironment : requestedSection === "account" ? shellData?.access?.role === "superadmin" : requestedSection === "permissions" ? shellData?.access?.canManagePermissions : requestedSection === "overview" ? canOpenOverview : allowedSections.includes(requestedSection as PortalModuleId))
+  const canViewRequestedSection = requestedSection === VOUCHER_PREVIEW_SECTION ? canViewVoucherPreview
+    : requestedSection === "live_sales_monitor" ? castEnvironment
+    : requestedSection === "account" ? shellData?.access?.role === "superadmin"
+    : requestedSection === "permissions" ? shellData?.access?.canManagePermissions
+    : requestedSection === "overview" ? canOpenOverview
+    : allowedSections.includes(requestedSection as PortalModuleId);
+  const section = canViewRequestedSection
     ? requestedSection : fallbackSection ?? (shellData?.access?.canManagePermissions ? "permissions" : "");
   const [storeId, setStoreId] = useState("");
   const [storeSelectionMade,setStoreSelectionMade] = useState(false);
@@ -233,8 +245,14 @@ export default function Home() {
     setStagingPreview(window.location.hostname==="shopee-hub-v2-260731-git-cod-e05b8d-shopeehubctg-5199s-projects.vercel.app");
     const params = new URLSearchParams(window.location.search);
     const sectionFromUrl=params.get("section");
+    if (sectionFromUrl === VOUCHER_PREVIEW_SECTION) {
+      const store = params.get("voucherStore");
+      const month = params.get("voucherMonth");
+      setVoucherReportSelection({store: store && store.length <= 200 ? store : undefined,
+        month: month && /^20\d{2}-(0[1-9]|1[0-2])$/.test(month) ? month : undefined});
+    }
     const initialSection=sectionFromUrl==="payment_gateway" || sectionFromUrl==="health" ? "overview" : sectionFromUrl;
-    if(initialSection&&(PORTAL_MODULES.some(module=>module.id===initialSection)||["account","permissions","live_sales_monitor"].includes(initialSection)))setSection(initialSection);
+    if(initialSection&&(PORTAL_MODULES.some(module=>module.id===initialSection)||["account","permissions","live_sales_monitor",VOUCHER_PREVIEW_SECTION].includes(initialSection)))setSection(initialSection);
     const draftKey = params.get("packageDraft");
     if (params.get("section") === "packages") setSection("packages");
     const batchId=params.get("calculatorBatch");
@@ -453,8 +471,11 @@ export default function Home() {
   const canViewLeaderboard = salesOverview && allowedSections.includes("overview_leaderboard");
   const showPaymentInsights = salesOverview && allowedSections.includes("overview_payment_gateway");
   const canViewSales = salesOverview && allowedSections.includes("overview_store_sales");
-  const paymentInsights = showPaymentInsights &&
-    <PaymentGateway key={storeId} storeId={storeId} storePlatform={store?.platform} refreshKey={dataRevision}/>;
+  const showVoucherSummary = salesOverview && canViewVoucherPreview && Boolean(storeId);
+  const paymentInsights = (showVoucherSummary || showPaymentInsights) && <>
+    {showVoucherSummary && <OverviewVoucherPerformance key={data?.user.email} storeId={storeId} refreshKey={dataRevision}/>}
+    {showPaymentInsights && <PaymentGateway key={storeId} storeId={storeId} storePlatform={store?.platform} refreshKey={dataRevision}/>}
+  </>;
   const regionScope=JSON.stringify([data?.user.email,storeId,dataRevision]);
   const receiveRegionSales=useCallback((report:SalesRegionReport|null)=>{
     setRegionSnapshot(report?{scope:regionScope,report}:null);
@@ -474,10 +495,11 @@ export default function Home() {
     const allowed = new Set(data?.access?.enabledModules ?? []);
     const items: (readonly [string, string])[] = PORTAL_MODULES.filter(({ id }) => id !== "health" && allowed.has(id)).map(({ id, label }) => [id, id === "packages" ? "Packages & Pricing" : label] as const);
     if (canWatchCast) items.push(["live_sales_monitor", "Live Sales Monitor"] as const);
+    if (canViewVoucherPreview) items.push([VOUCHER_PREVIEW_SECTION, "Voucher Performance"] as const);
     if (data?.access?.role === "superadmin") items.push(["account", "Account"] as const);
     if (data?.access?.canManagePermissions) items.push(["permissions", "Permission Settings"] as const);
     return items;
-  }, [data?.access, canWatchCast]);
+  }, [data?.access, canWatchCast, canViewVoucherPreview]);
   const canSignOut = shellData?.environment === "staging" || shellData?.environment === "production";
   const accessLabel = data?.access?.role === "superadmin" ? "Super Admin access" : "Private access";
   if (!data && !loadError) return <DashboardLoading />;
@@ -508,7 +530,7 @@ export default function Home() {
     </aside>
 
     <section className="workspace">
-      {section!=="permissions"&&<header className="header">
+      {section!=="permissions"&&section!==VOUCHER_PREVIEW_SECTION&&<header className="header">
         <div>{section==="overview" ? <><h1>Overview</h1><p className="overview-context">{allStoresSelected ? "All Stores" : store?.name ?? "Selected Store"}{isStaging && <span data-environment="staging"> · STAGING</span>}</p></> : <><p className="kicker">{section==="account"?"SHOPEE HUB":"SHOPEE HUB PERFORMANCE"}{isStaging&&<span data-environment="staging"> · STAGING</span>}</p><h1>{section==="account"?"Account":section==="packages"&&!storeSelectionMade?"No Store Selected":allStoresSelected ? "All Stores" : (store?.name ?? (isStaging?"Selected Store":"J Packaging"))}</h1></>}</div>
         {section!=="account"&&<div className="toolbar">
           <StoreProjectSelector stores={data?.stores??[]} storeId={storeId} onSelect={selectStore} revision={dataRevision} projectEndpoint="/api/store-projects" hideMarketTabs={section==="packages"} placeholder={section==="packages"&&!storeSelectionMade}/>
@@ -519,6 +541,8 @@ export default function Home() {
       </header>}
 
       <DashboardModuleBoundary key={section}><Suspense fallback={<ModuleLoading/>}>
+      {section === VOUCHER_PREVIEW_SECTION && canViewVoucherPreview && <VoucherPerformancePreview refreshKey={dataRevision}
+        initialStore={voucherReportSelection.store} initialPeriod={voucherReportSelection.month} />}
       {needsModuleData&&!storeId?<div className="card" role="status">No stores are available. Select or add a store to view this module.</div>:!moduleReady?(currentModule?.error?<div className="card" role="alert"><p>{currentModule.error}</p><button type="button" onClick={()=>setModuleRetry(value=>value+1)}>Retry module</button></div>:<ModuleLoading/>):<>
       {section === "overview" && <div className="overview-flow">
         <div className={`overview-performance${canViewSales && (regionReport || showStoreHealth || canViewLeaderboard) ? " has-rail" : ""}`}>
@@ -535,7 +559,7 @@ export default function Home() {
           </div>
         </div>
         {!canViewSales && paymentInsights}
-        {!canViewSales && !canViewLeaderboard && !showStoreHealth && !showPaymentInsights &&
+        {!canViewSales && !canViewLeaderboard && !showStoreHealth && !showPaymentInsights && !showVoucherSummary &&
           <p className="card" role="status">No Overview reports are available for this account.</p>}
         <OverviewMobileNavigation sales={canViewSales} leaderboard={canViewLeaderboard}
           health={showStoreHealth} payments={showPaymentInsights}/>
