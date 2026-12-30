@@ -4,7 +4,7 @@ import { getDb } from "../../../db";
 import { coFundVouchers, cofundAuditSnapshots, customerUsers, dashboardSnapshots, linkDirectoryProjects, linkDirectoryStores, projectProductCatalog, stores, tenantModulePermissions, tenants, userModulePermissions } from "../../../db/schema";
 import {vouchersFromSnapshot} from "../../cofund-snapshot.js";
 import { getChatGPTUser } from "../../chatgpt-auth";
-import { ALL_PORTAL_MODULE_IDS,isClientDefaultEnabled, effectiveAccessIds } from "../../module-permissions";
+import { ALL_PORTAL_MODULE_IDS,isClientDefaultEnabled, effectiveAccessIds, explicitVoucherPermission, OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION } from "../../module-permissions";
 import { storeDirectory } from "../../store-directory";
 import { storeSnapshots } from "../../store-snapshots";
 import { readProductCatalogSheet, sourceShopNameFor } from "../../product-catalog";
@@ -163,8 +163,9 @@ export async function GET(request: Request) {
   if (process.env.VERCEL === "1") {
     const user = await getChatGPTUser();
     if (!user) return Response.json({ error:"Authentication required" },{ status:401 });
-    const voucherPermissionColumn = deploymentTarget() === "staging" ? ",can_view_voucher_performance" : "";
-    const memberships = await supabaseRest<Array<{id:number;tenant_id:string;role:"customer"|"manager"|"superadmin";active:boolean;can_manage_permissions:boolean;module_access_mode:"role_default"|"custom";store_access_mode:"all"|"selected";can_view_voucher_performance?:boolean}>>(`customer_users?select=id,tenant_id,role,active,can_manage_permissions,module_access_mode,store_access_mode${voucherPermissionColumn}&email=eq.${encodeURIComponent(user.email.toLowerCase())}&limit=1`);
+    const stagedVoucher = deploymentTarget() === "staging";
+    const voucherColumns = stagedVoucher ? ",can_view_voucher_performance,voucher_performance_override" : "";
+    const memberships = await supabaseRest<Array<{id:number;tenant_id:string;role:"customer"|"manager"|"superadmin";active:boolean;can_manage_permissions:boolean;module_access_mode:"role_default"|"custom";store_access_mode:"all"|"selected";can_view_voucher_performance?:boolean;voucher_performance_override?:boolean|null}>>(`customer_users?select=id,tenant_id,role,active,can_manage_permissions,module_access_mode,store_access_mode${voucherColumns}&email=eq.${encodeURIComponent(user.email.toLowerCase())}&limit=1`);
     const membership=memberships[0];
     if(!membership?.active)return Response.json({error:"Portal access is disabled"},{status:403});
     const [tenantModules,userModules,tenantStatus,allowedStoreIds]=await Promise.all([
@@ -177,8 +178,9 @@ export async function GET(request: Request) {
     const tenantEnabled=new Map(tenantModules.map(row=>[row.module_id,row.enabled]));
     const customEnabled=new Set(userModules.filter(row=>row.enabled&&!row.additive_grant).map(row=>row.module_id));
     const additiveEnabled=new Set(userModules.filter(row=>row.enabled&&row.additive_grant).map(row=>row.module_id));
-    const clientEnabledModules=ALL_PORTAL_MODULE_IDS.filter(id=>isClientDefaultEnabled(id, tenantEnabled));
-    const enabledModules=effectiveAccessIds(membership.role,membership.module_access_mode,tenantEnabled,customEnabled,additiveEnabled,membership.can_view_voucher_performance===true);
+    const defaultIds = stagedVoucher ? [...ALL_PORTAL_MODULE_IDS, OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id] : ALL_PORTAL_MODULE_IDS;
+    const clientEnabledModules=defaultIds.filter(id=>isClientDefaultEnabled(id, tenantEnabled));
+    const enabledModules=effectiveAccessIds(membership.role,membership.module_access_mode,tenantEnabled,customEnabled,additiveEnabled,explicitVoucherPermission(membership.can_view_voucher_performance,membership.voucher_performance_override));
     if(!dashboardSectionAllowed(plan.section,enabledModules,membership.role,membership.role==="superadmin"||membership.can_manage_permissions===true))return Response.json({error:"Module access denied"},{status:403});
 
     const [registry,directory]=await Promise.all([

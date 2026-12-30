@@ -2,7 +2,8 @@ import "server-only";
 import {restStoreAccessIds} from "./store-access";
 
 import { getChatGPTUser } from "./chatgpt-auth";
-import { effectiveAccessIds, type PortalModuleId } from "./module-permissions";
+import { effectiveAccessIds, explicitVoucherPermission, type PortalModuleId } from "./module-permissions";
+import { deploymentTarget } from "./deployment-isolation";
 import { supabaseRest } from "./supabase-rest";
 
 // An explicit administrative capability, never a role default or client module.
@@ -10,7 +11,7 @@ export type PermissionMember = {
   id: number; email: string; display_name: string | null; tenant_id: string;
   role: "customer" | "manager" | "superadmin"; active: boolean;
   module_access_mode: "role_default" | "custom"; store_access_mode: "all" | "selected";
-  created_at: string; can_manage_permissions: boolean; can_view_voucher_performance?: boolean;
+  created_at: string; can_manage_permissions: boolean; can_view_voucher_performance?: boolean; voucher_performance_override?: boolean|null;
 };
 export type PermissionContext = {
   member: PermissionMember; actor: string; isSuperAdmin: boolean;
@@ -22,9 +23,13 @@ export function samePermissionOrigin(request: Request) {
     && request.headers.get("origin") === new URL(request.url).origin;
 }
 
-export function effectivePermissionModules(member: Pick<PermissionMember, "role" | "module_access_mode" | "can_view_voucher_performance">,
+export function supportsVoucherPermissionSettings(member: PermissionMember) {
+  return deploymentTarget() === "staging" && Object.hasOwn(member, "voucher_performance_override");
+}
+
+export function effectivePermissionModules(member: Pick<PermissionMember, "role" | "module_access_mode" | "can_view_voucher_performance" | "voucher_performance_override">,
   tenantRows: Array<{module_id: string; enabled: boolean}>, userRows: Array<{module_id: string; enabled: boolean; additive_grant?: boolean; exclude_inherited?: boolean}>) {
-  return effectiveAccessIds(member.role,member.module_access_mode,new Map(tenantRows.map(row=>[row.module_id,row.enabled])),new Set(userRows.filter(row=>row.enabled&&!row.additive_grant).map(row=>row.module_id)),new Set(userRows.filter(row=>row.enabled&&row.additive_grant).map(row=>row.module_id)),member.can_view_voucher_performance===true);
+  return effectiveAccessIds(member.role,member.module_access_mode,new Map(tenantRows.map(row=>[row.module_id,row.enabled])),new Set(userRows.filter(row=>row.enabled&&!row.additive_grant).map(row=>row.module_id)),new Set(userRows.filter(row=>row.enabled&&row.additive_grant).map(row=>row.module_id)),explicitVoucherPermission(member.can_view_voucher_performance,member.voucher_performance_override));
 }
 
 export async function permissionManagement(request?: Request): Promise<PermissionContext | {error: Response}> {

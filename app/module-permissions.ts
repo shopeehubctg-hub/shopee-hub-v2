@@ -31,21 +31,26 @@ export const OVERVIEW_SECTION_MODULES = [
   OVERVIEW_PAYMENT_GATEWAY_PERMISSION,
 ] as const;
 export type OverviewSectionId = (typeof OVERVIEW_SECTION_MODULES)[number]["id"];
-export type OverviewSectionChanges = Partial<Record<OverviewSectionId | "notificationCenter" | "voucherPerformance", boolean>>;
+export type VoucherPermissionChoice = boolean | "default";
+export type OverviewSectionChanges = Partial<Record<OverviewSectionId | "notificationCenter", boolean>> & {voucherPerformance?: VoucherPermissionChoice};
 export const ALL_PERMISSION_IDS:PortalModuleId[] = [...ALL_PORTAL_MODULE_IDS,"overview_leaderboard","overview_leaderboard_all_stores","overview_store_sales",OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id,OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id];
 // The all-store leaderboard scope is also intentionally never a tenant-wide release.
-export const RELEASABLE_PERMISSION_IDS:PortalModuleId[] = ALL_PERMISSION_IDS.filter(id=>id!=="overview_leaderboard_all_stores"&&id!=="health"&&id!==OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id&&id!==OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id);
+export const RELEASABLE_PERMISSION_IDS:PortalModuleId[] = ALL_PERMISSION_IDS.filter(id=>id!=="overview_leaderboard_all_stores"&&id!=="health"&&id!==OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id);
 export function isReleasablePermissionId(value:unknown):value is PortalModuleId{return typeof value==="string"&&RELEASABLE_PERMISSION_IDS.includes(value as PortalModuleId);}
-export const SELECTED_PERMISSION_IDS: PortalModuleId[] = ALL_PERMISSION_IDS.filter(id => id !== OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id);
+export const SELECTED_PERMISSION_IDS: PortalModuleId[] = ALL_PERMISSION_IDS;
 export function isSelectedPermissionId(value: unknown): value is PortalModuleId {
   return typeof value === "string" && SELECTED_PERMISSION_IDS.includes(value as PortalModuleId);
 }
 export function isClientDefaultEnabled(id: PortalModuleId, tenant: Map<string, boolean>): boolean {
  if (id === "health") return false;
- return id === "live_calendar" ? tenant.get(id) === true : tenant.get(id) !== false;
+ return id === "live_calendar" || id === OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id ? tenant.get(id) === true : tenant.get(id) !== false;
 }
 
-export function effectiveAccessIds(role:string,mode:string,tenant:Map<string,boolean>,custom:Set<string>,additive:Set<string>=new Set(),voucherPerformance=false):PortalModuleId[]{
+export function explicitVoucherPermission(legacy?: boolean, override?: boolean | null) {
+ return override ?? (legacy === true ? true : null);
+}
+
+export function effectiveAccessIds(role:string,mode:string,tenant:Map<string,boolean>,custom:Set<string>,additive:Set<string>=new Set(),voucherPerformance:boolean|null=null):PortalModuleId[]{
  if(role==="superadmin")return [...ALL_PERMISSION_IDS];
  const granted=(id:string)=>additive.has(id)||(mode==="custom"&&custom.has(id));
  const modules:PortalModuleId[]=CLIENT_DEFAULT_MODULE_IDS.filter(id=>additive.has(id) ||
@@ -55,6 +60,6 @@ export function effectiveAccessIds(role:string,mode:string,tenant:Map<string,boo
  if(modules.includes("overview_leaderboard")&&mode==="custom"&&custom.has("overview_leaderboard_all_stores"))modules.push("overview_leaderboard_all_stores");
  if(modules.includes("overview")&&granted("overview_store_sales"))modules.push("overview_store_sales");
  if(modules.includes("overview")&&granted(OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id))modules.push(OVERVIEW_PAYMENT_GATEWAY_PERMISSION.id);
- if(modules.includes("overview")&&voucherPerformance)modules.push(OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id);
+ if(modules.includes("overview")&&(voucherPerformance ?? (mode==="role_default"&&isClientDefaultEnabled(OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id,tenant))))modules.push(OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id);
  return modules;
 }

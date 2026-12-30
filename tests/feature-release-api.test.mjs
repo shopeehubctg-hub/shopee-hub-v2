@@ -8,7 +8,8 @@ const root=process.cwd();
 
 async function compile(entry){return (await build({entryPoints:[entry],bundle:true,write:false,platform:'node',format:'cjs',plugins:[{name:'mock',setup(b){
  b.onResolve({filter:/permission-management|chatgpt-auth|supabase-rest/},a=>({path:a.path,namespace:'mock'}));
- b.onLoad({filter:/.*/,namespace:'mock'},a=>({loader:'js',contents:a.path.includes('permission-management')?`export const samePermissionOrigin=()=>globalThis.sameOrigin;export const permissionManagement=()=>globalThis.manage();export const permissionSaveError=e=>Response.json({error:'failed'},{status:503});`:a.path.includes('chatgpt-auth')?`export const getChatGPTUser=()=>globalThis.actor;`:`export const supabaseRest=(p,o)=>globalThis.rest(p,o);`}));
+ b.onResolve({filter:/^server-only$/},a=>({path:a.path,namespace:'mock'}));
+ b.onLoad({filter:/.*/,namespace:'mock'},a=>({loader:'js',contents:a.path.includes('permission-management')?`export const samePermissionOrigin=()=>globalThis.sameOrigin;export const permissionManagement=()=>globalThis.manage();export const supportsVoucherPermissionSettings=()=>globalThis.voucherConfig===true;export const permissionSaveError=e=>Response.json({error:'failed'},{status:503});`:a.path.includes('chatgpt-auth')?`export const getChatGPTUser=()=>globalThis.actor;`:a.path==='server-only'?'':`export const supabaseRest=(p,o)=>globalThis.rest(p,o);`}));
  }}]})).outputFiles[0].text;}
 
 test('bulk release is SA-only, validates capability and derives tenant and actor server-side',async()=>{
@@ -24,6 +25,13 @@ test('bulk release is SA-only, validates capability and derives tenant and actor
  for(const invalid of [{action:'revoke',users:[]},{users},{action:'grant',users:[users[0],users[0]]}])
    assert.equal((await post({moduleId:'packages',requestId,...invalid})).status,400);
  assert.equal(ctx.writes.length,2);
+ const voucher={moduleId:'overview_voucher_performance',requestId:crypto.randomUUID()};
+ assert.equal((await post({...voucher,action:'grant',users})).status,400);
+ ctx.voucherConfig=true;
+ assert.equal((await post({...voucher,action:'grant',users})).status,200);
+ assert.equal(ctx.writes[2].p,'rpc/change_selected_feature_access');
+ assert.equal((await post({...voucher,requestId:crypto.randomUUID()})).status,200);
+ assert.equal(ctx.writes[3].p,'rpc/grant_feature_to_all');
  ctx.manage=async()=>({member:{tenant_id:'tenant-a'},actor:'delegate@example.test',isSuperAdmin:false});assert.equal((await post({moduleId:'packages',requestId:crypto.randomUUID()})).status,403);
 });
 

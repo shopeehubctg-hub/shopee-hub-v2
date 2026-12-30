@@ -5,7 +5,7 @@ import {buildVoucherOverview, buildVoucherReport} from "../app/voucher-performan
 
 const stubs = {
   "chatgpt-auth": "export const getChatGPTUser = async () => globalThis.voucherTest.actor;",
-  "deployment-isolation": "export const assertDeploymentIsolation = () => globalThis.voucherTest.target;",
+  "deployment-isolation": "export const assertDeploymentIsolation = () => globalThis.voucherTest.target; export const deploymentTarget = assertDeploymentIsolation;",
   "store-access": "export const restStoreAccessIds = async () => new Set(globalThis.voucherTest.effective);",
   "supabase-rest": "export const supabaseRest = async path => globalThis.voucherTest.read(path);",
 };
@@ -70,7 +70,8 @@ beforeEach(() => {
         assert.equal(params.get("enabled"), "eq.true");
         return this.grants;
       }
-      if (url.pathname === "/tenant_module_permissions") return [];
+      if (url.pathname === "/tenant_module_permissions") return this.tenantVoucherDefault
+        ? [{module_id:"overview_voucher_performance",enabled:true}] : [];
       if (url.pathname === "/user_module_permissions") return this.moduleAccess ? [{module_id: "overview", enabled: true}] : [];
       if (url.pathname.startsWith("/voucher_performance_")) {
         assert.equal(params.get("tenant_id"), "eq.test-tenant");
@@ -152,6 +153,20 @@ test("Overview alone cannot open either voucher API view, and an explicit role-d
   fixture.read = original;
   fixture.membership.can_view_voucher_performance = true;
   assert.equal((await request("store=shop-a&view=summary")).status, 200);
+});
+
+test("Tenant voucher defaults apply only to role-default members and respect an explicit deny", async () => {
+  fixture.tenantVoucherDefault = true;
+  fixture.membership.can_view_voucher_performance = false;
+  fixture.membership.voucher_performance_override = null;
+  assert.equal((await request("store=shop-a&view=summary")).status,403);
+  fixture.membership.module_access_mode = "role_default";
+  assert.equal((await request("store=shop-a&view=summary")).status,200);
+  fixture.membership.voucher_performance_override = false;
+  assert.equal((await request("store=shop-a")).status,403);
+  fixture.tenantVoucherDefault = false;
+  fixture.membership.voucher_performance_override = true;
+  assert.equal((await request("store=shop-a")).status,200);
 });
 
 test("Overview receives chronological scoped metrics and no listing details", async () => {

@@ -248,9 +248,9 @@ test('access filters find deviations and standard preset saves the four modules 
 });
 
 
-for (const feature of ['health', 'overview_payment_gateway', 'overview_leaderboard', 'overview_store_sales']) {
+for (const feature of ['health', 'overview_payment_gateway', 'overview_leaderboard', 'overview_store_sales', 'overview_voucher_performance']) {
 test(`Bulk grant for ${feature} checks selected users’ Overview access when the default is off`, async () => {
-  const response = data(true);
+  const response = data(true, {canConfigureVoucherPerformance:feature === 'overview_voucher_performance'});
   response.users = [user(), user({id: 3, enabledModules: ['packages']})];
   const writes = [];
   await withApp(async (url, init = {}) => {
@@ -314,6 +314,7 @@ for (const mode of ['role_default', 'custom']) {
    if (init.method === 'PATCH') {
     const payload = JSON.parse(init.body);
     writes.push(payload);
+    member.voucherPerformanceOverride = payload.overviewSections.voucherPerformance;
     member.enabledModules = payload.overviewSections.voucherPerformance ? ['overview','packages',id] : ['overview','packages'];
     member.permissionsVersion += 2;
    }
@@ -338,6 +339,32 @@ for (const mode of ['role_default', 'custom']) {
   });
  });
 }
+
+test('Client Module Defaults can enable and disable Voucher and list it for release', async () => {
+ const id='overview_voucher_performance';
+ const response=data(true,{canConfigureVoucherPerformance:true});
+ const writes=[];
+ await withApp(async (url, init={}) => {
+  if (url==='/api/admin/users') return Response.json(response);
+  assert.equal(url,'/api/admin/permissions');
+  const body=JSON.parse(init.body);
+  writes.push(body);
+  response.clientDefaults=[...body.enabledModules,...(body.voucherPerformanceDefault?[id]:[])];
+  return Response.json({enabledModules:response.clientDefaults});
+ }, async ({click}) => {
+  const button=text=>[...document.querySelectorAll('button')].find(node=>node.textContent.trim()===text);
+  await click(button('Client module defaults'));
+  const toggle=document.querySelector('[role="switch"][aria-label="Voucher Performance"]');
+  assert.equal(toggle?.getAttribute('aria-checked'),'false');
+  await click(toggle);
+  await click(button('Save defaults'));
+  assert.equal(writes[0].voucherPerformanceDefault,true);
+  await click(toggle);
+  await click(button('Save defaults'));
+  assert.equal(writes[1].voucherPerformanceDefault,false);
+  assert.ok([...document.querySelector('[aria-label="Feature to release"]').options].some(option=>option.value===id));
+ });
+});
 
 test('saving new Overview access leaves every subsection off until a later edit', async () => {
  const member=user({role:'manager',enabledModules:['packages'],canViewNotificationCenter:true,hasExplicitStoreHealth:true});

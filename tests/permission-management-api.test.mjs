@@ -60,7 +60,7 @@ test('Voucher Performance is a Staging-only per-user setting saved through the a
   const prior = process.env.DASHBOARD_ENVIRONMENT;
   process.env.DASHBOARD_ENVIRONMENT = 'staging';
   try {
-    state.users.forEach(user => { user.can_view_voucher_performance = false; });
+    state.users.forEach(user => { user.can_view_voucher_performance = false; user.voucher_performance_override = null; });
     state.modules.push('overview');
     const payload = {id:3, displayName:'Client', role:'customer', active:true, moduleAccessMode:'custom',
       enabledModules:['overview'], storeAccessMode:'selected', storeIds:['store-a'], canManagePermissions:false,

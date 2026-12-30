@@ -9,7 +9,7 @@ import {buildVoucherOverview, buildVoucherReport, voucherTypes, type VoucherCove
 
 export const dynamic = "force-dynamic";
 
-type Membership = {id: number; tenant_id: string; role: "superadmin" | "customer" | "manager"; active: boolean; module_access_mode: "custom" | "role_default"; can_view_voucher_performance: boolean};
+type Membership = {id: number; tenant_id: string; role: "superadmin" | "customer" | "manager"; active: boolean; module_access_mode: "custom" | "role_default"; can_view_voucher_performance: boolean; voucher_performance_override: boolean|null};
 type Store = {id: string; name: string; display_name: string | null; service_status_version: number};
 type Grant = {store_id: string; service_access_version: number};
 type ModuleGrant = {module_id: string; enabled: boolean; additive_grant?: boolean};
@@ -50,7 +50,7 @@ export async function GET(request: Request) {
       || (type !== "all" && !voucherTypes.some(value => value === type))) return response({error: "Invalid report filters."}, 400);
 
     const [member] = await supabaseRest<Membership[]>(
-      "customer_users?" + new URLSearchParams({select: "id,tenant_id,role,active,module_access_mode,can_view_voucher_performance", email: "eq." + actor.email.toLowerCase(), limit: "1"}),
+      "customer_users?" + new URLSearchParams({select: "id,tenant_id,role,active,module_access_mode,can_view_voucher_performance,voucher_performance_override", email: "eq." + actor.email.toLowerCase(), limit: "1"}),
     );
     if (!member?.active) return accessDenied();
     const tenant = "eq." + member.tenant_id;
