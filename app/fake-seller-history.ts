@@ -212,6 +212,17 @@ export function trademarkExpiry(expiresOn: string, today: string) {
   return {days, status:days < 0 ? "expired" : days === 0 ? "today" : today >= warningFrom ? "soon" : "scheduled"};
 }
 
+export function trademarkExpiryOverview(registrations: readonly FakeSellerRegistration[], today: string) {
+  const dates = registrations.flatMap(reg => reg.expiresOn
+    ? [{...reg,expiresOn:reg.expiresOn,...trademarkExpiry(reg.expiresOn,today)}] : [])
+    .sort((a,b) => a.expiresOn.localeCompare(b.expiresOn));
+  return {
+    dates,
+    next: dates.find(reg => reg.status !== "expired"),
+    alerts: dates.filter(reg => reg.status !== "scheduled"),
+  };
+}
+
 export function reportedListingsCsv(caseId: string, links: readonly FakeSellerHistoryLink[]) {
   return reportedCasesCsv([{caseId,links}]);
 }
