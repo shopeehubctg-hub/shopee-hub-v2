@@ -1,5 +1,5 @@
-import {isReleasablePermissionId,isSelectedPermissionId} from '../../../module-permissions';
-import {permissionManagement,permissionSaveError} from '../../../permission-management';
+import {isReleasablePermissionId,isSelectedPermissionId,OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION} from '../../../module-permissions';
+import {permissionManagement,permissionSaveError,supportsVoucherPermissionSettings} from '../../../permission-management';
 import {supabaseRest} from '../../../supabase-rest';
 
 export const dynamic='force-dynamic';
@@ -10,6 +10,7 @@ export async function POST(request:Request){
   if(!auth.isSuperAdmin)return Response.json({error:'Super Admin access required'},{status:403});
   const body=await request.json().catch(()=>null)as{moduleId?:unknown;requestId?:unknown;action?:unknown;users?:unknown}|null;
   if(!body||typeof body.requestId!=='string'||!uuid.test(body.requestId))return Response.json({error:'Choose a valid feature release'},{status:400});
+  if(body.moduleId===OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id&&!supportsVoucherPermissionSettings(auth.member))return Response.json({error:'Choose a valid feature release'},{status:400});
   if ('action' in body || 'users' in body) {
     if (!isSelectedPermissionId(body.moduleId) || (body.action !== 'grant' && body.action !== 'revoke') ||
       !Array.isArray(body.users) || body.users.length < 1 || body.users.length > 1000 ||

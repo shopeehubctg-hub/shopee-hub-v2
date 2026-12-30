@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {StoreProjectEditor} from "./store-project-editor";
 import "./permission-settings-refined.css";
 import { StoreStatusControl } from "./store-status-control";
 import { StoreExchangeRateField } from "./store-exchange-rate-field";
 import { MARKET_CODES, MARKET_CONFIG, marketFromPlatform, type MarketCode } from "./markets";
-import { PORTAL_MODULES, CLIENT_DEFAULT_MODULES, OVERVIEW_LEADERBOARD_PERMISSION, OVERVIEW_STORE_SALES_PERMISSION, OVERVIEW_PAYMENT_GATEWAY_PERMISSION, OVERVIEW_SECTION_MODULES, RELEASABLE_PERMISSION_IDS, type OverviewSectionChanges, type PortalModuleId } from "./module-permissions";
+import { PORTAL_MODULES, CLIENT_DEFAULT_MODULES, OVERVIEW_LEADERBOARD_PERMISSION, OVERVIEW_STORE_SALES_PERMISSION, OVERVIEW_PAYMENT_GATEWAY_PERMISSION, OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION, OVERVIEW_SECTION_MODULES, RELEASABLE_PERMISSION_IDS, type OverviewSectionChanges, type PortalModuleId } from "./module-permissions";
 import { malaysiaMonth } from "./store-account-setup-fields";
 import { DeferredStoreBilling } from "./deferred-store-billing";
 
@@ -72,6 +72,7 @@ type PortalUser = {
   canManagePermissions: boolean;
   canOpenDashboardUpload?: boolean;
   canViewNotificationCenter?: boolean;
+  voucherPerformanceOverride?: boolean|null;
   overviewSectionChanges?: OverviewSectionChanges;
   hasExplicitStoreHealth?: boolean;
   storeHealthSelection?: boolean;
@@ -79,16 +80,15 @@ type PortalUser = {
   permissionsVersion: number;
 };
 const STANDARD_CLIENT_MODULES: PortalModuleId[] = ["calculator", "packages", "advertising", "actions"];
-const DEFAULT_MODULES = CLIENT_DEFAULT_MODULES;
 const SEPARATE_MODULES = [
   { id: "overview_leaderboard_all_stores", label: "Leaderboard · All stores", description: "Grant to selected users with Custom access" },
   { id: "live_sales_monitor", label: "Live Sales Monitor", description: "Manage viewers in the live session" },
 ] as const;
 const ACCESS_MODULES = [...PORTAL_MODULES, OVERVIEW_LEADERBOARD_PERMISSION, OVERVIEW_STORE_SALES_PERMISSION, OVERVIEW_PAYMENT_GATEWAY_PERMISSION];
 const BULK_FEATURES = [...ACCESS_MODULES, ...SEPARATE_MODULES];
-const OVERVIEW_SECTION_IDS = new Set<PortalModuleId>(["health", ...OVERVIEW_SECTION_MODULES.map(section => section.id)]);
+const OVERVIEW_SECTION_IDS = new Set<PortalModuleId>(["health", OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id, ...OVERVIEW_SECTION_MODULES.map(section => section.id)]);
 
-type PermissionAccess = { isSuperAdmin: boolean; canManageStores: boolean; canRegisterStorefronts?: boolean; canManageDefaults: boolean; grantableModules: PortalModuleId[] };
+type PermissionAccess = { isSuperAdmin: boolean; canManageStores: boolean; canRegisterStorefronts?: boolean; canManageDefaults: boolean; grantableModules: PortalModuleId[]; canConfigureVoucherPerformance?: boolean };
 type UserData = {
   users: PortalUser[];
   stores: Store[];
@@ -177,11 +177,15 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
   });
   const access = data?.access;
   const isSuperAdmin = access?.isSuperAdmin === true;
+  const canConfigureVoucherPerformance = isSuperAdmin && access?.canConfigureVoucherPerformance === true;
+  const voucherPermission = OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION;
+  const accessModules = canConfigureVoucherPerformance ? [...ACCESS_MODULES, voucherPermission] : ACCESS_MODULES;
+  const defaultModules = canConfigureVoucherPerformance ? [...CLIENT_DEFAULT_MODULES, voucherPermission] : CLIENT_DEFAULT_MODULES;
+  const bulkFeatures = canConfigureVoucherPerformance ? [...BULK_FEATURES, voucherPermission] : BULK_FEATURES;
+  const releaseModules = [...PORTAL_MODULES, OVERVIEW_LEADERBOARD_PERMISSION, OVERVIEW_STORE_SALES_PERMISSION,
+    ...(canConfigureVoucherPerformance ? [voucherPermission] : [])].filter(item=>RELEASABLE_PERMISSION_IDS.includes(item.id));
   const grantableModules = [PORTAL_MODULES[0],OVERVIEW_LEADERBOARD_PERMISSION,OVERVIEW_STORE_SALES_PERMISSION,OVERVIEW_PAYMENT_GATEWAY_PERMISSION,...PORTAL_MODULES.slice(1)].filter(module=>isSuperAdmin||access?.grantableModules.includes(module.id));
-  const dirty = useMemo(
-    () => PORTAL_MODULES.some(({ id }) => enabled.has(id) !== saved.has(id)),
-    [enabled, saved],
-  );
+  const dirty = defaultModules.some(({id}) => enabled.has(id) !== saved.has(id));
   async function loadUsers() {
     setLoadError("");
     try {
@@ -209,18 +213,19 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
   async function saveDefaults() {
     setSaving(true);
     try {
-      const enabledModules = DEFAULT_MODULES.filter(({id}) => enabled.has(id)).map(({id}) => id);
-      const payload = JSON.stringify(enabledModules);
+      const enabledModules = CLIENT_DEFAULT_MODULES.filter(({id}) => enabled.has(id)).map(({id}) => id);
+      const choices = {enabledModules, ...(canConfigureVoucherPerformance ? {voucherPerformanceDefault:enabled.has(voucherPermission.id)} : {})};
+      const payload = JSON.stringify(choices);
       if (defaultsRequest.current?.payload !== payload) defaultsRequest.current = {payload, id:crypto.randomUUID()};
       const response = await fetch("/api/admin/permissions", {
         method: "PATCH",
         headers: {"Content-Type":"application/json"},
-        body: JSON.stringify({enabledModules, requestId:defaultsRequest.current.id}),
+        body: JSON.stringify({...choices, requestId:defaultsRequest.current.id}),
       });
       const result = await response.json().catch(() => null);
       if (!response.ok) throw Error(result?.error ?? "Unable to save module visibility.");
       defaultsRequest.current = null;
-      setSaved(new Set(enabledModules));
+      setSaved(new Set(result.enabledModules));
       setMessage("Default client access updated.");
       await loadUsers();
     } catch (error) {
@@ -397,12 +402,18 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
       const originalUser = data?.users.find(user => user.id === editing.id);
       const storeHealthAccess = editing.storeHealthSelection ?? hasStoreHealthGrant(editing);
       let enabledModules = (isSuperAdmin ? editing.enabledModules : editing.enabledModules.filter(id => access?.grantableModules.includes(id)))
-        .filter(id => editing.moduleAccessMode === "custom" || !id.startsWith("overview_"));
+        .filter(id => id !== OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.id && (editing.moduleAccessMode === "custom" || !id.startsWith("overview_")));
       if (isSuperAdmin && editing.role !== "superadmin") {
         enabledModules = enabledModules.filter(id => id !== "health");
       }
       const overviewSections: OverviewSectionChanges = {};
       if (isSuperAdmin && originalUser) {
+        const voucher = editing.overviewSectionChanges?.voucherPerformance;
+        if (canConfigureVoucherPerformance && voucher !== undefined && editing.role !== "superadmin"
+          && (voucher !== true || editing.enabledModules.includes("overview"))
+          && voucher !== (originalUser.voucherPerformanceOverride ?? "default")) {
+          overviewSections.voucherPerformance = voucher;
+        }
         if (editing.moduleAccessMode === "role_default") {
           for (const {id} of OVERVIEW_SECTION_MODULES) {
             const changed = editing.overviewSectionChanges?.[id];
@@ -487,7 +498,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
     selectedUsers.includes(user.id) && !user.enabledModules.includes("overview"),
   ).length : 0;
   const grantUnavailable = needsOverview && selectedWithoutOverview === selectedCount;
-  const bulkFeatureLabel = BULK_FEATURES.find(module => module.id === bulkModule)?.label;
+  const bulkFeatureLabel = bulkFeatures.find(module => module.id === bulkModule)?.label;
 
   function updateEditing(patch: Partial<PortalUser>) {
     setEditing((current) => {
@@ -496,6 +507,8 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
       if (!next.enabledModules.includes("overview")) {
         next.enabledModules = next.enabledModules.filter(id => !OVERVIEW_SECTION_IDS.has(id) && id !== "overview_leaderboard_all_stores");
         if (next.storeHealthSelection === true) next.storeHealthSelection = undefined;
+        if (next.overviewSectionChanges?.voucherPerformance === true)
+          next.overviewSectionChanges = {...next.overviewSectionChanges, voucherPerformance: undefined};
       }
       if(!next.enabledModules.includes("overview_leaderboard"))next.enabledModules=next.enabledModules.filter(id=>id!=="overview_leaderboard_all_stores");
       if (next.role === "superadmin") next.canManagePermissions = false;
@@ -509,6 +522,11 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
   const editingHasOverview = editing?.enabledModules.includes("overview") === true;
   const originalEditingUser = data?.users.find(user => user.id === editing?.id);
   const canEditOverviewSections = editingHasOverview && originalEditingUser?.enabledModules.includes("overview") === true;
+  const voucherChoice = editing?.overviewSectionChanges?.voucherPerformance ?? originalEditingUser?.voucherPerformanceOverride ?? "default";
+  const voucherPerformanceChecked = Boolean(editing?.role === "superadmin" || (canEditOverviewSections &&
+    (voucherChoice === "default" ? editing?.moduleAccessMode === "role_default" && data?.clientDefaults.includes(voucherPermission.id) : voucherChoice)));
+  const setVoucherChoice = (value: NonNullable<OverviewSectionChanges["voucherPerformance"]>) =>
+    updateEditing({overviewSectionChanges:{...editing?.overviewSectionChanges,voucherPerformance:value}});
   const storeHealthChecked = canEditOverviewSections && (editing && isSuperAdmin
     ? editing.storeHealthSelection ?? hasStoreHealthGrant(editing) : editing?.enabledModules.includes("health") === true);
   const dashboardUploadOption=isSuperAdmin&&editing?.role==="manager" ? (
@@ -573,7 +591,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
               <option value="all">All users</option>
               <option value="outside_standard">Users with extra access</option>
               <option value="missing_standard">Users missing standard access</option>
-              {ACCESS_MODULES.map(module => <option key={module.id} value={module.id}>{module.label}</option>)}
+              {accessModules.map(module => <option key={module.id} value={module.id}>{module.label}</option>)}
             </select>
           </label>
           <p role="status">{users.length} matching {users.length === 1 ? "user" : "users"}{isSuperAdmin && ` · ${selectableUsers.length} selectable`}</p>
@@ -592,7 +610,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
             <div className="feature-release-actions">
               <select aria-label="Feature to update" value={bulkModule} onChange={event => setBulkModule(event.target.value)}>
                 <option value="">Choose a feature</option>
-                {BULK_FEATURES.map(module => (
+                {bulkFeatures.map(module => (
                   <option key={module.id} value={module.id} disabled={module.id === "live_sales_monitor"}>
                     {module.label}{module.id === "live_sales_monitor" ? " — manage in the live session" : ""}
                   </option>
@@ -645,7 +663,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                   </span>
                   {user.active && <div className="access-module-labels" aria-label="Enabled modules">
                     {user.enabledModules.length === 0 ? <span>No modules</span> :
-                      ACCESS_MODULES.filter(module => user.enabledModules.includes(module.id)).map(module =>
+                      accessModules.filter(module => user.enabledModules.includes(module.id)).map(module =>
                         <span key={module.id}>{module.label}{module.id === "overview_leaderboard" &&
                           user.enabledModules.includes("overview_leaderboard_all_stores") ? " · All stores" : ""}</span>)}
                   </div>}
@@ -678,7 +696,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
         <>
           {isSuperAdmin&&<section className="feature-release card" aria-label="Release a feature">
             <strong>Release a feature</strong>
-            <label><select aria-label="Feature to release" value={releaseModule} onChange={event=>{setReleaseModule(event.target.value as PortalModuleId);releaseRequest.current=null;}}>{[...PORTAL_MODULES,OVERVIEW_LEADERBOARD_PERMISSION,OVERVIEW_STORE_SALES_PERMISSION].filter(item=>RELEASABLE_PERMISSION_IDS.includes(item.id)).map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+            <label><select aria-label="Feature to release" value={releaseModule} onChange={event=>{setReleaseModule(event.target.value as PortalModuleId);releaseRequest.current=null;}}>{releaseModules.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
             <button type="button" onClick={()=>{setReleaseResult("");setReleaseOpen(true);}}>Release to everyone</button>
             {releaseResult&&<p className="feature-release-result" role="status">{releaseResult}</p>}
           </section>}
@@ -686,13 +704,13 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
             <div>
               <span>Default customer access</span>
               <strong>
-                {DEFAULT_MODULES.filter(module => enabled.has(module.id)).length} of {DEFAULT_MODULES.length} modules
+                {defaultModules.filter(module => enabled.has(module.id)).length} of {defaultModules.length} modules
               </strong>
             </div>
             <div className="permission-quick-actions">
               <button
                 onClick={() =>
-                  setEnabled(new Set(DEFAULT_MODULES.map(({ id }) => id)))
+                  setEnabled(new Set(defaultModules.map(({ id }) => id)))
                 }
               >
                 Enable all
@@ -701,12 +719,12 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
             </div>
           </section>
           <section className="permission-list">
-            {DEFAULT_MODULES.map((module) => (
+            {defaultModules.map((module) => (
               <article className="card permission-row" key={module.id}>
                 <div className="permission-module-icon">{module.label[0]}</div>
                 <div>
                   <h3>{module.label}</h3>
-                  <p>{module.description}</p>
+                  <p>{module.id === voucherPermission.id ? "Applies to users on role defaults who can access Overview." : module.description}</p>
                 </div>
                 <div className="permission-state">
                   <span>
@@ -737,7 +755,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
               </article>
             ))}
             <h3 style={{gridColumn: "1 / -1"}}>Managed separately</h3>
-            {BULK_FEATURES.filter(module => !DEFAULT_MODULES.some(item => item.id === module.id)).map(module => (
+            {bulkFeatures.filter(module => !defaultModules.some(item => item.id === module.id)).map(module => (
               <article className="card permission-row" key={module.id}>
                 <div className="permission-module-icon">{module.label[0]}</div>
                 <div>
@@ -766,9 +784,10 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
         <div className="access-editor card feature-release-confirm" role="dialog" aria-modal="true" aria-labelledby="bulk-access-title"
           onKeyDown={event => { if (event.key === "Escape" && !saving) setBulkAction(null); }}>
           <h3 id="bulk-access-title">{bulkAction === "grant" ? "Grant" : "Revoke"} access for {selectedUsers.length} {selectedUsers.length === 1 ? "user" : "users"}?</h3>
-          <p>{bulkModule === "overview_leaderboard_all_stores" ? "Leaderboard · All stores" : ACCESS_MODULES.find(module => module.id === bulkModule)?.label} · Store access stays the same.</p>
+          <p>{bulkFeatureLabel} · Store access stays the same.</p>
           <p>{data?.users.filter(user => selectedUsers.includes(user.id)).map(user => user.displayName || user.email).join(", ")}</p>
-          {bulkAction === "revoke" && bulkModule !== "health" && <p>Users who inherit this feature switch to Custom access. They keep their other current modules and stop following future role defaults.
+          {bulkModule === voucherPermission.id && <p>This sets a Voucher Performance override for the selected users.</p>}
+          {bulkAction === "revoke" && bulkModule !== "health" && bulkModule !== voucherPermission.id && <p>Users who inherit this feature switch to Custom access. They keep their other current modules and stop following future role defaults.
             {bulkModule === "overview" && " Overview sections also become unavailable."}</p>}
           {bulkAction === "grant" && needsOverview && <p>Users without Overview access will be skipped.</p>}
           {bulkAction === "grant" && bulkModule === "overview" && <p>Grant each Overview section separately.</p>}
@@ -786,7 +805,7 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
       {releaseOpen&&<div className="access-modal" role="dialog" aria-modal="true" aria-labelledby="feature-release-title">
         <div className="access-editor card feature-release-confirm">
           <div className="access-editor-head"><div><p className="kicker">CONFIRM RELEASE</p><h3 id="feature-release-title">Release this feature to everyone?</h3></div><button aria-label="Close" disabled={saving} onClick={()=>setReleaseOpen(false)}>×</button></div>
-          <p>This adds <b>{[...PORTAL_MODULES,OVERVIEW_LEADERBOARD_PERMISSION,OVERVIEW_STORE_SALES_PERMISSION].find(item=>item.id===releaseModule)?.label}</b> to every active non-Super Admin user. Their existing store access and other custom permissions stay unchanged.</p>
+          <p>This adds <b>{releaseModules.find(item=>item.id===releaseModule)?.label}</b> to every active non-Super Admin user{releaseModule === voucherPermission.id ? " with Overview access" : ""}. Their existing store access and other custom permissions stay unchanged.</p>
           <div className="feature-release-actions"><button type="button" className="edit-access" disabled={saving} onClick={()=>setReleaseOpen(false)}>Cancel</button><button type="button" className="primary" disabled={saving} onClick={releaseFeature}>{saving?"Releasing…":"Confirm release"}</button></div>
         </div>
       </div>}
@@ -1182,6 +1201,12 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                             <span>{module.label}</span>
                           </label>;
                         })}
+                        {canConfigureVoucherPerformance && <label title={OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.description}>
+                          <input type="checkbox" checked={voucherPerformanceChecked}
+                            disabled={saving || editing.role === "superadmin" || !canEditOverviewSections || (!voucherPerformanceChecked && !editing.active)}
+                            onChange={event => setVoucherChoice(event.currentTarget.checked)}/>
+                          <span>{OVERVIEW_VOUCHER_PERFORMANCE_PERMISSION.label}</span>
+                        </label>}
                         {(isSuperAdmin || grantableModules.some(module => module.id === "health")) && <label>
                           <input type="checkbox" checked={storeHealthChecked}
                             disabled={saving || editing.role === "superadmin" || !canEditOverviewSections || !editing.active ||
@@ -1201,6 +1226,14 @@ export function PermissionSettings({ staging=false, initialEnabledModules, onSto
                           <span>Notification Center</span>
                         </label>}
                       </div>
+                      {canConfigureVoucherPerformance && editing.role !== "superadmin" && canEditOverviewSections && (
+                        <div className="access-scope-note">
+                          {voucherChoice === "default" ? (editing.moduleAccessMode === "role_default" ? "Voucher Performance follows the client default." : "Voucher Performance requires an individual grant in Custom access.") : <>
+                            Voucher Performance uses a user override. {editing.moduleAccessMode === "role_default" &&
+                              <button type="button" className="edit-access" disabled={saving} onClick={()=>setVoucherChoice("default")}>Use client default</button>}
+                          </>}
+                        </div>
+                      )}
                         {editing.moduleAccessMode === "custom" && editing.enabledModules.includes("overview_leaderboard")&&<label>Leaderboard stores
                           <select value={editing.enabledModules.includes("overview_leaderboard_all_stores")?"all":"assigned"} onChange={event=>updateEditing({enabledModules:event.target.value==="all"?[...editing.enabledModules.filter(id=>id!=="overview_leaderboard_all_stores"),"overview_leaderboard_all_stores"]:editing.enabledModules.filter(id=>id!=="overview_leaderboard_all_stores")})}>
                             <option value="assigned">Assigned stores only</option>
