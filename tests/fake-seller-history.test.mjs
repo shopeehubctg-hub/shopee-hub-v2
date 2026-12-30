@@ -3,7 +3,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { caseResubmissionRatio, caseResubmissions, fakeSellerAnnualCases, fakeSellerHistoryScope, fakeSellerOwnerIndex, findFakeSellerCases, genericMizinoCaseOwners, markReportedAppeals, mizinoReportStores, reportCaseOutcomeCounts, reportListingProgress, reportListingTotals, reportSellerCoverage, reportedCasesCsv, reportedListingApprovals, reportedListingsCsv,
-  reportedSellerCount, reportedShop, safeFakeSellerLink, trademarkExpiry } from "../app/fake-seller-history.ts";
+  reportedSellerCount, reportedShop, safeFakeSellerLink, trademarkExpiry, trademarkExpiryOverview } from "../app/fake-seller-history.ts";
 import { lookupPublicShopNames, verifiedPublicShopName } from "../app/fake-seller-shop-lookup.ts";
 
 const smile = "shopee-dr-smile-whitening-by-ctg4u";
@@ -199,11 +199,32 @@ test("approved listings count only verified approvals and keep missing review st
 });
 
 test("trademark reminders start a calendar month before expiry, clamping the end of February", () => {
+  assert.equal(trademarkExpiry("2027-04-05","2027-03-04").status,"scheduled");
+  assert.deepEqual(trademarkExpiry("2027-04-05","2027-03-05"),{days:31,status:"soon"});
   assert.equal(trademarkExpiry("2027-03-31","2027-02-27").status,"scheduled");
   assert.deepEqual(trademarkExpiry("2027-03-31","2027-02-28"),{days:31,status:"soon"});
   assert.equal(trademarkExpiry("2028-03-31","2028-02-29").status,"soon");
   assert.equal(trademarkExpiry("2027-03-31","2027-03-31").status,"today");
   assert.equal(trademarkExpiry("2027-03-31","2027-04-01").status,"expired");
+});
+
+test("the next trademark remains visible before and during its warning window", () => {
+  const nearest = {number:"2",mark:"Nearest",expiresOn:"2027-04-05"};
+  const later = {number:"3",mark:"Later",expiresOn:"2028-11-22"};
+  const previous = {number:"1",mark:"Earlier",expiresOn:"2026-12-30"};
+  const undated = {number:"4",mark:"Undated",expiresOn:null};
+  const registrations = [later,undated,nearest,previous];
+  const initial = trademarkExpiryOverview(registrations,"2027-03-04");
+  assert.equal(initial.next.number,nearest.number);
+  assert.deepEqual(initial.dates.map(reg=>reg.number),["1","2","3"]);
+  assert.deepEqual(initial.alerts.map(reg=>reg.status),["expired"]);
+
+  const warning = trademarkExpiryOverview(registrations,"2027-03-05");
+  assert.equal(warning.next.number,nearest.number);
+  assert.deepEqual(warning.alerts.map(reg=>reg.status),["expired","soon"]);
+  assert.equal(trademarkExpiryOverview(registrations,"2027-04-05").next.status,"today");
+  assert.equal(trademarkExpiryOverview(registrations,"2027-04-06").next.number,later.number);
+  assert.equal(trademarkExpiryOverview([previous,undated],"2027-04-06").next,undefined);
 });
 
 test("listing CSV preserves each selected row, quotes names and neutralizes spreadsheet formulas", () => {
