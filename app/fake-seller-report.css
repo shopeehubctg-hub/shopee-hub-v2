@@ -17,8 +17,6 @@
 .protection-expiry summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
   min-height: 48px;
   padding: 10px 14px;
   list-style: none;
@@ -27,8 +25,6 @@
 .protection-expiry summary::-webkit-details-marker { display: none; }
 .protection-expiry summary:hover { background: var(--paper); }
 .protection-expiry summary:focus-visible { outline: 2px solid #0b5677; outline-offset: -3px; }
-.protection-expiry-summary { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
-.protection-expiry-summary > span { color: var(--muted); }
 .protection-expiry-action { display: flex; align-items: center; flex-shrink: 0; gap: 8px; color: #0b5677; font-weight: 700; }
 .protection-expiry-action i {
   width: 7px;
@@ -349,7 +345,16 @@
   padding-block: 8px;
 }
 
-.fake-seller-analytics-report .protection-expiry-summary > span { color: var(--fs-secondary); }
+.fake-seller-analytics-report .protection-expiry:has(> details:only-child:not([open])) {
+  border-color: transparent;
+  background: transparent;
+}
+
+.fake-seller-analytics-report .protection-expiry:has(> details:only-child:not([open])) summary {
+  width: fit-content;
+  border-radius: 8px;
+}
+
 .fake-seller-analytics-report .protection-expiry-table { min-width: 0; }
 
 .fake-seller-analytics-report :is(.protection-expiry-action, .protection-related-cases, .protection-listing-row a) {

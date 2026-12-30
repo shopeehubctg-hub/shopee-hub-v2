@@ -183,7 +183,6 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
   const datedRegistrations = registrations.flatMap(reg => reg.expiresOn
     ? [{...reg,expiresOn:reg.expiresOn,...trademarkExpiry(reg.expiresOn,today)}] : []);
   const expiring = datedRegistrations.filter(reg => reg.status !== "scheduled");
-  const nextExpiry = datedRegistrations.find(reg => reg.status === "scheduled");
 
   return <div className="fake-seller-module fake-seller-analytics-report">
     <section className="fake-seller-hero dashboard-brand-banner">
@@ -205,15 +204,11 @@ export function FakeSellerReport({ storeName, storeId, refreshKey, canManageTrad
       {datedRegistrations.length > 0 && <section className="protection-expiry" aria-label="Trademark Expiry">
         {expiring.length > 0 && <ul className="protection-expiry-alerts">{expiring.map(reg => <li key={reg.number} className="protection-expiry-alert" data-status={reg.status}>
           <strong>{reg.status === "expired" ? "Expired" : reg.status === "today" ? "Expires Today" : `Expires in ${reg.days} ${reg.days === 1 ? "Day" : "Days"}`}</strong>
-          <span>{reg.mark} · {reg.number} · {dateLabel(reg.expiresOn)}</span>
+          <span>{reg.mark} · {reg.number} · <time dateTime={reg.expiresOn}>{dateLabel(reg.expiresOn)}</time></span>
         </li>)}</ul>}
         <details>
           <summary>
-            <span className="protection-expiry-summary">
-              <strong>{nextExpiry ? "Next Trademark Expiry" : "Trademark Expiry"}</strong>
-              {nextExpiry && <span>{nextExpiry.mark} · <time dateTime={nextExpiry.expiresOn}>{dateLabel(nextExpiry.expiresOn)}</time></span>}
-            </span>
-            <span className="protection-expiry-action"><span className="expiry-open-label">View All</span><span className="expiry-close-label">Hide List</span><i aria-hidden="true"/></span>
+            <span className="protection-expiry-action"><span className="expiry-open-label">View Trademark Expiry Dates</span><span className="expiry-close-label">Hide Trademark Expiry Dates</span><i aria-hidden="true"/></span>
           </summary>
           <table className="protection-expiry-table">
             <thead><tr><th scope="col">Trademark</th><th scope="col">Registration No.</th><th scope="col">Expiry Date</th></tr></thead>

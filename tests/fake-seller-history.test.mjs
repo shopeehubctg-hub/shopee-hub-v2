@@ -199,6 +199,8 @@ test("approved listings count only verified approvals and keep missing review st
 });
 
 test("trademark reminders start a calendar month before expiry, clamping the end of February", () => {
+  assert.equal(trademarkExpiry("2027-04-05","2027-03-04").status,"scheduled");
+  assert.deepEqual(trademarkExpiry("2027-04-05","2027-03-05"),{days:31,status:"soon"});
   assert.equal(trademarkExpiry("2027-03-31","2027-02-27").status,"scheduled");
   assert.deepEqual(trademarkExpiry("2027-03-31","2027-02-28"),{days:31,status:"soon"});
   assert.equal(trademarkExpiry("2028-03-31","2028-02-29").status,"soon");
