@@ -472,6 +472,23 @@
 .package-catalog-list-amount.original { padding-inline-start: 27px; }
 .package-catalog-list-amount dt { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
 .package-catalog-list-amount dd { display: grid; margin: 0; font-size: 13px; line-height: 1.35; }
+.package-catalog-list-amount.daily {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+.package-catalog-list-amount.daily dt {
+  position: static;
+  width: auto;
+  height: auto;
+  clip-path: none;
+  white-space: normal;
+  color: var(--pkg-supporting-text);
+  font-size: 11px;
+}
 .package-catalog-identity { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .package-workspace .package-catalog-table .package-catalog-store-heading > th {
   padding: 5px 10px;
@@ -631,6 +648,7 @@
 .compact-prices .package-catalog-price-market { grid-column: 1 / -1; margin: 0; }
 .compact-prices .package-catalog-list-amount,
 .compact-prices .package-catalog-list-amount.original { padding: 0; }
+.compact-prices .package-catalog-list-amount.daily { display: block; }
 .compact-prices .package-catalog-list-amount dt {
     position: static;
     width: auto;

@@ -47,18 +47,18 @@ export function batchCampaignWindow(month:string,event:RecurringEventId,start=''
  const from=window.from<first&&first<=window.to?first:window.from;
  return {...window,from,available:window.to>=first,fullStart:window.from};
 }
-export function earlyBirdCampaignWindows(dates:BatchDates) {
+export function earlyBirdCampaignWindows(dates:{normal:{start:string;end:string}}) {
  const {start,end}=dates.normal;
  if(!validDate(start)||!validDate(end)||end<start)return [];
  const monthIndex=(date:string)=>Number(date.slice(0,4))*12+Number(date.slice(5,7))-1;
- const windows:{event:RecurringEventId;from:string;to:string}[]=[];
+ const windows:{event:RecurringEventId;month:string;from:string;to:string}[]=[];
  for(let index=monthIndex(start);index<=Math.min(monthIndex(end)+1,9999*12+11);index++){
   const month=`${String(Math.floor(index/12)).padStart(4,'0')}-${String(index%12+1).padStart(2,'0')}`;
   for(const event of recurringEventIds){
    const window=recurringEventWindow(month,defaultRecurringEvent(event));
    const from=window.from<start?start:window.from;
    const to=window.to>end?end:window.to;
-   if(from<=to)windows.push({event,from,to});
+   if(from<=to)windows.push({event,month,from,to});
   }
  }
  return windows;

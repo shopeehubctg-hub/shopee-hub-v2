@@ -1,6 +1,6 @@
 "use client";
 
-import { allDayPriceLabel, catalogCampaignMonths, catalogDateRange, catalogPackagePeriod, catalogPriceLayout, catalogPrices, catalogRecurringCampaigns, packagePriceColumns } from "./package-catalog-pricing";
+import { allDayPriceLabel, catalogCampaignMonths, catalogDateRange, catalogHasSameDailyPrice, catalogPackagePeriod, catalogPriceLayout, catalogPrices, catalogRecurringCampaigns, packagePriceColumns, sameDailyPriceLabel } from "./package-catalog-pricing";
 import { PackageCatalogThumb } from "./package-catalog-thumb";
 import { PackageImageFields, type PackageImageSelection, type PackageImageValidation } from "./package-image-fields";
 import { packageImageDestination } from "./package-image-destination";
@@ -1596,10 +1596,10 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
     const markets=visibleMarkets(item);
     const period=catalogPackagePeriod(item)?.key;
     const longTerm=!columnsVisible&&period==="long-term";
-    const monthlyCard=!columnsVisible&&period==="monthly";
-    const combinedPriceLabel=item.samePricing===true||item.calculatorSettings?._pricingMode==="uniform"
-      ?"Same Price Every Day":allDayPriceLabel;
-    const {starts,originals,sharedNormalDates,rows}=catalogPriceLayout(item,markets,monthlyCard);
+    const earlyBird=period==="early-bird";
+    const datedCampaign=period==="monthly"||earlyBird;
+    const sameEveryDay=catalogHasSameDailyPrice(item,sellingMarkets(item));
+    const {starts,originals,sharedNormalDates,rows}=catalogPriceLayout(item,markets,sameEveryDay);
     const totals=Object.fromEntries(markets.map(market=>[market,catalogPrices(item,market)]));
     const dateOnly=columnsVisible&&rows.every(row=>markets.every(market=>row.amounts[market]?.every(amount=>
       totals[market].original.length<=1&&amount.periods.every(period=>totals[market][period].length===1&&totals[market][period][0]===amount.selling)
@@ -1619,8 +1619,8 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
         </p>)}
         {sharedNormalDates.length>0&&<p className="package-catalog-secondary"><strong>Normal dates</strong> · {sharedNormalDates.join(" · ")}</p>}
         {rows.map(row=>{
-          const campaignDates=monthlyCard&&row.terms.get("Campaign");
-          const calendar=campaignDates?catalogCampaignMonths(item,row,campaignDates):null;
+          const campaignDates=datedCampaign&&row.terms.get("Campaign");
+          const calendar=campaignDates?catalogCampaignMonths(item,row,campaignDates,earlyBird):null;
           return <div className="package-catalog-price-band" key={row.key}>
             <div className="package-catalog-terms">
               {[...row.terms].map(([label,dates])=>{
@@ -1629,7 +1629,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
                 const descriptor=label==="Campaign"
                   ?longTerm?campaignNames:calendar?.remainingDates??dates
                   :[...dates,...campaignNames];
-                return <div key={label}><span>{label===allDayPriceLabel?combinedPriceLabel:label}</span>
+                return <div key={label}><span>{label}</span>
                   {descriptor.length>0&&<small>{descriptor.join(" · ")}</small>}
                 </div>;
               })}
@@ -1641,8 +1641,9 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
               {row.amounts[market]?.map((amount,index,amounts)=>{
                 const needsPrice=!columnsVisible||amount.periods.some(period=>totals[market][period].length!==1||totals[market][period][0]!==amount.selling);
                 const needsOriginal=(columnsVisible?totals[market].original.length>1:originals[market]===undefined)&&amount.original!==amount.selling;
+                const showOnce=sameEveryDay||!columnsVisible&&row.terms.has(allDayPriceLabel);
                 return <div key={`${amount.original}:${amount.selling}`}>
-                  {needsPrice&&(columnsVisible||!row.terms.has(allDayPriceLabel)||amounts.findIndex(price=>price.selling===amount.selling)===index)&&
+                  {needsPrice&&(!showOnce||amounts.findIndex(price=>price.selling===amount.selling)===index)&&
                     <strong>{marketMoney(amount.selling,market)}</strong>}
                   {needsOriginal&&<small>Original {marketMoney(amount.original,market)}</small>}
                 </div>;
@@ -1698,11 +1699,16 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   function renderListPrices(item:PackageItem){
     const markets=visibleMarkets(item);
     if(!markets.length)return <span className="package-catalog-secondary">Prices unavailable</span>;
+    const sameEveryDay=catalogHasSameDailyPrice(item,sellingMarkets(item));
+    const columns=sameEveryDay?[
+      packagePriceColumns[0],
+      {key:"early" as const,label:sameDailyPriceLabel},
+    ]:packagePriceColumns;
     return markets.map(market=>{
       const prices=catalogPrices(item,market);
       return <div className="package-catalog-list-prices" key={market} role="group" aria-label={`${MARKET_CONFIG[market].name} prices`}>
         <div className="package-catalog-price-market" aria-hidden="true">{market}</div>
-        {packagePriceColumns.map(({key,label})=><dl key={key} className={`package-catalog-list-amount ${key}`}>
+        {columns.map(({key,label})=><dl key={key} className={`package-catalog-list-amount ${sameEveryDay&&key==="early"?"daily":key}`}>
           <dt>{label}</dt>
           <dd>{prices[key].length?prices[key].map(value=><span key={value}>{marketMoney(value,market)}</span>):"—"}</dd>
         </dl>)}

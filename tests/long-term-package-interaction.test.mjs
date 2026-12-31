@@ -166,7 +166,8 @@ test('package card separates MY and SG and merges repeated campaign prices', asy
     assert.deepEqual(amounts('MY'),['RM 1005.76','RM 1122.50']);
     assert.deepEqual(amounts('SG'),['S$ 327.00','S$ 327.00'],'both dated rows retain the Singapore price alongside the different Malaysia prices');
     const campaign=[...pricing.querySelectorAll('.package-catalog-price-band')].find(band=>band.querySelector('[data-market="MY"] strong')?.textContent==='RM 1122.50');
-    assert.match(campaign.querySelector('.package-catalog-terms').textContent,/8–10 Oct 2026.*14–15 Oct 2026.*24–25 Oct 2026.*9–11 Nov 2026/);
+    assert.deepEqual([...campaign.querySelectorAll('.package-catalog-campaign-month h5')].map(node=>node.textContent),['October 2026','November 2026']);
+    assert.deepEqual([...campaign.querySelectorAll('.package-catalog-campaign-month dd')].map(node=>node.textContent),['8–10 Oct','14–15 Oct','24–25 Oct','9–11 Nov']);
     assert.match(pricing.querySelector('.package-pricing-summary-head [data-market="MY"]').textContent,/Original RM 2494\.00/);
     assert.match(pricing.querySelector('.package-pricing-summary-head [data-market="SG"]').textContent,/Original S\$ 500\.00/);
   } finally {

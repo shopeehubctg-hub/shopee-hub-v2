@@ -1,4 +1,5 @@
 import { type MarketCode } from "./markets";
+import { earlyBirdCampaignWindows } from "./package-batch-model";
 import { monthlyDDayLeadInPrices, savedMonthlyDDayAnchor } from "./package-dday";
 import type { PackageItem } from "./package-control";
 import { normalPeriodAmounts, readNormalMonthlyRule } from "./pricing-periods";
@@ -55,10 +56,20 @@ export function catalogPrices(item: PackageItem, market: MarketCode) {
   };
 }
 
+export function catalogHasSameDailyPrice(item: PackageItem, markets: MarketCode[]) {
+  const savedUniform = item.samePricing === true || item.calculatorSettings?._pricingMode === "uniform";
+  return markets.length > 0 && markets.every(market => {
+    const { early, late, campaign } = catalogPrices(item, market);
+    return early.length === 1 && late.length === 1 && early[0] === late[0]
+      && (campaign.length === 1 && campaign[0] === early[0] || savedUniform && campaign.length === 0);
+  });
+}
+
 type CatalogPeriod = typeof packagePriceColumns[number]["key"];
 type CatalogTerm = { label: string; window: string; periods: CatalogPeriod[] };
 type CatalogBand = { original: number; selling: number; terms: CatalogTerm[] };
 export const allDayPriceLabel="Normal & Campaign Day";
+export const sameDailyPriceLabel = "Same Price Every Day";
 
 const shortDate = new Intl.DateTimeFormat("en-GB", {day:"numeric", month:"short", year:"numeric", timeZone:"UTC"});
 const campaignMonth = new Intl.DateTimeFormat("en-GB", {month:"long", year:"numeric", timeZone:"UTC"});
@@ -107,7 +118,7 @@ function catalogPriceBands(item: PackageItem, market: MarketCode, openStart: str
     if (line.priceType === "non_campaign") {
       if (early && late && (separatePeriods || early.sellingPrice!==late.sellingPrice || early.originalPrice!==late.originalPrice)) {
         add(early.originalPrice,early.sellingPrice,"Normal 1–15",splitNormalWindow(line.effectiveFrom,line.effectiveTo,false),["early"]);
-        add(late.originalPrice,late.sellingPrice,openStart?"Normal 16–31":"Normal 16–end",splitNormalWindow(line.effectiveFrom,line.effectiveTo,true),["late"]);
+        add(late.originalPrice,late.sellingPrice,"Normal 16–end",splitNormalWindow(line.effectiveFrom,line.effectiveTo,true),["late"]);
       } else {
         add(early?.originalPrice??line.originalPrice,early?.sellingPrice??line.sellingPrice,"Normal",window,["early","late"]);
       }
@@ -153,11 +164,14 @@ type MarketAmount = Pick<CatalogBand,"original"|"selling"> & {periods:CatalogPer
 type DatedPrice = {label:string; date:string; amounts:Partial<Record<MarketCode,MarketAmount[]>>};
 type CatalogPriceRow = {key:string; terms:Map<string,string[]>; amounts:DatedPrice["amounts"]};
 
-export function catalogPriceLayout(item:PackageItem,markets:MarketCode[],monthlyCard = false) {
-  const separatePeriods = monthlyCard && item.calculatorSettings?._pricingMode === "split_normal";
+export function catalogPriceLayout(item:PackageItem,markets:MarketCode[],sameEveryDay:boolean) {
+  const hasCampaign = item.recurringCampaign?.events.length || item.priceSchedules?.some(line => line.priceType === "campaign");
+  const separatePeriods = !sameEveryDay && !!hasCampaign && item.calculatorSettings?._pricingMode === "split_normal";
   const starts=new Map<string,MarketCode[]>();
   const originals:Partial<Record<MarketCode,number>>={};
   const datedPrices=new Map<string,DatedPrice>();
+  const dailyDates=new Map<string,Set<MarketCode>>();
+  const dailyAmounts:CatalogPriceRow["amounts"]={};
   for(const market of markets) {
     const openNormal=item.priceSchedules?.find(line=>line.market===market&&line.priceType==="non_campaign"&&line.effectiveTo===null);
     const openStart=openNormal?.effectiveFrom??(!item.priceSchedules?.length&&item.market===market&&item.effectiveTo===null?item.effectiveFrom:undefined);
@@ -168,6 +182,18 @@ export function catalogPriceLayout(item:PackageItem,markets:MarketCode[],monthly
     const bands=catalogPriceBands(item,market,openStart,separatePeriods);
     if(bands.length&&bands.every(band=>band.original===bands[0].original)&&bands.some(band=>band.selling!==band.original))
       originals[market]=bands[0].original;
+    if(sameEveryDay) {
+      dailyAmounts[market]=bands.map(({original,selling,terms})=>{
+        for(const term of terms) {
+          if(!term.window||!term.periods.some(period=>period==="early"||period==="late"))continue;
+          const scope=dailyDates.get(term.window)??new Set<MarketCode>();
+          scope.add(market);
+          dailyDates.set(term.window,scope);
+        }
+        return {original,selling,periods:[...new Set(terms.flatMap(term=>term.periods))]};
+      });
+      continue;
+    }
     for(const band of bands)for(const {label,window,periods} of band.terms) {
       const key=JSON.stringify([label,window]);
       const price=datedPrices.get(key)??{label,date:window,amounts:{}};
@@ -176,6 +202,11 @@ export function catalogPriceLayout(item:PackageItem,markets:MarketCode[],monthly
       price.amounts[market]=amounts;
       datedPrices.set(key,price);
     }
+  }
+  if(sameEveryDay) {
+    const dates=[...dailyDates].map(([date,scope])=>scope.size===markets.length?date:`${[...scope].join(" / ")} · ${date}`);
+    const row={key:sameDailyPriceLabel,terms:new Map([[sameDailyPriceLabel,dates]]),amounts:dailyAmounts};
+    return {starts,originals,sharedNormalDates:[],rows:[row]};
   }
   const normalDates=(label:string)=>[...datedPrices.values()].filter(price=>price.label===label&&price.date);
   const firstHalf=normalDates("Normal 1–15");
@@ -199,9 +230,7 @@ export function catalogPriceLayout(item:PackageItem,markets:MarketCode[],monthly
     row.terms.set(price.label,dates);
     rows.set(key,row);
   }
-  const order=separatePeriods
-    ? [allDayPriceLabel,"Normal","Normal 1–15","Campaign","Normal 16–end","Normal 16–31"]
-    : [allDayPriceLabel,"Normal","Normal 1–15","Normal 16–end","Normal 16–31","Campaign"];
+  const order=[allDayPriceLabel,"Normal","Normal 1–15","Campaign","Normal 16–end"];
   return {starts,originals,sharedNormalDates,rows:[...rows.values()].sort((a,b)=>order.indexOf(a.terms.keys().next().value!)-
     order.indexOf(b.terms.keys().next().value!))};
 }
@@ -217,11 +246,16 @@ function campaignDateInMonth(from: string, to: string, month: string) {
 
 type CatalogCampaignEvent = {key: string; label: string; date: string; markets: MarketCode[]};
 
-export function catalogCampaignMonths(item: PackageItem, row: CatalogPriceRow, dates: string[]) {
+export function catalogCampaignMonths(item: PackageItem, row: CatalogPriceRow, dates: string[], earlyBird: boolean) {
   const grouped = new Map<string, Map<string, CatalogCampaignEvent>>();
   const remainingDates = new Set(dates);
   const savedSchedules = item.priceSchedules ?? [];
   const leadIns = new Set(monthlyDDayLeadInPrices(savedSchedules, item.calculatorSettings?._monthlyDDayLeadIns));
+  const earlyBirdEvents = earlyBird ? new Map(savedSchedules.flatMap(line => {
+    if (line.priceType !== "non_campaign" || !line.effectiveTo) return [];
+    return earlyBirdCampaignWindows({ normal: { start: line.effectiveFrom, end: line.effectiveTo } })
+      .map(window => [`${line.market}:${window.from}:${window.to}`, window] as const);
+  })) : null;
   const schedules = savedSchedules.filter(line => line.priceType === "campaign")
     .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
   for (const line of schedules) {
@@ -233,8 +267,9 @@ export function catalogCampaignMonths(item: PackageItem, row: CatalogPriceRow, d
     const fromTime = Date.parse(from + "T00:00:00Z");
     const toTime = Date.parse(to + "T00:00:00Z");
     if (!Number.isFinite(fromTime) || !Number.isFinite(toTime)) continue;
-    const id = leadIns.has(line) && savedMonthlyDDayAnchor(line) ? "dday" : campaignEventForDates(from, to);
-    const month = id === "dday" ? to.slice(0, 7) : from.slice(0, 7);
+    const selected = earlyBirdEvents?.get(`${market}:${from}:${to}`);
+    const id = selected?.event ?? (leadIns.has(line) && savedMonthlyDDayAnchor(line) ? "dday" : campaignEventForDates(from, to));
+    const month = selected?.month ?? (id === "dday" ? to.slice(0, 7) : from.slice(0, 7));
     const events = grouped.get(month) ?? new Map<string, CatalogCampaignEvent>();
     const key = from + ":" + to;
     const event = events.get(key) ?? {
