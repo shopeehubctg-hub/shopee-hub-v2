@@ -16,15 +16,25 @@ const recurring=(prices={MY:amount()})=>({schema:1,startDate:'2026-11-06',endDat
 const settings=(prices={MY:{early:amount(),late:amount()}})=>({_pricingMode:'split_normal',_normalMonthlyRule:{schema:1,prices}});
 const base=(name,extra={})=>({id:name,name,storeId:'test',packageSku:name,market:'MY',status:'scheduled',version:1,promotionType:'custom',...amount(),effectiveFrom:'2026-11-06',effectiveTo:null,components:[{inventorySku:'INV',name:'Product',quantity:1,kind:'product'}],platforms:[{platform:'Shopee',packageSku:name}],sheetSyncStatus:'synced',priceSchedules:[normal()],recurringCampaign:recurring(),calculatorSettings:settings(),...extra});
 
-test('equal saved prices render once in Grid and List without changing schedules or history',async(t)=>{
+test('Grid and List show saved pricing periods without changing schedules or history',async(t)=>{
  const dom=new JSDOM('<div id="root"></div>',{url:'https://local.test/'});
  const values={window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,Event:dom.window.Event,MouseEvent:dom.window.MouseEvent,IS_REACT_ACT_ENVIRONMENT:true};
  const prior=Object.fromEntries([...Object.keys(values),'fetch'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
  for(const [key,value] of Object.entries(values))Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});
  const monthlyNormals=[normal('MY','2026-11-01','2026-11-30'),normal('MY','2026-12-01','2026-12-31')].map(line=>({...line,promotionType:'monthly'}));
+ const cnyNormalDates=[['2027-01-01','2027-01-31'],['2027-02-01','2027-02-28']];
+ const cnyCampaignDates=[['2026-12-29','2027-01-01'],['2027-01-14','2027-01-15'],['2027-01-24','2027-01-25'],
+  ['2027-01-30','2027-02-02'],['2027-02-14','2027-02-15'],['2027-02-24','2027-02-25']];
  const items=[
   base('Same Long Term',{history:[{version:1,calculatorSettings:settings(),changeNote:'Original calculation'}]}),
   base('Same Multiple Months',{priceSchedules:[...monthlyNormals,...['2026-11','2026-12'].map(month=>({...normal('MY',`${month}-08`,`${month}-10`),priceType:'campaign'}))],recurringCampaign:null}),
+  base('CNY Set A',{recurringCampaign:null,
+   calculatorSettings:settings({MY:{early:amount(399.9,417),late:amount(387,417)}}),
+   priceSchedules:[
+    ...cnyNormalDates.map(([from,to])=>({...normal('MY',from,to),...amount(399.9,417),promotionType:'monthly'})),
+    ...cnyCampaignDates.map(([from,to])=>({...normal('MY',from,to),...amount(399.9,417),priceType:'campaign'})),
+   ],
+  }),
   base('Different Periods',{calculatorSettings:settings({MY:{early:amount(),late:amount(135)}}),recurringCampaign:recurring({MY:amount(120)})}),
   base('Different Original',{recurringCampaign:recurring({MY:amount(128.7,399)})}),
   base('Different Late Original',{calculatorSettings:settings({MY:{early:amount(),late:amount(128.7,399)}})}),
@@ -69,10 +79,25 @@ test('equal saved prices render once in Grid and List without changing schedules
  try{
   await act(async()=>root.render(React.createElement(PackageControl,{storeId:'test',storeName:'Test Store',storePlatform:'Shopee MY'})));
   await t.test('long-term same price shows one selling amount and the ongoing start date',()=>expectShared(gridMarket('Same Long Term'),/From 6 Nov 2026/));
-  await t.test('multiple months share one price and list each Campaign date under one label',()=>{
+  await t.test('monthly three-period cards retain all three rows when every amount matches',()=>{
    const section=gridMarket('Same Multiple Months');
-   expectShared(section,/1–30 Nov 2026 · 1–31 Dec 2026/);
-   assert.match(section.textContent,/Campaign8–10 Nov 2026 · 8–10 Dec 2026/);
+   assert.deepEqual(sellingPrices(section),['RM 128.70','RM 128.70','RM 128.70']);
+   assert.deepEqual([...section.querySelectorAll('.package-catalog-terms span')].map(label=>label.textContent),
+    ['Normal 1–15','Campaign','Normal 16–end']);
+   assert.match(section.textContent,/November 2026Custom dates8–10 NovDecember 2026Custom dates8–10 Dec/);
+  });
+  await t.test('Campaign and Normal each show their amount and December lead-in belongs to January Double Day',()=>{
+   const section=gridMarket('CNY Set A');
+   assert.deepEqual(sellingPrices(section),['RM 399.90','RM 399.90','RM 387.00']);
+   assert.match(section.textContent,/Original RM 417.00/);
+   const months=[...section.querySelectorAll('.package-catalog-campaign-month')].map(month=>({
+    label:month.querySelector('h5').textContent,
+    events:[...month.querySelectorAll('dl > div')].map(event=>[event.querySelector('dt').textContent,event.querySelector('dd').textContent]),
+   }));
+   assert.deepEqual(months,[
+    {label:'January 2027',events:[['Double Day','29 Dec 2026 – 1 Jan 2027'],['Mid Month Madness','14–15 Jan'],['Payday','24–25 Jan']]},
+    {label:'February 2027',events:[['Double Day','30 Jan – 2 Feb'],['Mid Month Madness','14–15 Feb'],['Payday','24–25 Feb']]},
+   ]);
   });
   await t.test('different periods retain all three prices',()=>{
    assert.deepEqual(sellingPrices(gridMarket('Different Periods')),['RM 128.70','RM 135.00','RM 120.00']);

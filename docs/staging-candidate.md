@@ -1,3 +1,11 @@
+## 31 December 2026 — Monthly package card prices and Campaign dates
+
+The Package integration queue adds feature `codex/package-card-campaign-months` (`ede0763`) from main `36c87f6` to fixed Staging on top of `3a64119`. Three-period monthly cards show Normal 1–15, Campaign, and Normal 16–end with separate amounts even when equal. Campaign dates stay inside the existing Malaysia or multi-market pricing panel, grouped by month and labeled from saved date windows. Cross-month Double Day lead-ins are listed under their event month. Dates, amounts, version history, and data contracts are read as before.
+
+Feature checks 44/44 and the Next webpack build passed. Integrated checks 49/51 passed, including both January/February windows, same-price periods, and the Staging isolation guard. The same two Long-Term interaction assertions fail on the unchanged Staging base. Staging uses the existing isolated Supabase project `ubjfuveoqbvouryldqfu`; this candidate adds no schema or data changes.
+
+Fixed Staging deployment verification, actual UI/UX and final functional QC are recorded in the delivery handoff. Production PR and deployment require separate approval.
+
 ## 8 December 2026 — Verified Google Sheets writer for monthly reports
 
 This candidate adds the tested Google template chart fixes from `codex/payment-gateway-monthly-automation` at `ec4dfa6` to fixed Staging `79baa33`. The delegated Google runner separately read all 32 November source files and created and replayed a labelled QA workbook with two synthetic stores and three charts. No Google workbook or credential is configured in Staging. The portal's signed synthetic import remains on the isolated Staging database. The recurring Production schedule awaits long-term Google authorization and Production approval.
