@@ -1,3 +1,9 @@
+## 31 December 2026 — Zeero CNY read-only review
+
+Fixed Staging combines the Package queue's tested campaign-card candidate `5d3d90b` and the separate review-only branch `codex/zeero-cny-staging-review` (`8b3b2dc`). The review uses the existing package cards and is restricted to active Staging Super Admin accounts on the fixed hostname. Its input is scoped to the Vercel Preview environment for the `staging` branch. No customer pricing data is stored in this repository, Supabase or Sheets by the preview.
+
+The review-only branch and configuration are separate from the eventual Production PR for campaign-card presentation.
+
 ## 31 December 2026 — Monthly package card prices and Campaign dates
 
 The Package integration queue adds feature `codex/package-card-campaign-months` (`ede0763`) from main `36c87f6` to fixed Staging on top of `3a64119`. Three-period monthly cards show Normal 1–15, Campaign, and Normal 16–end with separate amounts even when equal. Campaign dates stay inside the existing Malaysia or multi-market pricing panel, grouped by month and labeled from saved date windows. Cross-month Double Day lead-ins are listed under their event month. Dates, amounts, version history, and data contracts are read as before.

@@ -85,7 +85,7 @@ function packageDuration(item:PackageItem):"long-term"|"monthly"|"unknown" {
 const durationLabel=(item:PackageItem)=>({"long-term":"Long Term","monthly":"Monthly","unknown":"Not recorded"}[packageDuration(item)]);
 
 type KitExportPreview = { packageCount:number; rowCount:number; signature:string };
-type Props = { canTrackPackageUpdates?: boolean; canExportActiveListings?: boolean; initialHistoryId?: string; draftOwner?:string; calculatorBatch?:CalculatorBatch|null; onCalculatorExit?:()=>void; highlightedIds?:string[]; storeId:string; storeName:string; storePlatform?:string; canCreate?:boolean; allowSamplePreview?:boolean; staging?:boolean; prefills?:PackagePrefill[]; standaloneCreate?:boolean; draftStorageKey?:string; onPrefillsAccepted?:()=>void };
+type Props = { canTrackPackageUpdates?: boolean; canExportActiveListings?: boolean; initialHistoryId?: string; draftOwner?:string; calculatorBatch?:CalculatorBatch|null; onCalculatorExit?:()=>void; highlightedIds?:string[]; storeId:string; storeName:string; storePlatform?:string; canCreate?:boolean; allowSamplePreview?:boolean; reviewSamples?:PackageItem[]; staging?:boolean; prefills?:PackagePrefill[]; standaloneCreate?:boolean; draftStorageKey?:string; onPrefillsAccepted?:()=>void };
 type StoredBatch = { prefills:PackagePrefill[]; storeId?:string; requestIds?:Record<string,string> };
 
 const PLATFORM_NAMES:PlatformName[] = ["Shopee","Lazada","TikTok Shop"];
@@ -165,7 +165,7 @@ function shortMonthLabel(month:string) {
   const parsed=/^\d{4}-\d{2}$/.test(month)?new Date(month+"-01T00:00:00Z"):null;
   return parsed&&!Number.isNaN(parsed.getTime())?parsed.toLocaleString("en-US",{month:"short",year:"numeric",timeZone:"UTC"}):month;
 }
-export function PackageControl({ canTrackPackageUpdates = false, canExportActiveListings = false, initialHistoryId, draftOwner,calculatorBatch,onCalculatorExit,highlightedIds=[],storeId, storeName, storePlatform, canCreate=true, allowSamplePreview=false, staging=false, prefills=[], standaloneCreate:initialStandaloneCreate=false, draftStorageKey, onPrefillsAccepted }:Props) {
+export function PackageControl({ canTrackPackageUpdates = false, canExportActiveListings = false, initialHistoryId, draftOwner,calculatorBatch,onCalculatorExit,highlightedIds=[],storeId, storeName, storePlatform, canCreate=true, allowSamplePreview=false, reviewSamples, staging=false, prefills=[], standaloneCreate:initialStandaloneCreate=false, draftStorageKey, onPrefillsAccepted }:Props) {
   const [batchStore,setBatchStore] = useState<string|null>(null);
   const [resumeDraft,setResumeDraft] = useState<CreateDraft|null>(null);
   const [localDraftState,setLocalDraftState] = useState<{key:string;drafts:CreateDraft[];failed:boolean}|null>(null);
@@ -176,7 +176,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   const [batchListView,setBatchListView] = useState(false);
   const standaloneCreate=initialStandaloneCreate&&!batchListView;
   const [items,setItems] = useState<PackageItem[]>([]);
-  const [sampleMode,setSampleMode] = useState(false);
+  const [sampleMode,setSampleMode] = useState(Boolean(reviewSamples));
   const [canShowSamples,setCanShowSamples] = useState(false);
   const [loadedStoreId,setLoadedStoreId] = useState("");
   const [listState,setListState] = useState<{storeId:string;status:"loading"|"ready"|"error";error?:string;canOpenUploadFolder?:boolean}>({storeId,status:"loading"});
@@ -345,7 +345,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     if(loadedStoreId!==storeId) resetListScope();
     const allowSamples=allowSamplePreview&&window.location.hostname==="shopee-hub-v2-260731-git-cod-e05b8d-shopeehubctg-5199s-projects.vercel.app";
     setCanShowSamples(allowSamples);
-    if(!allowSamples||loadedStoreId!==storeId||!storeId)setSampleMode(allowSamples&&!standaloneCreate&&new URLSearchParams(window.location.search).get("packageSamples")==="1");
+    if(!allowSamples||loadedStoreId!==storeId||!storeId)setSampleMode(allowSamples&&!standaloneCreate&&(Boolean(reviewSamples)||new URLSearchParams(window.location.search).get("packageSamples")==="1"));
     const sequence=++loadSequence.current;
     setListState({storeId,status:"loading"});
     if (!hasPackageScope) {
@@ -399,7 +399,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     const interval = window.setInterval(refreshAfterDateChange,60_000);
     window.addEventListener("focus",refreshAfterDateChange);
     return () => { window.clearInterval(interval); window.removeEventListener("focus",refreshAfterDateChange);listController.current?.abort();++loadSequence.current;invalidateHistory(false); };
-  },[storeId,storePlatform,allowSamplePreview,standaloneCreate,staging]);
+  },[storeId,storePlatform,allowSamplePreview,reviewSamples,standaloneCreate,staging]);
 
   function requestFulfillmentSheet(expectedSignature?: string) {
     return fetch("/api/packages/fulfillment-sheet", {
@@ -514,7 +514,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   const listLoading=!sampleMode&&hasPackageScope&&(listState.storeId!==storeId||listState.status==="loading");
   const listFailed=!sampleMode&&hasPackageScope&&listState.storeId===storeId&&listState.status==="error";
   const listReady=!listLoading&&!listFailed;
-  const scopedItems=useMemo(()=>sampleMode?packageSamples(storeId||"all",storeName):(loadedStoreId===storeId?items:[]),[items,loadedStoreId,storeId,storeName,sampleMode]);
+  const scopedItems=useMemo(()=>sampleMode?(reviewSamples??packageSamples(storeId||"all",storeName)):(loadedStoreId===storeId?items:[]),[items,loadedStoreId,storeId,storeName,sampleMode,reviewSamples]);
   const firstSelectedPackage = scopedItems.find(item=>item.id===selectedKitIds[0]);
   const kitStore = firstSelectedPackage && {
     id:firstSelectedPackage.storeId,
@@ -1689,8 +1689,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
           {renderCatalogPrices(item,true)}
         </section>
       </div>
-      {renderActions(item)}
-      {renderHistory(item)}
+      {!reviewSamples&&<>{renderActions(item)}{renderHistory(item)}</>}
     </div>;
   }
 
@@ -1781,7 +1780,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
         <div className="package-workspace-title">
           <h2>Packages &amp; Pricing</h2>
           <p className="package-summary-scope">
-            {sampleMode ? "Sample data · Read only" : !hasPackageScope ? "Select a store" : `${allStoresSelected ? "Accessible stores" : storeName} · All selling countries`}
+            {sampleMode ? (reviewSamples ? "Zeero CNY review · Read only" : "Sample data · Read only") : !hasPackageScope ? "Select a store" : `${allStoresSelected ? "Accessible stores" : storeName} · All selling countries`}
             {!sampleMode && source === "sheet-migration-preview" && " · Preview data"}
           </p>
 
@@ -1882,7 +1881,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
         <PackageBulkImages key={storeId} targets={bulkImageTargets} uploadImmediately
           disabled={storeName==="Mizino Premium"&&!bulkImageProject} onPendingChange={setBulkImagePending} onConfirm={uploadExistingImages}/>
       </section>}
-    {sampleMode&&canShowSamples&&!standaloneCreate&&<div className="package-sample-toolbar"><span role="status">{sampleMode?"Sample data · Read only":""}</span><button type="button" disabled={saving||showCreate} aria-pressed={sampleMode} onClick={()=>{resetListScope();setFilter("all");setDurationFilter("all");setCountryFilter("all");setSearch("");setSampleMode(value=>!value);}}>{sampleMode?"Back to real data":"View sample data"}</button></div>}
+    {sampleMode&&!reviewSamples&&canShowSamples&&!standaloneCreate&&<div className="package-sample-toolbar"><span role="status">{sampleMode?"Sample data · Read only":""}</span><button type="button" disabled={saving||showCreate} aria-pressed={sampleMode} onClick={()=>{resetListScope();setFilter("all");setDurationFilter("all");setCountryFilter("all");setSearch("");setSampleMode(value=>!value);}}>{sampleMode?"Back to real data":"View sample data"}</button></div>}
 
     {listReady&&(canGenerateFulfillment&&visible.length>0||filter!=="all"||durationFilter!=="all"||countryFilter!=="all"||search.trim())&&
       <div className="package-workspace-list-state">
@@ -1932,9 +1931,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
           </div>
           {renderListings(item)}
           {renderCatalogPrices(item,false)}
-          {renderInventory(item)}
-          {renderActions(item)}
-          {renderHistory(item)}
+          {!reviewSamples&&<>{renderInventory(item)}{renderActions(item)}{renderHistory(item)}</>}
         </article>})}
       </div>
       :<div className="package-catalog-table-frame" ref={setCatalogFrame}>
