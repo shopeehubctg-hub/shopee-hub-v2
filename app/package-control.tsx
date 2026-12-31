@@ -1,6 +1,6 @@
 "use client";
 
-import { allDayPriceLabel, catalogDateRange, catalogPackagePeriod, catalogPriceLayout, catalogPrices, catalogRecurringCampaigns, packagePriceColumns } from "./package-catalog-pricing";
+import { allDayPriceLabel, catalogCampaignMonths, catalogDateRange, catalogPackagePeriod, catalogPriceLayout, catalogPrices, catalogRecurringCampaigns, packagePriceColumns } from "./package-catalog-pricing";
 import { PackageCatalogThumb } from "./package-catalog-thumb";
 import { PackageImageFields, type PackageImageSelection, type PackageImageValidation } from "./package-image-fields";
 import { packageImageDestination } from "./package-image-destination";
@@ -33,7 +33,7 @@ import { PackageChangeBadge, usePackageChangeBadges } from "./package-update-bad
 import { packageSamples } from "./package-samples";
 import type { CalculatorSnapshot, PackagePrefill } from "./calculator-types";
 import { calculatorSnapshots, packageHistoryChanges, packageHistoryTime, type PackageHistorySnapshot } from "./package-history";
-import { defaultRecurringEvent, recurringEventWindow, recurringEventIds, recurringEventLabels, validateRecurringCampaign, type RecurringCampaignEvent, type RecurringCampaignRule } from "./recurring-campaign";
+import { campaignEventForDates, defaultRecurringEvent, recurringEventWindow, recurringEventIds, recurringEventLabels, validateRecurringCampaign, type RecurringCampaignEvent, type RecurringCampaignRule } from "./recurring-campaign";
 
 type ComponentLine = { inventorySku:string; name:string; quantity:number; kind:"product"|"gift"; uiKey?:string };
 type PlatformName = "Shopee"|"Lazada"|"TikTok Shop";
@@ -126,22 +126,6 @@ function monthDates(month:string) {
   const [year, monthNumber] = month.split("-").map(Number);
   const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
   return { from:`${month}-01`, to:`${month}-${String(lastDay).padStart(2,"0")}` };
-}
-
-function campaignDates(month:string,event:CampaignEvent) {
-  if (!/^\d{4}-\d{2}$/.test(month)) return { from:"", to:"" };
-  return recurringEventWindow(month,{...defaultRecurringEvent(event),crossMonth:undefined});
-}
-
-function campaignEventForDates(from:string,to:string):CampaignEvent|null {
-  const month=to.slice(0,7);
-  if(!/^\d{4}-\d{2}$/.test(month))return null;
-  return recurringEventIds.find(event=>{
-    const template=defaultRecurringEvent(event);
-    const windows=[campaignDates(month,event),recurringEventWindow(month,template)];
-    if(event==="dday")windows.push(recurringEventWindow(month,{...template,startOffset:-2,crossMonth:undefined}));
-    return windows.some(dates=>dates.from===from&&dates.to===to);
-  })??null;
 }
 
 function campaignPeriodMonth(from:string,to:string,event?:CampaignEvent) {
@@ -1610,8 +1594,10 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
 
   function renderCatalogPrices(item:PackageItem, columnsVisible:boolean){
     const markets=visibleMarkets(item);
-    const {starts,originals,sharedNormalDates,rows}=catalogPriceLayout(item,markets);
-    const longTerm=!columnsVisible&&catalogPackagePeriod(item)?.key==="long-term";
+    const period=catalogPackagePeriod(item)?.key;
+    const longTerm=!columnsVisible&&period==="long-term";
+    const monthlyCard=!columnsVisible&&period==="monthly";
+    const {starts,originals,sharedNormalDates,rows}=catalogPriceLayout(item,markets,monthlyCard);
     const totals=Object.fromEntries(markets.map(market=>[market,catalogPrices(item,market)]));
     const dateOnly=columnsVisible&&rows.every(row=>markets.every(market=>row.amounts[market]?.every(amount=>
       totals[market].original.length<=1&&amount.periods.every(period=>totals[market][period].length===1&&totals[market][period][0]===amount.selling)
@@ -1630,32 +1616,49 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
           {scopeLabel(scope)&&<strong>{scopeLabel(scope)} · </strong>}{start}
         </p>)}
         {sharedNormalDates.length>0&&<p className="package-catalog-secondary"><strong>Normal dates</strong> · {sharedNormalDates.join(" · ")}</p>}
-        {rows.map(row=><div className="package-catalog-price-band" key={row.key}>
-          <div className="package-catalog-terms">
-            {[...row.terms].map(([label,dates])=>{
-              const campaignNames=longTerm&&(label==="Campaign"||label===allDayPriceLabel)
-                ?catalogRecurringCampaigns(item,markets,row.amounts).map(event=>sellingCampaignLabels[event]):[];
-              const descriptor=longTerm&&label==="Campaign"?campaignNames:[...dates,...campaignNames];
-              return <div key={label}><span>{label}</span>
-                {descriptor.length>0&&<small>{descriptor.join(" · ")}</small>}
-              </div>;
-            })}
-            {dateOnly&&scopeLabel(markets.filter(market=>row.amounts[market]))&&
-              <small>{scopeLabel(markets.filter(market=>row.amounts[market]))}</small>}
-          </div>
-          {!dateOnly&&markets.map(market=><div className="package-catalog-band-amount" data-market={market} key={market}>
-            <small className="package-pricing-inline-market">{market}</small>
-            {row.amounts[market]?.map((amount,index,amounts)=>{
-              const needsPrice=!columnsVisible||amount.periods.some(period=>totals[market][period].length!==1||totals[market][period][0]!==amount.selling);
-              const needsOriginal=(columnsVisible?totals[market].original.length>1:originals[market]===undefined)&&amount.original!==amount.selling;
-              return <div key={`${amount.original}:${amount.selling}`}>
-                {needsPrice&&(columnsVisible||!row.terms.has(allDayPriceLabel)||amounts.findIndex(price=>price.selling===amount.selling)===index)&&
-                  <strong>{marketMoney(amount.selling,market)}</strong>}
-                {needsOriginal&&<small>Original {marketMoney(amount.original,market)}</small>}
-              </div>;
-            })??<small>—</small>}
-          </div>)}
-        </div>)}
+        {rows.map(row=>{
+          const campaignDates=monthlyCard&&row.terms.get("Campaign");
+          const calendar=campaignDates?catalogCampaignMonths(item,row,campaignDates):null;
+          return <div className="package-catalog-price-band" key={row.key}>
+            <div className="package-catalog-terms">
+              {[...row.terms].map(([label,dates])=>{
+                const campaignNames=longTerm&&(label==="Campaign"||label===allDayPriceLabel)
+                  ?catalogRecurringCampaigns(item,markets,row.amounts).map(event=>sellingCampaignLabels[event]):[];
+                const descriptor=label==="Campaign"
+                  ?longTerm?campaignNames:calendar?.remainingDates??dates
+                  :[...dates,...campaignNames];
+                return <div key={label}><span>{label}</span>
+                  {descriptor.length>0&&<small>{descriptor.join(" · ")}</small>}
+                </div>;
+              })}
+              {dateOnly&&scopeLabel(markets.filter(market=>row.amounts[market]))&&
+                <small>{scopeLabel(markets.filter(market=>row.amounts[market]))}</small>}
+            </div>
+            {!dateOnly&&markets.map(market=><div className="package-catalog-band-amount" data-market={market} key={market}>
+              <small className="package-pricing-inline-market">{market}</small>
+              {row.amounts[market]?.map((amount,index,amounts)=>{
+                const needsPrice=!columnsVisible||amount.periods.some(period=>totals[market][period].length!==1||totals[market][period][0]!==amount.selling);
+                const needsOriginal=(columnsVisible?totals[market].original.length>1:originals[market]===undefined)&&amount.original!==amount.selling;
+                return <div key={`${amount.original}:${amount.selling}`}>
+                  {needsPrice&&(columnsVisible||!row.terms.has(allDayPriceLabel)||amounts.findIndex(price=>price.selling===amount.selling)===index)&&
+                    <strong>{marketMoney(amount.selling,market)}</strong>}
+                  {needsOriginal&&<small>Original {marketMoney(amount.original,market)}</small>}
+                </div>;
+              })??<small>—</small>}
+            </div>)}
+            {!!calendar?.months.length&&<div className="package-catalog-campaign-months" aria-label="Campaign dates by month">
+              {calendar.months.map(({month,label,events})=><section className="package-catalog-campaign-month" key={month}>
+                <h5>{label}</h5>
+                <dl>
+                  {events.map(event=><div key={event.key}>
+                    <dt>{event.label}{scopeLabel(event.markets)&&<small> · {scopeLabel(event.markets)}</small>}</dt>
+                    <dd>{event.date}</dd>
+                  </div>)}
+                </dl>
+              </section>)}
+            </div>}
+          </div>;
+        })}
         {!rows.length&&<p className="package-catalog-secondary">{markets.length?"Price details unavailable":catalogDateRange(item.effectiveFrom,item.effectiveTo)}</p>}
       </div>
     </section>;
