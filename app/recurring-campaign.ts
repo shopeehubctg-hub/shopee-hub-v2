@@ -53,6 +53,18 @@ export function recurringEventWindow(month:string,event:Pick<RecurringCampaignEv
   return {from:date(start),to:date(end)};
 }
 
+export function campaignEventForDates(from: string, to: string): RecurringEventId | null {
+  const month = to.slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(month)) return null;
+  return recurringEventIds.find(id => {
+    const template = defaultRecurringEvent(id);
+    const withinMonth = { ...template, crossMonth: undefined };
+    const windows = [recurringEventWindow(month, withinMonth), recurringEventWindow(month, template)];
+    if (id === "dday") windows.push(recurringEventWindow(month, { ...withinMonth, startOffset: -2 }));
+    return windows.some(window => window.from === from && window.to === to);
+  }) ?? null;
+}
+
 export function validateRecurringCampaign(input:unknown,markets:RecurringMarket[]):RecurringCampaignRule {
   if(!markets.length||markets.some(market=>!isMarket(market)))throw new Error('Choose valid campaign markets.');
   if (!input||typeof input!=="object") throw new Error("Choose at least one monthly Campaign event.");

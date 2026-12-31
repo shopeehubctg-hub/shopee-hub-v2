@@ -656,3 +656,47 @@
   .package-catalog-identity { gap: 5px; }
   .package-catalog-secondary { font-size: 10px; }
 }
+
+.package-catalog-campaign-months {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 7px;
+  padding-top: 2px;
+}
+.package-catalog-campaign-month {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.package-catalog-campaign-month h5 {
+  margin: 0;
+  color: var(--navy);
+  font-size: 11px;
+  font-weight: 720;
+}
+.package-catalog-campaign-month dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 10px;
+  margin: 0;
+}
+.package-catalog-campaign-month dt { font-size: 11px; font-weight: 650; }
+.package-catalog-campaign-month :is(dd, small) {
+  margin: 0;
+  color: var(--pkg-supporting-text);
+  font-size: 11px;
+}
+@container (max-width: 510px) {
+  .package-catalog-campaign-month { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 310px) {
+  .package-catalog-campaign-month dl { grid-template-columns: minmax(0, 1fr); }
+  .package-catalog-campaign-month dl > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4px 8px;
+  }
+  .package-catalog-campaign-month dd { text-align: right; }
+}
