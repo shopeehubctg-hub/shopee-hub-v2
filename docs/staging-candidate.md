@@ -1,3 +1,9 @@
+## 31 December 2026 — Same Price Every Day on package cards
+
+The Package integration queue adds `codex/package-same-price-label` (`69c64b2`), based on main `ed5ab3e`, to fixed Staging `4bea6ef`. The existing combined price row uses the label **Same Price Every Day** when the package has a saved uniform pricing mode. Its amount and stored date range are shown together. The Zeero CNY read-only review stays on this Staging candidate.
+
+The feature uses existing package fields. The feature tests, integrated package display checks and Next.js build cover the preserved dates and the separate three-period presentation. Fixed Staging uses independent Supabase `ubjfuveoqbvouryldqfu`. Production approval remains a separate gate.
+
 ## 31 December 2026 — Zeero CNY read-only review
 
 Fixed Staging combines the Package queue's tested campaign-card candidate `5d3d90b` and the separate review-only branch `codex/zeero-cny-staging-review` (`8b3b2dc`). The review uses the existing package cards and is restricted to active Staging Super Admin accounts on the fixed hostname. Its input is scoped to the Vercel Preview environment for the `staging` branch. No customer pricing data is stored in this repository, Supabase or Sheets by the preview.
