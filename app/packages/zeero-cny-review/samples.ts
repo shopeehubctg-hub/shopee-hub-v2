@@ -70,3 +70,44 @@ export function readPackageReviewSamples(raw: string | undefined): PackageItem[]
     ],
   }));
 }
+
+type PricingReviewSnapshot = Omit<PackageItem, "id" | "storeId" | "packageSku" | "platforms" | "components"> & { sku: string };
+
+export function readPricingReviewSamples(raw: string | undefined): PackageItem[] | null {
+  if (!raw) return null;
+  let snapshot: { cards: PricingReviewSnapshot[] };
+  try {
+    snapshot = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(snapshot?.cards) || snapshot.cards.length !== 4
+    || snapshot.cards.some(card => !card || typeof card.sku !== "string" || typeof card.name !== "string"
+      || !isDate(card.effectiveFrom) || !Array.isArray(card.priceSchedules) || !card.priceSchedules.length
+      || card.priceSchedules.some(line => !line || !isDate(line.effectiveFrom)
+        || line.effectiveTo !== null && (!isDate(line.effectiveTo) || line.effectiveTo < line.effectiveFrom)))) return null;
+
+  const cards: PackageItem[] = snapshot.cards.map(({sku,...card}, index) => ({
+    ...card,
+    id: `pricing-review-${index + 1}`,
+    storeId: "review-pricing",
+    packageSku: sku,
+    platforms: [{ platform: "Shopee", packageSku: sku }],
+    components: [],
+  }));
+  const earlyBird = cards.find(card => card.effectiveTo && card.promotionType === "custom");
+  if (!earlyBird) return cards;
+  const start = "2027-01-25";
+  return [...cards, {
+    ...earlyBird,
+    id: "pricing-review-early-bird-example",
+    name: "Early Bird example · starts 25 Jan",
+    storeName: "Example",
+    packageSku: "",
+    platforms: [],
+    version: 1,
+    effectiveFrom: start,
+    priceSchedules: earlyBird.priceSchedules?.filter(line => line.effectiveTo && line.effectiveTo >= start)
+      .map(line => ({ ...line, effectiveFrom: line.effectiveFrom < start ? start : line.effectiveFrom })),
+  }];
+}

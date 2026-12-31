@@ -25,6 +25,7 @@ test('Grid and List show saved pricing periods without changing schedules or his
  const cnyNormalDates=[['2027-01-01','2027-01-31'],['2027-02-01','2027-02-28']];
  const cnyCampaignDates=[['2026-12-29','2027-01-01'],['2027-01-14','2027-01-15'],['2027-01-24','2027-01-25'],
   ['2027-01-30','2027-02-02'],['2027-02-14','2027-02-15'],['2027-02-24','2027-02-25']];
+ const sameMarketPrices={MY:amount(175,250),SG:amount(67,80),PH:amount(2030,2500)};
  const items=[
   base('Same Long Term',{history:[{version:1,calculatorSettings:settings(),changeNote:'Original calculation'}]}),
   base('Same Multiple Months',{priceSchedules:[...monthlyNormals,...['2026-11','2026-12'].map(month=>({...normal('MY',`${month}-08`,`${month}-10`),priceType:'campaign'}))],recurringCampaign:null}),
@@ -39,7 +40,27 @@ test('Grid and List show saved pricing periods without changing schedules or his
     ...cnyCampaignDates.map(([from,to])=>({...normal('MY',from,to),...amount(399.9,417),priceType:'campaign'})),
    ],
   }),
+  base('Same Prices in Three Markets',{market:'MY,SG,PH',recurringCampaign:null,samePricing:false,
+   calculatorSettings:settings(Object.fromEntries(Object.entries(sameMarketPrices).map(([market,price])=>[market,{early:price,late:price}]))),
+   priceSchedules:Object.entries(sameMarketPrices).flatMap(([market,price])=>[
+    {...normal(market,'2026-12-01'),...price},
+    {...normal(market,'2026-12-10','2026-12-12'),...price,priceType:'campaign'},
+    {...normal(market,'2026-12-24','2026-12-25'),...price,priceType:'campaign'},
+   ]),
+  }),
+  base('Early Bird clipped Campaigns',{recurringCampaign:null,
+   calculatorSettings:settings({MY:{early:amount(150),late:amount(140)}}),
+   priceSchedules:[
+    {...normal('MY','2027-01-25','2027-02-21'),...amount(150)},
+    ...[['2027-01-25','2027-01-25'],['2027-01-30','2027-02-02'],['2027-02-14','2027-02-15'],['2027-02-18','2027-02-18']].map(([from,to])=>({
+     ...normal('MY',from,to),...amount(160),priceType:'campaign',
+    })),
+   ],
+  }),
   base('Different Periods',{calculatorSettings:settings({MY:{early:amount(),late:amount(135)}}),recurringCampaign:recurring({MY:amount(120)})}),
+  base('Long Term with two matching periods',{
+   calculatorSettings:settings({MY:{early:amount(),late:amount(115)}}),
+  }),
   base('Different Original',{recurringCampaign:recurring({MY:amount(128.7,399)})}),
   base('Different Late Original',{calculatorSettings:settings({MY:{early:amount(),late:amount(128.7,399)}})}),
   base('MY Same SG Different',{market:'MY,SG',priceSchedules:[normal(),{...normal('SG'),...amount(30,100)}],calculatorSettings:settings({MY:{early:amount(),late:amount()},SG:{early:amount(30,100),late:amount(35,100)}}),recurringCampaign:recurring({MY:amount(),SG:amount(32,100)})}),
@@ -83,12 +104,21 @@ test('Grid and List show saved pricing periods without changing schedules or his
  try{
   await act(async()=>root.render(React.createElement(PackageControl,{storeId:'test',storeName:'Test Store',storePlatform:'Shopee MY'})));
   await t.test('long-term same price shows one selling amount and the ongoing start date',()=>expectShared(gridMarket('Same Long Term'),/From 6 Nov 2026/));
-  await t.test('monthly three-period cards retain all three rows when every amount matches',()=>{
+  await t.test('monthly three-period cards combine matching prices and retain the full Normal date ranges',()=>{
    const section=gridMarket('Same Multiple Months');
-   assert.deepEqual(sellingPrices(section),['RM 128.70','RM 128.70','RM 128.70']);
+   assert.deepEqual(sellingPrices(section),['RM 128.70']);
    assert.deepEqual([...section.querySelectorAll('.package-catalog-terms span')].map(label=>label.textContent),
-    ['Normal 1–15','Campaign','Normal 16–end']);
-   assert.match(section.textContent,/November 2026Custom dates8–10 NovDecember 2026Custom dates8–10 Dec/);
+    ['Same Price Every Day']);
+   assert.match(section.textContent,/1–30 Nov 2026.*1–31 Dec 2026/);
+  });
+  await t.test('a split-price package is displayed on one row if each market has one price across all three periods',()=>{
+   const section=gridMarket('Same Prices in Three Markets');
+   assert.equal(section.querySelectorAll('.package-catalog-price-band').length,1);
+   assert.equal(section.querySelector('.package-catalog-terms span').textContent,'Same Price Every Day');
+   assert.match(section.textContent,/From 1 Dec 2026/);
+   assert.deepEqual(sellingPrices(section,'MY'),['RM 175.00']);
+   assert.deepEqual(sellingPrices(section,'SG'),['S$ 67.00']);
+   assert.deepEqual(sellingPrices(section,'PH'),['₱ 2030.00']);
   });
   await t.test('saved same-price monthly cards label the single price and retain the full date range',()=>{
    const section=gridMarket('Monthly Same Price');
@@ -108,26 +138,48 @@ test('Grid and List show saved pricing periods without changing schedules or his
     {label:'February 2027',events:[['Double Day','30 Jan – 2 Feb'],['Mid Month Madness','14–15 Feb'],['Payday','24–25 Feb']]},
    ]);
   });
-  await t.test('different periods retain all three prices',()=>{
-   assert.deepEqual(sellingPrices(gridMarket('Different Periods')),['RM 128.70','RM 135.00','RM 120.00']);
+  await t.test('Early Bird groups only saved dates and labels the selected portion of Payday',()=>{
+   const section=gridMarket('Early Bird clipped Campaigns');
+   assert.deepEqual(sellingPrices(section),['RM 150.00','RM 160.00','RM 140.00']);
+   const months=[...section.querySelectorAll('.package-catalog-campaign-month')].map(month=>[
+    month.querySelector('h5').textContent,
+    [...month.querySelectorAll('dl > div')].map(event=>[event.querySelector('dt').textContent,event.querySelector('dd').textContent]),
+   ]);
+   assert.deepEqual(months,[
+    ['January 2027',[['Payday','25 Jan']]],
+    ['February 2027',[['Double Day','30 Jan – 2 Feb'],['Mid Month Madness','14–15 Feb'],['Custom dates','18 Feb']]],
+   ]);
   });
-  await t.test('different original prices and differing recurring prices retain separate bands',()=>{
-   for(const name of ['Different Original','Different Late Original','Different Later Campaign'])
-    assert.equal(gridMarket(name).querySelectorAll('.package-catalog-price-band').length,2,name);
+  await t.test('different periods retain all three prices',()=>{
+   assert.deepEqual(sellingPrices(gridMarket('Different Periods')),['RM 128.70','RM 120.00','RM 135.00']);
+   const longTerm=gridMarket('Long Term with two matching periods');
+   assert.deepEqual([...longTerm.querySelectorAll('.package-catalog-terms span')].map(label=>label.textContent),
+    ['Normal 1–15','Campaign','Normal 16–end']);
+   assert.deepEqual(sellingPrices(longTerm),['RM 128.70','RM 128.70','RM 115.00']);
+   assert.match(longTerm.textContent,/D-Day · Mid Month · Pay Day/);
+  });
+  await t.test('different originals remain visible and a different Campaign selling price keeps separate bands',()=>{
+   for(const name of ['Different Original','Different Late Original']){
+    const section=gridMarket(name);
+    assert.equal(section.querySelectorAll('.package-catalog-price-band').length,1,name);
+    assert.deepEqual(sellingPrices(section),['RM 128.70']);
+    assert.match(section.textContent,/Original RM 369.00.*Original RM 399.00|Original RM 399.00.*Original RM 369.00/);
+   }
+   assert.deepEqual(sellingPrices(gridMarket('Different Later Campaign')),['RM 128.70','RM 128.70','RM 120.00','RM 128.70']);
    const normalOnly=gridMarket('No Campaign');
    expectShared(normalOnly,/From 6 Nov 2026/);
    assert.doesNotMatch(normalOnly.textContent,/Campaign|Double Day/);
   });
   await t.test('MY and SG are grouped independently',()=>{
    const shared=gridMarket('MY Same SG Different');
-   assert.deepEqual(sellingPrices(shared),['RM 128.70']);
-   assert.deepEqual(sellingPrices(shared,'SG'),['S$ 30.00','S$ 35.00','S$ 32.00']);
+   assert.deepEqual(sellingPrices(shared),['RM 128.70','RM 128.70','RM 128.70']);
+   assert.deepEqual(sellingPrices(shared,'SG'),['S$ 30.00','S$ 32.00','S$ 35.00']);
    assert.equal(shared.textContent.match(/From 6 Nov 2026/g).length,1);
   });
-  await t.test('legacy same-price cards show one Normal & Campaign Day price and one start date',()=>{
+  await t.test('legacy same-price cards show one Same Price Every Day line and one start date',()=>{
    const section=gridMarket('Legacy Same');
    expectShared(section,/From 6 Nov 2026/);
-   assert.match(section.textContent,/Normal & Campaign Day/);
+   assert.match(section.textContent,/Same Price Every Day/);
    assert.equal(section.textContent.match(/From 6 Nov 2026/g).length,1);
   });
   await t.test('same daily price still has one label and amount when saved Original Prices differ',()=>{
@@ -139,28 +191,29 @@ test('Grid and List show saved pricing periods without changing schedules or his
   await t.test('two markets and both Normal prices share the single common Normal range',()=>{
    const section=gridMarket('Shared Normal range');
    assert.equal(section.textContent.split('1 Dec 2026–20 Jan 2027').length,2);
-   assert.equal(section.textContent.split('1 Dec 2026–15 Jan 2027').length,2);
-   assert.deepEqual(sellingPrices(section),['RM 180.00','RM 173.00','RM 204.00']);
-   assert.deepEqual(sellingPrices(section,'SG'),['S$ 140.00','S$ 133.00','S$ 130.00']);
+   assert.deepEqual([...section.querySelectorAll('.package-catalog-campaign-month dd')].map(date=>date.textContent),['1 Dec 2026 – 15 Jan 2027']);
+   assert.deepEqual(sellingPrices(section),['RM 180.00','RM 204.00','RM 173.00']);
+   assert.deepEqual(sellingPrices(section,'SG'),['S$ 140.00','S$ 130.00','S$ 133.00']);
   });
   await t.test('MY and SG share only the matching ranges and keep each market-only Campaign visible',()=>{
    const section=gridMarket('Shared market dates');
-   for(const date of ['1–31 Jan 2027','8 Jan 2027','14 Jan 2027','25 Jan 2027'])
+   for(const date of ['1–31 Jan 2027','8 Jan','14 Jan','25 Jan'])
     assert.equal(section.textContent.split(date).length,2,date);
    const bands=[...section.querySelectorAll('.package-catalog-price-band')];
-   const shared=bands.find(band=>band.textContent.includes('8 Jan 2027'));
+   const shared=bands.find(band=>band.textContent.includes('8 Jan'));
    assert.deepEqual(sellingPrices(shared),['RM 100.00']);
    assert.deepEqual(sellingPrices(shared,'SG'),['S$ 25.00']);
-   assert.deepEqual(sellingPrices(bands.find(band=>band.textContent.includes('14 Jan 2027')),'SG'),[]);
+   assert.deepEqual(sellingPrices(bands.find(band=>band.textContent.includes('14 Jan')),'SG'),[]);
   });
   await click('List View');
-  await t.test('List shows all prices in their columns and only repeats a price in details when needed to identify a date',async()=>{
+  await t.test('List shows one daily price and matching dates in its expanded details',async()=>{
    const detailsButton=doc.querySelector('[aria-label="View details for Same Multiple Months"]');
    const row=detailsButton.closest('tr');
-   for(const period of ['early','campaign','late'])assert.match(row.querySelector(`.${period} dd`).textContent,/RM 128.70/);
+   assert.match(row.querySelector('.daily').textContent,/Same Price Every DayRM 128.70/);
+   assert.equal(row.querySelector('.campaign,.late'),null);
    await act(async()=>detailsButton.click());
    const section=doc.querySelector('.package-sheet-detail section[aria-label="Malaysia pricing"]');
-   assert.match(section.textContent,/Campaign8–10 Nov 2026 · 8–10 Dec 2026/);
+   assert.match(section.textContent,/Same Price Every Day1–30 Nov 2026 · 1–31 Dec 2026/);
    assert.deepEqual(sellingPrices(section),[]);
   });
   await t.test('rendering both views leaves all stored data unchanged and makes no writes',()=>{assert.deepEqual(items,original);assert.deepEqual(writes,[]);});

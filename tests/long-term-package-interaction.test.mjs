@@ -159,15 +159,17 @@ test('package card separates MY and SG and merges repeated campaign prices', asy
     await act(async()=>root.render(React.createElement(PackageControl,{storeId:'store-1',storeName:'Test Store'})));
     const gridView=[...dom.window.document.querySelectorAll('button')].find(node=>node.textContent==='Grid View');
     await act(async()=>gridView.dispatchEvent(new dom.window.MouseEvent('click',{bubbles:true})));
-    const markets=[...dom.window.document.querySelectorAll('.package-catalog-market-detail > section')];
-    assert.deepEqual(markets.map(node=>node.querySelector('h4').textContent),['Malaysia','Singapore']);
-    const bands=market=>[...market.querySelectorAll('.package-catalog-price-band')];
-    const amounts=market=>bands(market).map(node=>node.querySelector('.package-catalog-band-amount strong').textContent);
-    assert.deepEqual(amounts(markets[0]),['RM 1005.76','RM 1122.50']);
-    assert.deepEqual(amounts(markets[1]),['S$ 327.00'],'shared SG price appears once');
-    assert.equal(bands(markets[0])[1].querySelectorAll('.package-catalog-terms small').length,4,'all saved Campaign windows appear under one price');
-    assert.match(markets[0].textContent,/Original RM 2494\.00/);
-    assert.match(markets[1].textContent,/Original S\$ 500\.00/);
+    const pricing=dom.window.document.querySelector('.package-catalog-market-detail');
+    assert.deepEqual([...pricing.querySelectorAll('h4')].map(node=>node.textContent),['Malaysia','Singapore']);
+    const amounts=market=>[...pricing.querySelectorAll(`.package-catalog-band-amount[data-market="${market}"] strong`)]
+      .map(node=>node.textContent);
+    assert.deepEqual(amounts('MY'),['RM 1005.76','RM 1122.50']);
+    assert.deepEqual(amounts('SG'),['S$ 327.00','S$ 327.00'],'both dated rows retain the Singapore price alongside the different Malaysia prices');
+    const campaign=[...pricing.querySelectorAll('.package-catalog-price-band')].find(band=>band.querySelector('[data-market="MY"] strong')?.textContent==='RM 1122.50');
+    assert.deepEqual([...campaign.querySelectorAll('.package-catalog-campaign-month h5')].map(node=>node.textContent),['October 2026','November 2026']);
+    assert.deepEqual([...campaign.querySelectorAll('.package-catalog-campaign-month dd')].map(node=>node.textContent),['8–10 Oct','14–15 Oct','24–25 Oct','9–11 Nov']);
+    assert.match(pricing.querySelector('.package-pricing-summary-head [data-market="MY"]').textContent,/Original RM 2494\.00/);
+    assert.match(pricing.querySelector('.package-pricing-summary-head [data-market="SG"]').textContent,/Original S\$ 500\.00/);
   } finally {
     await act(async()=>root.unmount());
     for(const key of keys) old[key]?Object.defineProperty(globalThis,key,old[key]):delete globalThis[key];
@@ -201,7 +203,7 @@ test('editing a draft saves selected Normal months and Campaign events as separa
     await click([...dom.window.document.querySelectorAll('button')].find(node=>node.textContent==='Edit Draft'));
     await setValue(dom.window.document.querySelector('input[placeholder="Customer-Facing Package Name"]'),'Multi-month test');
     await setValue(dom.window.document.querySelector('.listing-skus input'),'MULTI-MONTH-SKU');
-    for(const [key,value] of Object.entries({nonCampaignOriginal:'120',nonCampaignSelling:'100',campaignOriginal:'120',campaignSelling:'90'}))
+    for(const [key,value] of Object.entries({nonCampaignOriginal:'120',nonCampaignSelling:'100',campaignSelling:'90'}))
       await setValue(dom.window.document.querySelector(`[data-price-field="${key}"]`),value);
     await click(dom.window.document.querySelector('.selling-month-picker summary'));
     for(const month of ['November 2026','December 2026'])await click(dom.window.document.querySelector(`.selling-month-picker button[aria-label="${month}"]`));

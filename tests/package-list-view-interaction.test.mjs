@@ -67,7 +67,7 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
 
  const scheduledDates=card('Scheduled').querySelector('.package-catalog-market-detail');
  assert.match(scheduledDates.textContent,/Normal 1–151–15 Jan 2027.*Normal 16–end16–31 Jan 2027/);
- assert.match(scheduledDates.textContent,/Campaign29 Dec 2026–1 Jan 2027 · 24–25 Jan 2027/);
+ assert.match(scheduledDates.textContent,/Campaign.*January 2027Double Day29 Dec 2026 – 1 Jan 2027Payday24–25 Jan/);
  assert.equal([...scheduledDates.querySelectorAll('.package-catalog-terms span')].filter(label=>label.textContent==='Campaign').length,1);
  const selectAll=()=>doc.querySelector('.package-catalog-select-all input');
  assert.equal(selectAll().disabled,false);
@@ -96,7 +96,7 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  assert.match(doc.querySelector('tr[data-package-id=Monthly]').textContent,/S\$ 30.00/);
  assert.match(monthlyDetails.textContent,/Campaign Periods/);
  assert.doesNotMatch(monthlyDetails.textContent,/S\$ 30.00/);
- assert.deepEqual([...monthlyDetails.querySelectorAll('.package-catalog-terms span')].map(n=>n.textContent),['Normal','Campaign']);
+ assert.deepEqual([...monthlyDetails.querySelectorAll('.package-catalog-terms span')].map(n=>n.textContent),['Same Price Every Day']);
  assert.equal(monthlyDetails.querySelectorAll('.package-catalog-band-amount strong').length,0);
  assert.deepEqual([...monthlyDetails.querySelectorAll('.package-pricing-summary-head h4')].map(n=>n.textContent),['Malaysia','Singapore','Thailand','Philippines']);
  assert.equal(monthlyDetails.querySelector('[aria-label="Listing SKUs"]'),null,'primary Listing SKU stays in the row only');

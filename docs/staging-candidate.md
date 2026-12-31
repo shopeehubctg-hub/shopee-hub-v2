@@ -121,3 +121,10 @@ Feature branch codex/release-fixed-three-platform-voucher-20261105. Preserves al
 - 9 component checks, 10 pricing checks, TypeScript and feature build PASS. Existing country-filter test has the same stale-selector failure on the unchanged Production baseline; recorded in release notes.
 - Actual UI/UX and Function QC await user review at the fixed Staging entry. Production PR, merge and deployment are not executed for this fix.
 - Release notes: `docs/releases/package-same-price-summary-20261105.md`.
+
+## Package pricing cards — 31 December 2026
+
+- Feature: `codex/package-price-card-periods` at `6285c2f29fe6ceb725ee4ab8984f101664a319f7`.
+- Matching selling prices across every market use one Same Price Every Day line. Split prices are displayed independently. Early Bird shows the saved Campaign windows by event and month.
+- The existing fixed-Staging Super Admin review route includes a read-only package card comparison via its pricingCards option. It uses a server-only Preview variable scoped to the staging branch. No package records or schema are changed.
+- Production is gated on UI/UX acceptance, Function QC and explicit user authorization.
