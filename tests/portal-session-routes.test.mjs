@@ -11,11 +11,12 @@ function load(path, mockedRequire) {
   new Function("require", "exports", source)(mockedRequire, exports);
   return exports;
 }
-function fixture(path, approved = true, role = "customer") {
+function fixture(path, approved = true, role = "customer", target = "production") {
   const events = [];
   const jar = { get: () => ({ value: "new-cookie" }), set: (...args) => events.push(["cookie", ...args]) };
   const mocks = name => {
     if (name === "next/headers") return { cookies: async () => jar };
+    if (name.endsWith("deployment-isolation")) return { deploymentTarget: () => target };
     if (name.endsWith("chatgpt-auth")) return {
       createPortalSession: () => "legacy-cookie",
       createPortalSessionWithId: () => ({ cookie: "new-cookie", sessionId: "random-id", expiresAt: 9999999999 }),
@@ -35,6 +36,37 @@ function fixture(path, approved = true, role = "customer") {
   };
   return { route: load(path, mocks), events };
 }
+
+test("password rejection diagnostics are sanitized and limited to Staging", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalWarn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args);
+  try {
+    for (const target of ["production", "staging"]) {
+      globalThis.fetch = async () => Response.json({
+        error_code: "invalid_credentials",
+        msg: "private diagnostician@example.test",
+      }, { status: 400, headers: { "sb-request-id": "98dc60f7-86f3-442f-9ef0-ea72b83518c3" } });
+      const { route, events } = fixture("app/api/auth/login/route.ts", true, "customer", target);
+      const response = await route.POST(new Request("https://portal.example.test/api/auth/login", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "user@example.test", password: "private-password" }),
+      }));
+      assert.equal(response.status, 401);
+      assert.deepEqual(await response.json(), { error: "Incorrect email or password" });
+      assert.deepEqual(events, []);
+      if (target === "production") assert.deepEqual(warnings, []);
+    }
+    assert.deepEqual(warnings, [[
+      "staging_supabase_password_auth_rejected",
+      JSON.stringify({ status: 400, code: "invalid_credentials", requestId: "98dc60f7-86f3-442f-9ef0-ea72b83518c3" }),
+    ]]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.warn = originalWarn;
+  }
+});
 
 test("password login and email-link session register before issuing a cookie", async () => {
   const originalFetch = globalThis.fetch;
