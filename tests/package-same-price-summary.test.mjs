@@ -28,6 +28,10 @@ test('Grid and List show saved pricing periods without changing schedules or his
  const items=[
   base('Same Long Term',{history:[{version:1,calculatorSettings:settings(),changeNote:'Original calculation'}]}),
   base('Same Multiple Months',{priceSchedules:[...monthlyNormals,...['2026-11','2026-12'].map(month=>({...normal('MY',`${month}-08`,`${month}-10`),priceType:'campaign'}))],recurringCampaign:null}),
+  base('Monthly Same Price',{status:'active',recurringCampaign:null,samePricing:true,
+   calculatorSettings:{_pricingMode:'uniform'},
+   priceSchedules:[monthlyNormals[0],{...monthlyNormals[0],priceType:'campaign'}],
+  }),
   base('CNY Set A',{recurringCampaign:null,
    calculatorSettings:settings({MY:{early:amount(399.9,417),late:amount(387,417)}}),
    priceSchedules:[
@@ -86,6 +90,11 @@ test('Grid and List show saved pricing periods without changing schedules or his
     ['Normal 1–15','Campaign','Normal 16–end']);
    assert.match(section.textContent,/November 2026Custom dates8–10 NovDecember 2026Custom dates8–10 Dec/);
   });
+  await t.test('saved same-price monthly cards label the single price and retain the full date range',()=>{
+   const section=gridMarket('Monthly Same Price');
+   expectShared(section,/Same Price Every Day1–30 Nov 2026/);
+   assert.equal(section.querySelector('.package-catalog-campaign-months'),null);
+  });
   await t.test('Campaign and Normal each show their amount and December lead-in belongs to January Double Day',()=>{
    const section=gridMarket('CNY Set A');
    assert.deepEqual(sellingPrices(section),['RM 399.90','RM 399.90','RM 387.00']);
@@ -123,7 +132,7 @@ test('Grid and List show saved pricing periods without changing schedules or his
   });
   await t.test('same daily price still has one label and amount when saved Original Prices differ',()=>{
    const section=gridMarket('Uniform with saved originals');
-   assert.equal(section.textContent.match(/Normal & Campaign Day/g).length,1);
+   assert.equal(section.textContent.match(/Same Price Every Day/g).length,1);
    assert.deepEqual(sellingPrices(section),['RM 128.70']);
    assert.match(section.textContent,/Original RM 369.00.*Original RM 399.00/);
   });

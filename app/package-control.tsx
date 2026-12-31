@@ -1597,6 +1597,8 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
     const period=catalogPackagePeriod(item)?.key;
     const longTerm=!columnsVisible&&period==="long-term";
     const monthlyCard=!columnsVisible&&period==="monthly";
+    const combinedPriceLabel=item.samePricing===true||item.calculatorSettings?._pricingMode==="uniform"
+      ?"Same Price Every Day":allDayPriceLabel;
     const {starts,originals,sharedNormalDates,rows}=catalogPriceLayout(item,markets,monthlyCard);
     const totals=Object.fromEntries(markets.map(market=>[market,catalogPrices(item,market)]));
     const dateOnly=columnsVisible&&rows.every(row=>markets.every(market=>row.amounts[market]?.every(amount=>
@@ -1627,7 +1629,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
                 const descriptor=label==="Campaign"
                   ?longTerm?campaignNames:calendar?.remainingDates??dates
                   :[...dates,...campaignNames];
-                return <div key={label}><span>{label}</span>
+                return <div key={label}><span>{label===allDayPriceLabel?combinedPriceLabel:label}</span>
                   {descriptor.length>0&&<small>{descriptor.join(" · ")}</small>}
                 </div>;
               })}
