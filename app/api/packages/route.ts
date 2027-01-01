@@ -801,14 +801,16 @@ export async function PATCH(request:Request) {
     if(!membership?.active)return packageError("Saving","Your account cannot publish packages.",403);
     const db=await getDb();
     if(!await canAccessModule(db,membership,"packages"))return packageError("Saving","Packages & Pricing is not enabled for this account.",403);
-    const body=await request.json().catch(()=>null) as {packageId?:unknown;action?:unknown;expectedVersion?:unknown;dates?:unknown;setLongTerm?:unknown}|null;
+    const body=await request.json().catch(()=>null) as {
+      packageId?:unknown;action?:unknown;expectedVersion?:unknown;dates?:unknown;setLongTerm?:unknown;campaignChoices?:unknown;
+    }|null;
     if(!["publish","retry","end","restore","restore-dates"].includes(String(body?.action))||typeof body?.packageId!=="string")return packageError("Saving","Choose a package action.");
     const [item]=await db.select().from(packages).where(and(eq(packages.id,body.packageId),eq(packages.tenantId,membership.tenantId),isNull(packages.deletedAt))).limit(1);
     if(!item||!await canAccessStore(db,membership,item.storeId))return packageError("Saving","Package not found or store access denied.",404);
     if(body.action==="restore"||body.action==="restore-dates") {
       if(!canRestorePackage(membership.role))return packageError("Saving","Only Super Admins and Managers can restore packages.",403);
       return await restorePackage(db,membership,item.id,user.email,{
-        action:body.action,expectedVersion:body.expectedVersion,dates:body.dates,setLongTerm:body.setLongTerm,
+        action:body.action,expectedVersion:body.expectedVersion,dates:body.dates,setLongTerm:body.setLongTerm,campaignChoices:body.campaignChoices,
       });
     }
     if(body.action==="publish"&&item.status==="expired")return packageError("Saving",expiredPackageMessage,409,"PACKAGE_EXPIRED");

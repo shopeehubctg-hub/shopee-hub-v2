@@ -171,7 +171,8 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  } finally {await act(async()=>root.unmount());dom.window.close();for(const [key,desc] of Object.entries(prior)){if(desc)Object.defineProperty(globalThis,key,desc);else delete globalThis[key];}}
 });
 
-test('Restore moves the same expired card to Draft and opens a date-only editor',async()=>{
+test('Restore opens a date editor with three Campaign choices and keeps saved ranges folded',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:new Date('2027-02-01T02:00:00Z')});
  const dom=new JSDOM('<div id="root"></div>',{url:'https://local.test/'});
  const doc=dom.window.document;
  const values={window:dom.window,document:doc,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,Event:dom.window.Event,IS_REACT_ACT_ENVIRONMENT:true};
@@ -181,7 +182,9 @@ test('Restore moves the same expired card to Draft and opens a date-only editor'
   promotionType:'custom',effectiveFrom:'2020-01-01',effectiveTo:'2020-01-31',sheetSyncStatus:'synced',
   platforms:[{platform:'Shopee',packageSku:'FIXED-SKU'}],components:[],
   priceSchedules:[{id:'normal',market:'MY',priceType:'non_campaign',originalPrice:100,sellingPrice:85,
-   promotionType:'custom',effectiveFrom:'2020-01-01',effectiveTo:'2020-01-31'}]};
+   promotionType:'custom',effectiveFrom:'2020-01-01',effectiveTo:'2020-01-31'},
+  {id:'campaign',market:'MY',priceType:'campaign',originalPrice:100,sellingPrice:80,
+   promotionType:'custom',effectiveFrom:'2020-01-24',effectiveTo:'2020-01-25'}]};
  const requests=[];
  let allowed=false, rejectedDateSave=false;
  globalThis.fetch=async(url,options={})=>{
@@ -216,13 +219,19 @@ test('Restore moves the same expired card to Draft and opens a date-only editor'
   assert.equal(named('Remove package Saved Package'),null);
   await click(named('Edit dates for Saved Package'));
   const dialog=doc.querySelector('dialog');
-  assert.deepEqual([...dialog.querySelectorAll('input')].map(input=>input.type),['checkbox','date','date']);
+  assert.equal(dialog.querySelectorAll('input[type=date]').length,2);
+  assert.equal(dialog.querySelector('details').open,false);
+  const campaignGrid=dialog.querySelector('.restore-campaign-grid');
+  assert.deepEqual([...campaignGrid.querySelectorAll('label span')].map(node=>node.textContent),['Double Day','Mid Month Madness','Payday']);
   const [longTerm,from]=dialog.querySelectorAll('input');
   assert.equal(from.value,'2020-01-01');
   assert.equal(from.readOnly,true);
   await click(longTerm);
   assert.equal(dialog.querySelectorAll('input[type=date]').length,1);
   assert.match(dialog.textContent,/Until ended/);
+  const payday=campaignGrid.querySelectorAll('input')[2];
+  assert.equal(payday.disabled,false);
+  await click(payday);
   await act(async()=>dialog.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true})));
   assert.match(dialog.textContent,/Temporary date save failure/);
   assert.equal(from.value,'2020-01-01');
@@ -231,7 +240,8 @@ test('Restore moves the same expired card to Draft and opens a date-only editor'
   await act(async()=>dialog.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true})));
   assert.deepEqual(requests.at(-1),{action:'restore-dates',packageId:'expired',expectedVersion:2,setLongTerm:true,dates:[
    {id:'normal',effectiveFrom:'2020-01-01',effectiveTo:null},
-  ]});
+   {id:'campaign',effectiveFrom:'2020-01-24',effectiveTo:'2020-01-25'},
+  ],campaignChoices:[{month:'2027-02',event:'payday',selected:true}]});
   assert.equal(doc.querySelector('dialog'),null);
   assert.equal(named('Publish package Saved Package').disabled,false);
  }finally{await act(async()=>root.unmount());dom.window.close();for(const [key,desc] of Object.entries(prior)){if(desc)Object.defineProperty(globalThis,key,desc);else delete globalThis[key];}}

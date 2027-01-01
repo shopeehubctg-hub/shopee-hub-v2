@@ -236,6 +236,43 @@ test('Monthly restore keeps its original start and extends through month boundar
  assert.equal(edited.effectiveFrom,published.effectiveFrom);
 });
 
+test('Restored Campaign checkboxes extend preset dates with saved prices and keep old and custom periods',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:new Date('2027-02-01T02:00:00Z')});
+ const state=fixture('MY');
+ state.environment='staging';
+ const base=payload(['MY','SG']);
+ const initial={...base,mode:'publish',priceSchedules:base.priceSchedules.flatMap(row=>row.priceType==='non_campaign'?
+  [{...row,promotionType:'monthly',effectiveFrom:'2027-01-01',effectiveTo:'2027-01-31'}]:[
+   {...row,effectiveFrom:'2027-01-24',effectiveTo:'2027-01-25',sellingPrice:row.market==='MY'?'89':'88'},
+   {...row,effectiveFrom:'2027-01-27',effectiveTo:'2027-01-27',sellingPrice:'87'},
+  ])};
+ const created=await POST(request(initial));
+ assert.equal(created.status,201,await created.clone().text());
+ const {packageId}=await created.json();
+ assert.equal((await patch({packageId,action:'restore',expectedVersion:1})).status,200);
+ const draft=(await read())[0];
+ const dates=draft.priceSchedules.map(row=>({id:row.id,effectiveFrom:row.effectiveFrom,effectiveTo:
+  row.priceType==='non_campaign'?'2027-02-28':row.effectiveTo}));
+ const input={packageId,action:'restore-dates',expectedVersion:2,dates};
+ assert.equal((await patch({...input,campaignChoices:[{month:'2027-02',event:'mid_month',selected:true}]})).status,400);
+ const relabelled=dates.map(row=>row.effectiveFrom==='2027-01-27'?
+  {...row,effectiveFrom:'2027-02-14',effectiveTo:'2027-02-15'}:row);
+ assert.equal((await patch({...input,dates:relabelled,campaignChoices:[{month:'2027-02',event:'mid_month',selected:false}]})).status,400);
+ const saved=await patch({...input,campaignChoices:[{month:'2027-02',event:'payday',selected:true}]});
+ assert.equal(saved.status,200,await saved.clone().text());
+ const extended=(await read())[0];
+ assert.deepEqual(extended.priceSchedules.filter(row=>row.effectiveFrom==='2027-02-24').map(row=>[row.market,row.effectiveTo,row.sellingPrice]),[
+  ['MY','2027-02-25',89],['SG','2027-02-25',88],
+ ]);
+ assert.equal(extended.priceSchedules.filter(row=>row.effectiveFrom==='2027-01-27').length,2);
+ const removed=await patch({...input,expectedVersion:3,dates:extended.restoreDateSchedules,campaignChoices:[{month:'2027-02',event:'payday',selected:false}]});
+ assert.equal(removed.status,200,await removed.clone().text());
+ const latest=(await read())[0];
+ assert.equal(latest.priceSchedules.filter(row=>row.priceType==='campaign').length,4);
+ assert.equal(extended.priceSchedules.filter(row=>row.priceType==='campaign').length,6);
+ assert.equal(state.deliveries.length,0);
+});
+
 test('TH/PH save cents, read and edit immutable versions; draft emits no Sheet, publish and End remain idempotent',async()=>{
  for(const [market,currency] of [['TH','THB'],['PH','PHP']]){
   const state=fixture(market);let response=await POST(request(payload([market])));assert.equal(response.status,201,JSON.stringify(await response.clone().json()));let created=await response.json();assert.equal(state.deliveries.length,0);assert.equal(state.prices[0].currency,currency);assert.equal(state.prices[0].originalPrice,12345);assert.equal(state.prices[0].sellingPrice,9999);

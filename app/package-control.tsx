@@ -27,6 +27,7 @@ import {PackageBulkImages, type BulkImageAssignment} from "./package-bulk-images
 import {checkPackageImageFolders} from "./package-image-readiness";
 import {PackageRestoreDialog, type RestoredDateInput} from "./package-restore-dialog";
 import {normalPeriodsBeforeOngoing,type RestoreDraft} from "./package-restore";
+import type {RestoreCampaignChoice} from "./package-restore-campaign";
 import type {DashboardUploadShortcut} from "./package-folder-shortcut";
 
 import { MARKET_CODES, MARKET_CONFIG, isMarket, marketMoney, marketFromPlatform, marketDate, type MarketCode } from "./markets";
@@ -1414,13 +1415,14 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     finally{setSaving(false);}
   }
 
-  async function saveRestoredPackage(dates:RestoredDateInput[],setLongTerm:boolean) {
+  async function saveRestoredPackage(dates:RestoredDateInput[],setLongTerm:boolean,campaignChoices:RestoreCampaignChoice[]) {
     if(!restoreDialog)return "Open the restored package again to continue.";
     const {item,action}=restoreDialog;
     setSaving(true);
     try {
       const response=await fetch("/api/packages",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({
-        action,packageId:item.id,expectedVersion:item.version,...(action==="restore-dates"?{dates,setLongTerm}:{}),
+        action,packageId:item.id,expectedVersion:item.version,
+        ...(action==="restore-dates"?{dates,setLongTerm,...(campaignChoices.length?{campaignChoices}:{})}:{}),
       })});
       const data=await response.json();
       if(!response.ok)return data.error??"Could not save the restored package.";

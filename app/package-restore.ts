@@ -3,6 +3,7 @@ import { priceMarket } from "./markets";
 import { packageLifecycleStatus } from "./package-lifecycle";
 import { offsetCampaignDate, uncoveredCampaignDates } from "./package-period-bounds";
 import { monthRange } from "./package-batch-model";
+import { applyRestoreCampaignChoices } from "./package-restore-campaign";
 
 type DateRange = { effectiveFrom: string; effectiveTo: string | null };
 type MonthlyExtension = { market: string; from: string; to: string };
@@ -82,8 +83,8 @@ export function restoredEditorPeriods<T extends SavedPeriod>(rows: T[], draft: R
 }
 
 /** The draft owns the amounts. Only dates and the optional move to Long Term are editable. */
-export function replaceRestoreDates<T extends SavedPeriod>(
-  saved: T[], input: unknown, today: string, settings: Record<string, unknown> | null, setLongTerm: boolean,
+export function replaceRestoreDates<T extends SavedPeriod & { originalPrice:number; sellingPrice:number }>(
+  saved: T[], input: unknown, today: string, settings: Record<string, unknown> | null, setLongTerm: boolean, campaignChoices:unknown,
 ): { rows: T[]; effectiveTo: string | null; settings: Record<string, unknown>; monthlyExtensions: MonthlyExtension[] } {
   if (!saved.length || !Array.isArray(input) || input.length !== saved.length)
     throw Error("Set dates for every saved price period.");
@@ -97,7 +98,7 @@ export function replaceRestoreDates<T extends SavedPeriod>(
   }
   const finalNormalIds = finalRestoreNormalPeriods(saved);
   const sharedDates = new Map<string,string>();
-  const rows = saved.map(row => {
+  const dated = saved.map(row => {
     const dates = byId.get(row.id);
     const convert = setLongTerm && finalNormalIds.has(row.id);
     if (!dates || (row.effectiveTo === null || convert) !== (dates.effectiveTo === null))
@@ -117,6 +118,10 @@ export function replaceRestoreDates<T extends SavedPeriod>(
     sharedDates.set(original,replacement);
     return { ...row, ...dates, promotionType:convert ? "custom" as const : row.promotionType };
   });
+  if (Array.isArray(campaignChoices) && campaignChoices.length &&
+    (settings?._recurringCampaign || settings?._samePricing===true || settings?._pricingMode==="uniform"))
+    throw Error("Keep the saved Campaign schedule for this pricing mode.");
+  const rows = applyRestoreCampaignChoices(dated,saved,campaignChoices,today);
   const marketKey = (row: T) => priceMarket(row.market,row.currency);
   const normal = rows.filter(row => row.priceType === "non_campaign");
   const campaign = rows.filter(row => row.priceType === "campaign");

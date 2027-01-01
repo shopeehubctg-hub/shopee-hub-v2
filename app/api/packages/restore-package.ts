@@ -13,7 +13,7 @@ type Membership = Parameters<typeof canAccessStore>[1];
 type Version = typeof packageVersions.$inferSelect;
 type Price = typeof packagePrices.$inferSelect;
 type Listing = typeof packagePlatformSkus.$inferSelect;
-type RestoreAction = { action: "restore" | "restore-dates"; expectedVersion: unknown; dates?: unknown; setLongTerm?: unknown };
+type RestoreAction = { action: "restore" | "restore-dates"; expectedVersion: unknown; dates?: unknown; setLongTerm?: unknown; campaignChoices?: unknown };
 
 class RestoreError extends Error {
   constructor(message: string, readonly status = 409) { super(message); }
@@ -114,7 +114,7 @@ export async function restorePackage(
           throw new RestoreError("Choose a valid selling schedule type.",400);
         const setLongTerm = request.setLongTerm === true;
         let updated;
-        try { updated = replaceRestoreDates(restoredEditorPeriods(prices,draft),request.dates,today,latest.calculatorSettings,setLongTerm); }
+        try { updated = replaceRestoreDates(restoredEditorPeriods(prices,draft),request.dates,today,latest.calculatorSettings,setLongTerm,request.campaignChoices); }
         catch (error) { throw new RestoreError((error as Error).message,400); }
         if (updated.effectiveTo && updated.effectiveTo < latest.effectiveFrom)
           throw new RestoreError("End the package on or after its original start date.",400);
