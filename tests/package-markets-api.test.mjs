@@ -868,48 +868,55 @@ test('normal-only monthly packages keep two Normal prices and have no Campaign p
  assert.equal(saved.calculatorSettings._normalMonthlyRule.prices.MY.late.sellingPrice,Number(selling)-1);
 });
 
-test('Original Price edit is store-scoped, audited and replay-safe without a reason', async () => {
+test('Edit / Modify saves Original Price in the same scoped version without a reason', async () => {
  const state=fixture('MY');
- const base=payload(['MY','SG']);
- const created=await POST(request({...base,mode:'publish'}));
+ const base={...payload(['MY','SG']),mode:'publish'};
+ const created=await POST(request(base));
  assert.equal(created.status,201,await created.clone().text());
  const {packageId}=await created.json();
  const previous=structuredClone(state.versions[0]);
  const originalRows=structuredClone(state.prices);
  const originalListings=structuredClone(state.skus);
- const adjustment={action:'adjust-original-price',packageId,expectedVersion:1,market:'SG',originalPrice:'134.27'};
+ const adjustment={...base,name:'Updated name',packageId,expectedVersion:1,originalPriceEdits:{SG:'134.27'}};
+ const save=(changes={})=>POST(request({...adjustment,...changes}));
  const capability=async()=>GET(new Request('https://test.local/api/packages?storeId=store&compact=1')).then(r=>r.json()).then(r=>r.canAdjustOriginalPrice);
  assert.equal(await capability(),true);
  state.members[0].role='customer';
  assert.equal(await capability(),false);
- assert.equal((await patch(adjustment)).status,403);
+ assert.equal((await save()).status,403);
  state.members[0].role='manager';
  assert.equal(await capability(),true);
  state.moduleAllowed=false;
- assert.equal((await patch(adjustment)).status,403);
+ assert.equal((await save()).status,403);
  state.moduleAllowed=true;
  state.stores[0].tenantId='different-tenant';
- assert.equal((await patch(adjustment)).status,404);
+ assert.equal((await save()).status,403);
  state.stores[0].tenantId='tenant';
- assert.equal((await patch({...adjustment,market:'PH'})).status,400);
- for (const originalPrice of ['99.98','134.275','0','1e4']) {
-  assert.equal((await patch({...adjustment,originalPrice})).status,400);
+ assert.equal((await save({originalPriceEdits:{PH:'134.27'}})).status,400);
+ assert.equal((await save({expectedVersion:undefined})).status,409);
+ const wrongStart=base.priceSchedules.map(row=>({...row,effectiveFrom:'2026-01-02'}));
+ assert.equal((await save({priceSchedules:wrongStart})).status,409);
+ const wrongMarket=base.priceSchedules.map(row=>row.market==='MY'?{...row,originalPrice:'150.00'}:row);
+ assert.equal((await save({priceSchedules:wrongMarket})).status,409);
+ for (const amount of ['99.98','134.275','0','1e4']) {
+  assert.equal((await save({originalPriceEdits:{SG:amount}})).status,400);
  }
  assert.equal(state.versions.length,1);
 
  state.syncFailure=true;
- const pending=await patch(adjustment);
+ const pending=await save();
  assert.equal(pending.status,503,await pending.clone().text());
- assert.equal((await pending.json()).saved,true);
+ assert.equal((await pending.json()).version,2);
  assert.equal((await read())[0].version,1);
  assert.equal((await read())[0].pendingVersion,2);
- assert.equal((await patch({...adjustment,originalPrice:'140'})).status,409);
+ assert.equal((await save()).status,409);
  state.syncFailure=false;
- const retried=await patch(adjustment);
+ const retried=await patch({action:'retry',packageId,expectedVersion:2});
  assert.equal(retried.status,200,await retried.clone().text());
  const updated=state.versions[1];
  assert.equal((await read())[0].version,2);
- assert.equal((await patch(adjustment)).status,200);
+ assert.equal((await read())[0].name,'Updated name');
+ assert.equal((await save()).status,409);
  assert.equal(state.versions.length,2);
  assert.deepEqual(state.versions[0],previous);
  assert.deepEqual(state.prices.slice(0,originalRows.length),originalRows);
@@ -926,55 +933,58 @@ test('Original Price edit is store-scoped, audited and replay-safe without a rea
  assert.equal(edits[0].actor,state.actor.email);
  assert.match(edits[0].detail,/SG Original Price.*123\.45.*134\.27/);
  assert.equal(state.deliveries[1].changeId,state.deliveries[2].changeId);
- assert.equal((await patch({...adjustment,expectedVersion:2})).status,200);
- assert.equal(state.versions.length,2);
 });
 
-test('Original Price edit checks both split Normal and recurring Campaign prices and updates only their originals', async () => {
+test('Edit / Modify reproduces split Normal and recurring Campaign prices with the new original', async () => {
  const state=fixture('MY');
  const from='2026-01-01', to='2030-12-31';
  const base=payload(['MY']);
- const created=await POST(request({...base,mode:'publish',pricingMode:'split_normal',campaignLongTerm:true,priceSchedules:base.priceSchedules.map(row=>({...row,originalPrice:200,sellingPrice:row.priceType==='campaign'?120:99.99})),
+ const source={...base,mode:'publish',pricingMode:'split_normal',campaignLongTerm:true,
+  priceSchedules:base.priceSchedules.map(row=>({...row,originalPrice:200,sellingPrice:row.priceType==='campaign'?120:99.99})),
   normalMonthlyRule:{schema:1,prices:{MY:{early:{originalPrice:200,sellingPrice:99.99},late:{originalPrice:200,sellingPrice:140}}}},
   recurringCampaign:{schema:1,startDate:from,endDate:to,events:[{id:'dday',startOffset:0,endOffset:0,prices:{MY:{originalPrice:200,sellingPrice:120}}},{id:'payday',startDay:24,endDay:25,prices:{MY:{originalPrice:200,sellingPrice:120}}}]},
- }));
+ };
+ const created=await POST(request(source));
  assert.equal(created.status,201,await created.clone().text());
  const {packageId}=await created.json();
- // Legacy recurring rules may contain a higher event price than the Campaign row.
- state.versions[0].calculatorSettings._recurringCampaign.events[1].prices.MY.sellingPrice=150;
+ // A previously stored recurring rule can have a different selling price for Payday.
+ state.versions[0].calculatorSettings._recurringCampaign.events[1].prices.MY.sellingPrice=125;
  const before=structuredClone(state.versions[0].calculatorSettings);
- const body={action:'adjust-original-price',packageId,expectedVersion:1,market:'MY'};
- const rejected=await patch({...body,originalPrice:'149.99'});
+ const body={...source,recurringCampaign:before._recurringCampaign,packageId,expectedVersion:1};
+ const lowerLate=structuredClone(source.normalMonthlyRule);
+ lowerLate.prices.MY.late.sellingPrice=130;
+ const rejected=await POST(request({...body,originalPriceEdits:{MY:'139.99'},normalMonthlyRule:lowerLate}));
  assert.equal(rejected.status,400);
- assert.match((await rejected.json()).error,/RM 150\.00/);
- const result=await patch({...body,originalPrice:'160'});
- assert.equal(result.status,200,await result.clone().text());
+ assert.match((await rejected.json()).error,/RM 140\.00/);
+ const result=await POST(request({...body,originalPriceEdits:{MY:'160'}}));
+ assert.equal(result.status,201,await result.clone().text());
  const after=state.versions[1].calculatorSettings;
  assert.deepEqual(state.versions[0].calculatorSettings,before);
  assert.deepEqual(after._normalMonthlyRule.prices.MY,{
   early:{originalPrice:160,sellingPrice:99.99},late:{originalPrice:160,sellingPrice:140},
  });
- assert.deepEqual(after._recurringCampaign,{...before._recurringCampaign,events:[
-  {...before._recurringCampaign.events[0],prices:{MY:{originalPrice:160,sellingPrice:120}}},
-  {...before._recurringCampaign.events[1],prices:{MY:{originalPrice:160,sellingPrice:150}}},
- ]});
+ assert.deepEqual(after._recurringCampaign,{...before._recurringCampaign,events:before._recurringCampaign.events.map(event=>({
+  ...event,prices:{MY:{...event.prices.MY,originalPrice:160}},
+ }))});
 });
 
-test('Repeated Original Price requests share a successful receipt when one History attempt fails', async () => {
+test('An Original Price save already synced by Retry Sheet Sync stays published if its first History attempt fails', async () => {
  const state=fixture('MY');
- const created=await POST(request({...payload(['MY']),mode:'publish'}));
+ const base={...payload(['MY']),mode:'publish'};
+ const created=await POST(request(base));
  assert.equal(created.status,201);
  const {packageId}=await created.json();
- const body={action:'adjust-original-price',packageId,expectedVersion:1,market:'MY',originalPrice:'144'};
+ const body={...base,packageId,expectedVersion:1,originalPriceEdits:{MY:'144'}};
  let release;
  state.syncGate=new Promise(resolve=>{release=resolve;});
  state.syncFailure=2;
- const first=patch(body);
+ const first=POST(request(body));
  for(let step=0;step<20&&state.deliveries.length<2;step++)await new Promise(resolve=>setImmediate(resolve));
  try {
   assert.equal(state.deliveries.length,2);
   state.syncGate=null;
-  assert.equal((await patch(body)).status,200);
+  assert.equal((await POST(request(body))).status,409);
+  assert.equal((await patch({action:'retry',packageId,expectedVersion:2})).status,200);
  } finally {
   release();
  }

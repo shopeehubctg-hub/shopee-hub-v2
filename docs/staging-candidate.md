@@ -153,3 +153,9 @@ Feature branch codex/release-fixed-three-platform-voucher-20261105. Preserves al
 - `codex/package-original-price-edit` at `2890bfc722ffc820000a2c46cecce319cd661b7b` joins the existing Packages queue candidate.
 - Super Admins and Managers can edit an active or scheduled package's Original Price, one authorized selling market at a time. View History records the old and new amounts, account and time. The form requires no reason.
 - Prices below the highest saved selling price for that market are rejected. Package dates, selling prices and SKUs carry over to the new version. Staging uses its isolated Supabase and History receipt.
+
+## Original Price in Edit / Modify Package — 2 January 2027
+
+- `codex/package-original-price-inline` at `de375c51e2b6a5d349b4d55ce582dcb8d51b2218` updates the queued Packages candidate.
+- Super Admins and Managers can edit each permitted market's Original Price directly in the existing Edit / Modify Package form and save with Save Changes. View History records the before and after amounts automatically.
+- Client permissions, started date rules and listing SKU validation continue to use the existing package policy. Staging uses the isolated History receipt. No migration is required.

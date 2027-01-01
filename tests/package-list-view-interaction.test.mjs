@@ -41,17 +41,12 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  assert.equal(card('Long').querySelectorAll('[aria-label="Listing SKUs"] b').length,4);
  assert.equal(card('Long').querySelector('[aria-label="View details for Long"]'),null);
  assert.equal(card('Long').querySelector('.version-history'),null);
- await act(async()=>named('Edit original price for Long').click());
- const originalEditor=doc.querySelector('dialog[open]');
- assert.match(originalEditor.textContent,/Edit Original Price.*Current Original Price RM 100.00/);
- assert.equal(originalEditor.querySelectorAll('select option').length,2);
- assert.equal(originalEditor.querySelectorAll('input').length,1);
- assert.equal(originalEditor.querySelector('textarea'),null);
- await act(async()=>originalEditor.querySelector('[aria-label="Close"]').click());
- assert.equal(doc.querySelector('dialog[open]'),null);
- assert.equal(named('Edit original price for Pending'),null);
- assert.equal(named('Edit original price for Draft'),null);
-
+ assert.equal(named('Edit original price for Long'),null);
+ await act(async()=>named('Edit package Long').click());
+ const editor=doc.querySelector('[aria-labelledby="package-form-title"]');
+ assert.equal(editor.querySelector('[aria-label="MY Original Price"]').readOnly,false);
+ assert.equal(editor.querySelector('[aria-label="SG Original Price"]').readOnly,false);
+ await click('Cancel');
 
  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,0));});
  const photo=named('Enlarge image for Long');
