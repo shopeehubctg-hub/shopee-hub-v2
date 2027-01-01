@@ -137,3 +137,8 @@ Feature branch codex/release-fixed-three-platform-voucher-20261105. Preserves al
 - Super Admin and scoped Manager access. Restore the same package as a Draft, preserve all existing versions, and allow date-only editing before explicit publication.
 - Reuses existing tables and immutable version history. No migration, catalog write, or external Sheet delivery during restoration or date editing. Staging publication uses its existing isolated receipt.
 - Auth diagnostics already in the Staging base are retained. Production release and hosted UI acceptance are pending.
+
+## Package selection actions — 2 January 2027
+
+- `codex/package-bulk-actions` at `b4dfb7e46d9c59dd48623f4e478cc37fa5104445` follows the Restore candidate in the Packages integration queue. The selected-package action bar is above Grid and List. Managers and Super Admins can restore selected Expired packages or move saved Drafts to Expired in their permitted stores. Fulfillment keeps its 100-package limit and same-store, latest-synced requirements.
+- A move appends a version and audit entry. An unpublished draft can return to its original editing mode with its saved photos and details. No database migration or external Sheet write is needed to move or restore a draft. Production requires separate approval after fixed Staging validation.

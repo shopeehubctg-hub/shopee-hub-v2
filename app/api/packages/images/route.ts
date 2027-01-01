@@ -9,7 +9,7 @@ import { canAccessModule, canAccessStore } from "../../../module-access";
 import { canOpenDashboardUpload } from "../../../package-folder-shortcut";
 import { packageImageExtensions, packageImageIssue, packageImageMaxBytes } from "../../../package-image-validation";
 import { packageImageDestination, packageImageDestinations } from "../../../package-image-destination";
-import { readRestoreDraft } from "../../../package-restore";
+import { draftExpiredVersion, readRestoreDraft } from "../../../package-restore";
 
 import { marketDate, priceMarket } from "../../../markets";
 import { bulkImageIdentity, imageListingKey, matchNamedPackageImage, packageImageMarkets, packageImageName, packageMainImageDate, packageMainImageName } from "../../../package-image-markets";
@@ -174,10 +174,12 @@ export async function POST(request: Request) {
   if (!row || row.store.serviceStatus !== "active" || !await canAccessStore(db, membership, row.store.id)) {
     return new Response(null, { status: 404 });
   }
-  if (row.package.status === "draft") {
+  if (row.package.status === "draft" || row.package.status === "expired") {
     const [latest] = await db.select({settings:packageVersions.calculatorSettings}).from(packageVersions)
       .where(eq(packageVersions.packageId,packageId)).orderBy(desc(packageVersions.version)).limit(1);
-    if (readRestoreDraft(latest?.settings))
+    if(row.package.status==="expired" && draftExpiredVersion(latest?.settings))
+      return Response.json({error:"Restore this package to Draft before changing its images."},{status:409});
+    if (row.package.status==="draft" && readRestoreDraft(latest?.settings))
       return Response.json({error:"Images are locked on restored drafts."},{status:409});
   }
   const prices = await db.selectDistinct({ market: packagePrices.market, currency: packagePrices.currency })
@@ -259,12 +261,13 @@ export async function POST(request: Request) {
             and store_id = ${row.store.id} and deleted_at is null for update
         `);
         if (!current) return undefined;
-        if (!requiresCurrent && current.status !== "draft") return reserve(tx);
-        const [latest] = await tx.execute<{id: string;restore_details:unknown}>(sql`
-          select id, calculator_settings->'_packageRestore' as restore_details
+        if (!requiresCurrent && !["draft","expired"].includes(current.status)) return reserve(tx);
+        const [latest] = await tx.execute<{id: string;settings:Record<string,unknown>|null}>(sql`
+          select id, calculator_settings as settings
           from public.package_versions where package_id = ${row.package.id} order by version desc limit 1
         `);
-        if (current.status === "draft" && readRestoreDraft({_packageRestore:latest?.restore_details})) return undefined;
+        if (current.status === "draft" && readRestoreDraft(latest?.settings)) return undefined;
+        if (current.status === "expired" && draftExpiredVersion(latest?.settings)) return undefined;
         if (!requiresCurrent) return reserve(tx);
         if (latest?.id !== row.version.id) {
           const previous: ImageReservation[] = await tx.execute<ImageReservation>(sql`

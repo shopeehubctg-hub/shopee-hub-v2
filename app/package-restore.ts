@@ -23,6 +23,23 @@ export function canRestorePackage(role: unknown) {
   return role === "superadmin" || role === "manager";
 }
 
+export const packageRestoreBatchLimit = 30;
+
+export function draftExpiredVersion(settings: Record<string, unknown> | null | undefined) {
+  const version = settings?._packageDraftExpired;
+  return typeof version === "number" && Number.isSafeInteger(version) && version > 0 ? version : null;
+}
+
+export function draftImageSourceIds(settings: Record<string, unknown> | null | undefined): string[] {
+  const ids = settings?._packageDraftImageVersions;
+  return Array.isArray(ids) ? ids.filter((id):id is string=>typeof id==="string"&&id.length>0) : [];
+}
+
+export function draftPublicationClaim(settings: Record<string, unknown> | null | undefined) {
+  const date = settings?._packageDraftPublishingAt;
+  return typeof date==="string" ? date : undefined;
+}
+
 export function readRestoreDraft(settings: Record<string, unknown> | null | undefined): RestoreDraft | null {
   const value = settings?._packageRestore as RestoreDraft | undefined;
   return value && Number.isSafeInteger(value.expiredVersion) && Number.isSafeInteger(value.sourceVersion)

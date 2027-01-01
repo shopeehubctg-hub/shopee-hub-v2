@@ -34,6 +34,120 @@ const read=async()=>{const response=await GET(new Request('https://test.local/ap
 const patch=body=>PATCH(request(body));
 process.env.GOOGLE_SHEETS_HISTORY_WEBHOOK_URL='https://history.test';process.env.GOOGLE_SHEETS_HISTORY_SECRET='test';
 
+test('Bulk restore is scoped, atomic, and replay-safe for Managers and Super Admins',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:new Date('2027-02-01T02:00:00Z')});
+ const state=fixture('MY');
+ state.environment='staging';
+ state.stores.push({...state.stores[0],id:'second-store'});
+ const base=payload(['MY']);
+ const ids=[];
+ for (const [index,storeId] of ['store','second-store'].entries()) {
+  const created=await POST(request({...base,mode:'publish',storeId,platforms:[{platform:'Shopee',packageSku:'SKU-'+index}],
+   priceSchedules:base.priceSchedules.map(row=>({...row,effectiveFrom:'2027-01-01',effectiveTo:'2027-01-31'}))}));
+  assert.equal(created.status,201,await created.clone().text());
+  ids.push((await created.json()).packageId);
+ }
+ const [first,last]=[...ids].sort();
+ const targets=[last,first].map(packageId=>({packageId,expectedVersion:1}));
+ const body={action:'restore-batch',targets};
+ const original=structuredClone({versions:state.versions,prices:state.prices,skus:state.skus,audit:state.audit});
+ const deliveryCount=state.deliveries.length;
+ state.members[0].role='customer';
+ assert.equal((await patch(body)).status,403);
+ state.members[0].role='manager';
+ state.moduleAllowed=false;
+ assert.equal((await patch(body)).status,403);
+ state.moduleAllowed=true;
+ assert.equal((await patch({...body,targets:[targets[0],targets[0]]})).status,400);
+ const inaccessible=state.stores.find(store=>store.id===state.packages.find(row=>row.id===last).storeId);
+ inaccessible.tenantId='unauthorized-tenant';
+ assert.equal((await patch(body)).status,404);
+ state.stores.find(store=>store.id===inaccessible.id).tenantId='tenant';
+ const stale=await patch({...body,targets:[{packageId:last,expectedVersion:2},targets[1]]});
+ assert.equal(stale.status,409);
+ assert.equal((await stale.json()).failedPackageId,last);
+ assert.deepEqual({versions:state.versions,prices:state.prices,skus:state.skus,audit:state.audit},original);
+ const manager=await patch(body);
+ assert.equal(manager.status,200,await manager.clone().text());
+ assert.equal((await manager.json()).packageCount,2);
+ assert.ok(state.packages.every(row=>row.status==='draft'));
+ assert.ok(state.versions.filter(row=>row.version===2).every(row=>row.sheetSyncStatus==='not_sent'));
+ assert.deepEqual(state.versions.slice(0,2),original.versions);
+ assert.deepEqual(state.prices.slice(0,original.prices.length),original.prices);
+ assert.deepEqual(state.skus.slice(0,original.skus.length),original.skus);
+ state.members[0].role='superadmin';
+ assert.equal((await patch({...body,targets:[...targets].reverse()})).status,200);
+ assert.equal(state.versions.length,4);
+ assert.equal(state.audit.filter(row=>row.action==='restored_draft').length,2);
+ assert.equal(state.deliveries.length,deliveryCount);
+});
+
+test('Moved drafts return to their original editing mode with their price, SKU and image source lineage',async()=>{
+ const state=fixture('MY');
+ state.environment='staging';
+ const base=payload(['MY']);
+ const plain=await POST(request(base));
+ const {packageId:ordinaryId}=await plain.json();
+ const published=await POST(request({...base,mode:'publish',platforms:[{platform:'Shopee',packageSku:'ENDING'}]}));
+ const {packageId:restoredId}=await published.json();
+ assert.equal((await patch({packageId:restoredId,action:'end',expectedVersion:1})).status,200);
+ assert.equal((await patch({packageId:restoredId,action:'restore',expectedVersion:2})).status,200);
+ const before=structuredClone(state.versions);
+ const deliveries=state.deliveries.length;
+ const targets=[{packageId:ordinaryId,expectedVersion:1},{packageId:restoredId,expectedVersion:3}];
+ state.members[0].role='manager';
+ const move={action:'expire-drafts',targets};
+ const moved=await patch(move);
+ assert.equal(moved.status,200,await moved.clone().text());
+ assert.equal((await patch(move)).status,200);
+ const marked=await read();
+ assert.ok(marked.every(item=>item.status==='expired'&&item.draftMovedToExpired&&item.sheetSyncStatus==='not_sent'));
+ assert.equal((await patch({action:'publish',packageId:ordinaryId})).status,409);
+ const calculator=await GET(new Request('https://test.local/api/packages?storeId=store&compact=1&purpose=calculator-reprice'));
+ assert.deepEqual((await calculator.json()).packages,[]);
+ const restore={action:'restore-batch',targets:marked.map(item=>({packageId:item.id,expectedVersion:item.version}))};
+ assert.equal((await patch(restore)).status,200);
+ assert.equal((await patch(restore)).status,200);
+ const reopened=await read();
+ assert.ok(reopened.every(item=>item.status==='draft'&&!item.draftMovedToExpired));
+ assert.equal(reopened.find(item=>item.id===ordinaryId).restoreDraft,undefined);
+ assert.deepEqual(reopened.find(item=>item.id===restoredId).restoreDraft,{expiredVersion:2,sourceVersion:1,datesSet:false});
+ for(const item of reopened){
+  const latest=state.versions.find(version=>version.packageId===item.id&&version.version===item.version);
+  const original=before.filter(version=>version.packageId===item.id).at(-1);
+  assert.ok(latest.calculatorSettings._packageDraftImageVersions.includes(original.id));
+  assert.deepEqual(latest.components,original.components);
+  assert.equal(item.priceSchedules[0].sellingPrice,99.99);
+ }
+ assert.equal(state.versions.length,before.length+4);
+ assert.deepEqual(state.versions.slice(0,before.length),before);
+ assert.equal(state.deliveries.length,deliveries);
+});
+
+test('An ordinary Draft cannot be edited or moved to Expired while its Sheet write is in flight',async()=>{
+ const state=fixture('MY');
+ const base=payload(['MY']);
+ const created=await POST(request(base));
+ const {packageId}=await created.json();
+ let finish;
+ state.syncGate=new Promise(resolve=>{finish=resolve;});
+ const pending=patch({packageId,action:'publish',expectedVersion:1});
+ try {
+  for(let i=0;i<20&&!state.deliveries.length;i++)await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(state.deliveries.length,1);
+  assert.equal((await patch({action:'expire-drafts',targets:[{packageId,expectedVersion:1}]})).status,409);
+  assert.equal((await patch({packageId,action:'publish',expectedVersion:1})).status,409);
+  assert.equal((await POST(request({...base,packageId,expectedVersion:1}))).status,409);
+  assert.equal((await DELETE(request({packageId}))).status,409);
+  assert.equal(state.versions.length,1);
+ } finally {
+  finish();
+ }
+ assert.equal((await pending).status,200);
+ assert.equal(state.deliveries.length,1);
+ assert.equal(state.versions[0].sheetSyncStatus,'synced');
+});
+
 test('Manager restores a naturally expired package in place, locks its details and publishes only after new dates are saved',async t=>{
  t.mock.timers.enable({apis:['Date'],now:new Date('2020-02-01T02:00:00Z')});
  const state=fixture('MY');

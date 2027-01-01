@@ -26,7 +26,7 @@ import {createDraftKey,discardCreateDraft,readCreateDraft,type CreateDraft} from
 import {PackageBulkImages, type BulkImageAssignment} from "./package-bulk-images";
 import {checkPackageImageFolders} from "./package-image-readiness";
 import {PackageRestoreDialog, type RestoredDateInput} from "./package-restore-dialog";
-import {normalPeriodsBeforeOngoing,type RestoreDraft} from "./package-restore";
+import {normalPeriodsBeforeOngoing,packageRestoreBatchLimit,type RestoreDraft} from "./package-restore";
 import type {RestoreCampaignChoice} from "./package-restore-campaign";
 import type {DashboardUploadShortcut} from "./package-folder-shortcut";
 
@@ -69,6 +69,7 @@ export type PackageItem = {
   components:ComponentLine[]; savedComponents?:ComponentLine[]; platforms:PlatformLine[]; sheetSyncStatus?:"not_sent"|"pending"|"synced"|"failed"; history?:HistoryLine[]; historyLoaded?:boolean; samePricing?:boolean;
   priceSchedules?:PriceSchedule[];
   restoreDraft?:RestoreDraft;
+  draftMovedToExpired?:boolean;
   restoreDateSchedules?:Pick<PriceSchedule,"id"|"market"|"priceType"|"effectiveFrom"|"effectiveTo">[];
   restoreDatesEditable?:boolean;
   recurringCampaign?:RecurringCampaignRule|null; currentPriceLabel?:string;
@@ -192,7 +193,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   const [canDelete,setCanDelete] = useState(false);
   const [canExportKits,setCanExportKits] = useState(false);
   const [uploadFolderShortcuts,setUploadFolderShortcuts] = useState<DashboardUploadShortcut[]>([]);
-  const [selectedKitIds,setSelectedKitIds] = useState<string[]>([]);
+  const [selectedPackageIds,setSelectedPackageIds] = useState<string[]>([]);
   const [bulkImageStore,setBulkImageStore] = useState<string|null>(null);
   const [bulkImageProject,setBulkImageProject] = useState("");
   const [bulkImagePending,setBulkImagePending] = useState(false);
@@ -341,7 +342,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   }
 
   function resetListScope() {
-    setDisplayCount(30);setSelectedKitIds([]);setKitPreview(null);setKitError("");setHistoryOpen(null);setOpenDetails(null);
+    setDisplayCount(30);setSelectedPackageIds([]);setKitPreview(null);setKitError("");setHistoryOpen(null);setOpenDetails(null);
     setRestoreDialog(null);
   }
 
@@ -363,7 +364,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       setListState({storeId,status:"ready"});
       setCanDelete(false);
       setCanExportKits(false);
-      setSelectedKitIds([]);
+      setSelectedPackageIds([]);
       setKitPreview(null);
       setKitError("");
       return;
@@ -387,7 +388,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       setCanDelete(data.canDelete === true);
       setCanExportKits(data.canExportKits === true);
       setUploadFolderShortcuts(Array.isArray(data.uploadFolderShortcuts)?data.uploadFolderShortcuts:[]);
-      setSelectedKitIds([]);
+      setSelectedPackageIds([]);
       setKitPreview(null);
       setKitError("");
     } catch {
@@ -414,7 +415,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     return fetch("/api/packages/fulfillment-sheet", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ storeId: kitStore?.id, packageIds: selectedKitIds, expectedSignature }),
+      body: JSON.stringify({ storeId: kitStore?.id, packageIds: selectedPackageIds, expectedSignature }),
       cache: "no-store",
     });
   }
@@ -451,7 +452,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       window.setTimeout(()=>URL.revokeObjectURL(url),60_000);
       packageUpdates.refresh();
       setKitPreview(null);
-      setSelectedKitIds([]);
+      setSelectedPackageIds([]);
     } catch(error) { setKitError(error instanceof Error?error.message:"Could not generate the file."); }
     finally { setKitBusy(false); }
   }
@@ -524,12 +525,17 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   const listFailed=!sampleMode&&hasPackageScope&&listState.storeId===storeId&&listState.status==="error";
   const listReady=!listLoading&&!listFailed;
   const scopedItems=useMemo(()=>sampleMode?(reviewSamples??packageSamples(storeId||"all",storeName)):(loadedStoreId===storeId?items:[]),[items,loadedStoreId,storeId,storeName,sampleMode,reviewSamples]);
-  const firstSelectedPackage = scopedItems.find(item=>item.id===selectedKitIds[0]);
+  const firstSelectedPackage = scopedItems.find(item=>item.id===selectedPackageIds[0]);
   const kitStore = firstSelectedPackage && {
     id:firstSelectedPackage.storeId,
     name:firstSelectedPackage.storeName ?? (allStoresSelected ? firstSelectedPackage.storeId : storeName),
   };
-  const canGenerateFulfillment = !sampleMode && canExportKits && hasPackageScope
+  const canMoveDrafts = !sampleMode && listReady && listState.canRestore === true
+    && hasPackageScope && loadedStoreId === storeId && source === "database";
+  const canRestoreSelected = filter === "expired" && canMoveDrafts;
+  const canExpireSelected = filter === "draft" && canMoveDrafts;
+  const canMoveSelected = canRestoreSelected||canExpireSelected;
+  const canGenerateFulfillment = filter !== "draft" && !sampleMode && canExportKits && hasPackageScope
     && loadedStoreId === storeId && source === "database";
   const visible = useMemo(()=>scopedItems.filter(item =>
     (filter==="all"||item.status===filter) &&
@@ -544,13 +550,18 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   const shownKitPackages = canGenerateFulfillment ? displayed.filter(kitEligible) : [];
   const shownKitStores = new Set(shownKitPackages.map(item=>item.storeId));
   const kitSelectionStoreId = kitStore?.id ?? (shownKitStores.size===1 ? shownKitPackages[0].storeId : undefined);
-  const shownKitIds = shownKitPackages.filter(item=>item.storeId===kitSelectionStoreId).map(item=>item.id);
-  const allShownSelected = shownKitIds.length>0&&shownKitIds.every(id=>selectedKitIds.includes(id));
-  const someShownSelected = shownKitIds.some(id=>selectedKitIds.includes(id));
-  const mergedKitIds = [...new Set([...selectedKitIds,...shownKitIds])];
-  const selectAllIssue = !kitSelectionStoreId&&shownKitStores.size>1 ? "Select one package to choose its store."
-    : !shownKitIds.length ? "No eligible packages shown."
-    : !allShownSelected&&mergedKitIds.length>kitPackageLimit ? "Filter to 100 packages or fewer." : "";
+  const shownSelection = canMoveSelected ? displayed.filter(canRestoreSelected?restoreEligible:expireEligible)
+    : shownKitPackages.filter(item=>item.storeId===kitSelectionStoreId);
+  const showFulfillmentAction = canGenerateFulfillment&&kitStore&&selectedPackageIds.every(id=>
+    scopedItems.some(item=>item.id===id&&item.storeId===kitStore.id&&kitEligible(item)));
+  const shownSelectionIds = shownSelection.map(item=>item.id);
+  const allShownSelected = shownSelectionIds.length>0&&shownSelectionIds.every(id=>selectedPackageIds.includes(id));
+  const someShownSelected = shownSelectionIds.some(id=>selectedPackageIds.includes(id));
+  const mergedSelectionIds = [...new Set([...selectedPackageIds,...shownSelectionIds])];
+  const selectAllIssue = !canMoveSelected&&!kitSelectionStoreId&&shownKitStores.size>1 ? "Select one package to choose its store."
+    : !shownSelectionIds.length ? "No eligible packages shown."
+    : !allShownSelected&&mergedSelectionIds.length>(canExpireSelected?packageRestoreBatchLimit:kitPackageLimit)
+      ? `Select up to ${canExpireSelected?packageRestoreBatchLimit:kitPackageLimit} packages.` : "";
   const badgeStore = canTrackPackageUpdates && hasSelectedStore && !sampleMode && listReady && loadedStoreId === storeId && source === "database" ? storeId : "";
   const packageUpdates = usePackageChangeBadges(badgeStore, displayed);
   const packageGroups = new Map<string, PackageItem[]>();
@@ -1404,7 +1415,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     setSaving(true);setMessage("");
     try {
       const response=await fetch("/api/packages",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({
-        action:"publish",packageId:item.id,...(item.restoreDraft?{expectedVersion:item.version}:{}),
+        action:"publish",packageId:item.id,expectedVersion:item.version,
       })});
       const data=await response.json();
       setMessageType(response.ok?"success":"error");
@@ -1429,7 +1440,9 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       setRestoreDialog(null);
       setFilter("draft");
       setMessageType("success");
-      setMessage(action==="restore"?`${item.name} moved to Draft. Set new selling dates before publishing.`:"New dates saved. The package is ready to publish.");
+      setMessage(action==="restore"
+        ? item.draftMovedToExpired?`${item.name} returned to Draft.`:`${item.name} moved to Draft. Set new selling dates before publishing.`
+        : "New dates saved. The package is ready to publish.");
       await load(true);
       return null;
     }catch{
@@ -1556,22 +1569,66 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     setShowCreate(true);
   }
 
+  function restoreEligible(item:PackageItem) {
+    return item.status==="expired" && !item.pendingVersion && (item.sheetSyncStatus==="synced"||item.draftMovedToExpired===true);
+  }
+
+  function expireEligible(item:PackageItem) {
+    return item.status==="draft" && !item.pendingVersion && item.sheetSyncStatus==="not_sent";
+  }
+
+  async function moveSelected() {
+    if (!canMoveSelected || saving || !selectedPackageIds.length || selectedPackageIds.length>packageRestoreBatchLimit) return;
+    const targets = displayed.filter(item=>selectedPackageIds.includes(item.id)&&(canRestoreSelected?restoreEligible(item):expireEligible(item)))
+      .map(item=>({packageId:item.id,expectedVersion:item.version}));
+    if (targets.length!==selectedPackageIds.length) {
+      setMessageType("error");setMessage("The selection changed. Refresh and select the packages again.");
+      return;
+    }
+    const label = targets.length===1?"1 package":`${targets.length} packages`;
+    if (!window.confirm(canRestoreSelected?`Restore ${label} to Draft?`:`Move ${label} to Expired? You can restore them to Draft later.`)) return;
+    setSaving(true);setMessage("");
+    try {
+      const response=await fetch("/api/packages",{method:"PATCH",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({action:canRestoreSelected?"restore-batch":"expire-drafts",targets})});
+      const data=await response.json().catch(()=>null);
+      if (!response.ok) {
+        const failed = displayed.find(item=>item.id===data?.failedPackageId);
+        const reason = data?.error??"Could not move the selected packages. Refresh and try again.";
+        setMessageType("error");setMessage(failed ? `${failed.name} · ${reason}` : reason);
+        return;
+      }
+      resetListScope();
+      setFilter(canRestoreSelected?"draft":"expired");setMessageType("success");setMessage(canRestoreSelected?`Restored ${label} to Draft.`:`Moved ${label} to Expired.`);
+      await load(true);
+    } catch {
+      setMessageType("error");setMessage("Could not confirm the move. Refresh the list before trying again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function renderSelection(item:PackageItem) {
-    if(!canGenerateFulfillment)return null;
-    const checked=selectedKitIds.includes(item.id);
+    if(!canGenerateFulfillment&&!canMoveSelected)return null;
+    const checked=selectedPackageIds.includes(item.id);
     const otherStore=kitStore && item.storeId!==kitStore.id;
-    const unavailable=otherStore ? "Choose packages from one store per sheet"
+    const unavailable=canMoveSelected
+      ? (canRestoreSelected?!restoreEligible(item):!expireEligible(item))
+        ? canRestoreSelected?"This package is not ready to restore":"Only saved drafts can be moved"
+        : !checked&&selectedPackageIds.length>=(canExpireSelected?packageRestoreBatchLimit:kitPackageLimit)
+          ? `Select up to ${canExpireSelected?packageRestoreBatchLimit:kitPackageLimit} packages` : undefined
+      : otherStore ? "Choose packages from one store per sheet"
       : !kitEligible(item) ? "Only published, synced packages can be exported"
-        : !checked&&selectedKitIds.length>=kitPackageLimit ? "A sheet can contain up to 100 packages" : undefined;
+        : !checked&&selectedPackageIds.length>=kitPackageLimit ? "A sheet can contain up to 100 packages" : undefined;
     return <label className="kit-package-selector" title={unavailable}>
-      <input type="checkbox" checked={checked} disabled={kitBusy||(!checked&&Boolean(unavailable))}
+      <input type="checkbox" checked={checked} disabled={kitBusy||saving||(!checked&&Boolean(unavailable))}
         onChange={event=>{
           const select=event.currentTarget.checked;
           setKitError("");
           setKitPreview(null);
-          setSelectedKitIds(current=>select?[...current,item.id]:current.filter(id=>id!==item.id));
+          setSelectedPackageIds(current=>select?[...current,item.id]:current.filter(id=>id!==item.id));
         }}
-        aria-label={`Select ${item.name} for fulfillment sheet`}/>
+        aria-label={`Select ${item.name} for ${canRestoreSelected?"restore":canExpireSelected?"move to Expired":"fulfillment sheet"}`}/>
     </label>;
   }
 
@@ -1604,7 +1661,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     </div>;
     return <div className="package-card-foot">{history}
       {canRestore&&item.status==="expired"&&<button onClick={()=>setRestoreDialog({item,action:"restore"})}
-        disabled={saving||Boolean(item.pendingVersion)||item.sheetSyncStatus!=="synced"} aria-label={`Restore package ${item.name}`}>Restore Package</button>}
+        disabled={saving||!restoreEligible(item)} aria-label={`Restore package ${item.name}`}>Restore Package</button>}
       {item.status==="draft"&&fromDatabase&&<button onClick={()=>publishDraft(item)} disabled={saving} aria-label={`Create package ${item.name}`}>Create Package</button>}
       {item.status!=="expired"&&item.pendingVersion&&fromDatabase&&<button onClick={()=>retrySheetSync(item)} disabled={saving} aria-label={`Retry Google Sheet sync for ${item.name} version ${item.pendingVersion}`}>Retry Sheet Sync</button>}
       {item.status!=="expired"&&!(item.pendingVersion&&fromDatabase)&&<button onClick={()=>startVersion(item)} disabled={saving} aria-label={`${item.status==="draft"?"Edit draft":fromDatabase?"Edit package":"Migrate and edit"} ${item.name}`}>{item.status==="draft"&&fromDatabase?"Edit Draft":fromDatabase?"Edit / Modify":"Migrate & Edit"}</button>}
@@ -1949,24 +2006,35 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       </section>}
     {sampleMode&&!reviewSamples&&canShowSamples&&!standaloneCreate&&<div className="package-sample-toolbar"><span role="status">{sampleMode?"Sample data · Read only":""}</span><button type="button" disabled={saving||showCreate} aria-pressed={sampleMode} onClick={()=>{resetListScope();setFilter("all");setDurationFilter("all");setCountryFilter("all");setSearch("");setSampleMode(value=>!value);}}>{sampleMode?"Back to real data":"View sample data"}</button></div>}
 
-    {listReady&&(canGenerateFulfillment&&visible.length>0||filter!=="all"||durationFilter!=="all"||countryFilter!=="all"||search.trim())&&
+    {listReady&&((canGenerateFulfillment||canMoveSelected)&&visible.length>0||filter!=="all"||durationFilter!=="all"||countryFilter!=="all"||search.trim())&&
       <div className="package-workspace-list-state">
-        {canGenerateFulfillment&&visible.length>0&&<div className="package-catalog-select-all">
+        {(canGenerateFulfillment||canMoveSelected)&&visible.length>0&&<div className="package-catalog-select-all">
           <label>
             <input type="checkbox" checked={allShownSelected}
               ref={element=>{if(element)element.indeterminate=someShownSelected&&!allShownSelected;}}
-              disabled={kitBusy||Boolean(selectAllIssue)} aria-describedby="package-select-all-scope"
+              disabled={kitBusy||saving||Boolean(selectAllIssue)} aria-describedby="package-select-all-scope"
               onChange={()=>{
                 setKitError("");
                 setKitPreview(null);
-                setSelectedKitIds(allShownSelected ? selectedKitIds.filter(id=>!shownKitIds.includes(id)) : mergedKitIds);
+                setSelectedPackageIds(allShownSelected ? selectedPackageIds.filter(id=>!shownSelectionIds.includes(id)) : mergedSelectionIds);
               }}/>
             Select All
           </label>
-          <span id="package-select-all-scope">{selectAllIssue||`${shownKitIds.length} eligible shown${allStoresSelected&&kitStore?` · ${kitStore.name}`:""}`}</span>
+          <span id="package-select-all-scope">{selectAllIssue||`${shownSelectionIds.length} eligible shown${!canRestoreSelected&&allStoresSelected&&kitStore?` · ${kitStore.name}`:""}`}</span>
         </div>}
         {(filter!=="all"||durationFilter!=="all"||countryFilter!=="all"||search.trim())&&
           <p className="package-result-count" role="status">{visible.length} matching package{visible.length===1?"":"s"} · {countryFilter==="all"?"All countries":MARKET_CONFIG[countryFilter].name}{countryFilter!=="all"?" · Package actions apply to all selling markets":""}</p>}
+      </div>}
+    {listReady&&selectedPackageIds.length>0&&(canMoveSelected||showFulfillmentAction)&&
+      <div className="package-workspace-fulfillment package-catalog-fulfillment">
+        <span role="status">{selectedPackageIds.length} selected{!canMoveSelected&&allStoresSelected&&kitStore&&` · ${kitStore.name}`}</span>
+        <div className="package-selection-actions">
+          {showFulfillmentAction&&<button type="button" onClick={previewKitExport} disabled={kitBusy||saving}>Generate Fulfillment Sheet</button>}
+          {canMoveSelected&&<button type="button" onClick={moveSelected} disabled={kitBusy||saving||selectedPackageIds.length>packageRestoreBatchLimit}>
+            {saving?"Moving…":canRestoreSelected?"Restore to Draft":"Move to Expired"}
+          </button>}
+          {canMoveSelected&&selectedPackageIds.length>packageRestoreBatchLimit&&<small>Move up to {packageRestoreBatchLimit} packages at a time.</small>}
+        </div>
       </div>}
     {!sampleMode&&message&&<div className={`package-message ${messageType}`} role={messageType==="error"?"alert":"status"} aria-live={messageType==="error"?"assertive":"polite"}>{message}{messageType==="warning"&&!staging&&<a href={HISTORY_SHEET_URL} target="_blank" rel="noopener noreferrer">Open History Sheet</a>}</div>}
     {kitError&&!kitPreview&&<div className="package-message error" role="alert">{kitError}</div>}
@@ -2029,11 +2097,6 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     {listReady&&visible.length>displayCount&&<button type="button" className="package-load-more" onClick={()=>setDisplayCount(count=>count+30)}>Show more packages ({visible.length-displayCount} remaining)</button>}
     {listReady&&!visible.length&&<div className="package-empty"><strong>{!hasPackageScope?"Select a Store":allStoresSelected?"No Packages In Accessible Stores":"No Packages In This View"}</strong><span>{!hasPackageScope?"Package information will appear after you choose a store.":allStoresSelected?"Only packages from stores you have permission to access appear here.":"Choose another filter or create the first package."}</span></div>}
 
-      {canGenerateFulfillment && kitStore &&
-        <div className="package-workspace-fulfillment package-catalog-fulfillment">
-          <span role="status">{selectedKitIds.length} selected{allStoresSelected&&` · ${kitStore.name}`}</span>
-          <button type="button" onClick={previewKitExport} disabled={kitBusy}>Generate Fulfillment Sheet</button>
-        </div>}
     {kitPreview&&<div className="package-modal" role="dialog" aria-modal="true" aria-labelledby="kit-export-title"><div className="package-form kit-export-dialog"><div className="package-form-head"><div><p className="kicker">ANCHANTO KIT PRODUCTS</p><h3 id="kit-export-title">Generate Fulfillment Sheet</h3><span>{kitStore?.name}</span></div><button type="button" onClick={()=>{setKitPreview(null);setKitError("");}} aria-label="Close" disabled={kitBusy}>×</button></div><p>{kitPreview.packageCount} selected package{kitPreview.packageCount===1?"":"s"} will generate <strong>{kitPreview.rowCount} {kitPreview.rowCount === 1 ? "row" : "rows"}</strong> in the Kit Products sheet. Price is 1 for every row.</p><p>Downloading marks the selected package versions as processed. The file is ready for you to upload to Anchanto.</p>{kitError&&<div className="package-message error" role="alert">{kitError}</div>}<div className="form-actions"><button type="button" className="secondary" onClick={()=>{setKitPreview(null);setKitError("");}} disabled={kitBusy}>Cancel</button><button type="button" onClick={downloadKitExport} disabled={kitBusy}>{kitBusy?"Generating…":"Download .xls"}</button></div></div></div>}
 
     {restoreDialog&&<PackageRestoreDialog item={restoreDialog.item} action={restoreDialog.action} busy={saving}

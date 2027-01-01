@@ -108,7 +108,9 @@ export function PackageRestoreDialog({item,action,busy,onClose,onSave}:{
         <div><h3 id={title}>{editing?"Edit Dates":"Restore package?"}</h3><span>{item.name}</span></div>
         <button type="button" onClick={onClose} aria-label="Close" disabled={busy}>×</button>
       </div>
-      <p>{editing?"The original Normal start date, prices and SKUs are fixed. Review the selling dates before publishing.":"Move this package to Draft with its saved prices and SKUs. Set new selling dates before publishing."}</p>
+      <p>{editing?"The original Normal start date, prices and SKUs are fixed. Review the selling dates before publishing."
+        :item.draftMovedToExpired?"Return this package to Draft to continue editing."
+        :"Move this package to Draft with its saved prices and SKUs. Set new selling dates before publishing."}</p>
       {editing && groups.some(group => group.canOpen) && <label className="restore-long-term-option">
         <input type="checkbox" checked={setLongTerm} disabled={busy} onChange={event=>changeLongTerm(event.target.checked)}/>
         Set as Long-term Package

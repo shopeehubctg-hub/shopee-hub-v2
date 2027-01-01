@@ -165,10 +165,82 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  assert.equal(box('s2').checked,false);
  await click('Grid View');assert.equal(doc.querySelector('[data-package-id="s1"] input').checked,true);
  await click('List View');assert.equal(box('s3').checked,true);
+ const generate=[...doc.querySelectorAll('button')].find(b=>b.textContent==='Generate Fulfillment Sheet');
+ assert.ok(generate.compareDocumentPosition(doc.querySelector('.package-sheet'))&dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
  await click('Generate Fulfillment Sheet');
  assert.deepEqual(writes,[{url:'/api/packages/fulfillment-sheet',body:{storeId:'first',packageIds:['s1','s3']}}]);
  assert.match(doc.querySelector('.kit-export-dialog').textContent,/First Store/);
  } finally {await act(async()=>root.unmount());dom.window.close();for(const [key,desc] of Object.entries(prior)){if(desc)Object.defineProperty(globalThis,key,desc);else delete globalThis[key];}}
+});
+
+test('A Manager can select expired packages in either view and restore the exact selection from the top bar',async()=>{
+ const dom=new JSDOM('<div id="root"></div>',{url:'https://local.test/'});
+ const doc=dom.window.document;
+ const values={window:dom.window,document:doc,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,Event:dom.window.Event,IS_REACT_ACT_ENVIRONMENT:true};
+ const prior=Object.fromEntries([...Object.keys(values),'fetch'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
+ for(const [key,value] of Object.entries(values))Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});
+ const items=['One','Two','Unsynced'].map(name=>({
+  id:name,name,storeId:'store',market:'MY',packageSku:name,status:'expired',version:2,
+  promotionType:'custom',originalPrice:10000,sellingPrice:8000,effectiveFrom:'2026-01-01',effectiveTo:'2026-01-31',
+  components:[],platforms:[],sheetSyncStatus:name==='Unsynced'?'failed':'synced',
+ }));
+ let manager=false,shouldFail=true,confirmed=false;
+ const requests=[];
+ dom.window.confirm=()=>confirmed;
+ globalThis.fetch=async(url,options={})=>{
+  if(!options.method)return Response.json({source:'database',canRestore:manager,canExportKits:manager,packages:items});
+  const body=JSON.parse(options.body);
+  requests.push(body);
+  if(shouldFail)return Response.json({error:'Please reload this package',failedPackageId:'Two'},{status:409});
+  if(body.action==='expire-drafts'){
+   for(const item of items.filter(row=>body.targets.some(target=>target.packageId===row.id)))
+    Object.assign(item,{status:'expired',version:4,draftMovedToExpired:true,restoreDraft:undefined});
+   return Response.json({ok:true,status:'expired',packageCount:1});
+  }
+  for(const item of items.filter(row=>body.targets.some(target=>target.packageId===row.id))){
+   Object.assign(item,{status:'draft',version:3,sheetSyncStatus:'not_sent',restoreDraft:{expiredVersion:2,sourceVersion:2,datesSet:false}});
+  }
+  return Response.json({ok:true,status:'draft',packageCount:2});
+ };
+ const {createRoot}=await import('react-dom/client'),root=createRoot(doc.getElementById('root'));
+ const button=label=>[...doc.querySelectorAll('button')].find(b=>b.textContent===label);
+ const render=key=>act(async()=>root.render(React.createElement(PackageControl,{key,storeId:'store',storeName:'Store'})));
+ const tick=name=>doc.querySelector(`[aria-label="Select ${name} for restore"]`);
+ const click=node=>act(async()=>node.click());
+ try {
+  await render('customer');
+  await click(button('Expired'));
+  assert.equal(tick('One'),null);
+  manager=true;
+  await render('manager');
+  await click(button('Expired'));
+  assert.equal(tick('Unsynced').disabled,true);
+  await click(tick('One'));
+  await click(button('List View'));
+  assert.equal(tick('One').checked,true);
+  await click(tick('Two'));
+  assert.ok(button('Restore to Draft').compareDocumentPosition(doc.querySelector('.package-sheet'))&dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
+  await click(button('Restore to Draft'));
+  assert.equal(requests.length,0);
+  confirmed=true;
+  await click(button('Restore to Draft'));
+  assert.match(doc.querySelector('[role=alert]').textContent,/Two · Please reload/);
+  assert.equal(tick('One').checked,true);
+  shouldFail=false;
+  await click(button('Restore to Draft'));
+  assert.deepEqual(requests.at(-1),{action:'restore-batch',targets:[
+   {packageId:'One',expectedVersion:2},{packageId:'Two',expectedVersion:2},
+  ]});
+  assert.equal(button('Draft').getAttribute('aria-pressed'),'true');
+  await click(doc.querySelector('[aria-label="View details for One"]'));
+  assert.equal(doc.querySelector('[aria-label="Publish package One"]').disabled,true);
+  assert.equal(button('Restore to Draft'),undefined);
+  await click(doc.querySelector('[aria-label="Select One for move to Expired"]'));
+  await click(button('Move to Expired'));
+  assert.deepEqual(requests.at(-1),{action:'expire-drafts',targets:[{packageId:'One',expectedVersion:3}]});
+  assert.equal(button('Expired').getAttribute('aria-pressed'),'true');
+  assert.equal(tick('One').disabled,false);
+ }finally{await act(async()=>root.unmount());dom.window.close();for(const [key,desc] of Object.entries(prior)){if(desc)Object.defineProperty(globalThis,key,desc);else delete globalThis[key];}}
 });
 
 test('Restore opens a date editor with three Campaign choices and keeps saved ranges folded',async t=>{
