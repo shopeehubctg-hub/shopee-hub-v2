@@ -501,6 +501,8 @@
 }
 .package-restore-dialog::backdrop { background: rgb(18 31 43 / 54%); }
 .package-restore-dialog .package-form { width: 100%; max-height: none; box-shadow: none; }
+.package-restore-dialog .restore-long-term-option { display: flex; align-items: center; gap: 8px; width: fit-content; }
+.package-restore-dialog .restore-long-term-option input { width: 16px; min-height: 0; margin: 0; accent-color: var(--navy); }
 .package-restore-period {
   min-width: 0;
   margin: 10px 0;

@@ -34,7 +34,7 @@ import { versionChangeSummary } from "./version-change-summary";
 import { syncHistoryToGoogleSheet } from "./history-sync";
 import { endPackage } from "./end-package";
 import { claimRestoredDraftPublication, restorePackage } from "./restore-package";
-import { canEditRestoredDates, canRestorePackage, readRestoreDraft } from "../../package-restore";
+import { canEditRestoredDates, canRestorePackage, normalPeriodsBeforeOngoing, readRestoreDraft, restoredEditorPeriods } from "../../package-restore";
 import { packageHistoryAction } from "../../package-ending";
 import { canUsePackageUpdates } from "../../package-updates-model";
 import { boundCampaignPeriods } from "../../package-period-bounds";
@@ -288,6 +288,7 @@ export async function GET(request: Request) {
       const restoreDraft = row.status==="draft" ? readRestoreDraft(version?.calculatorSettings) : null;
       const today=marketToday(storeMarkets.get(row.storeId)??'MY');
       const versionPrices = version ? pricesByVersion.get(version.id)??[] : [];
+      const canEditRestore = restoreDraft && canRestorePackage(membership.role);
       const versionMarkets=row.market.split(",").map(market=>market.trim()).filter(isMarket) as RecurringMarket[];
       const displayMarket=versionMarkets.includes("MY")?"MY":versionMarkets[0];
       const price = versionPrices.find(item => item.priceType === "campaign" && priceMarket(item.market,item.currency) === displayMarket) ?? versionPrices[0];
@@ -322,6 +323,10 @@ export async function GET(request: Request) {
         sheetSyncStatus:version?.sheetSyncStatus ?? "pending",
         ...(restoreDraft&&version ? {restoreDraft,restoreDatesEditable:
           canEditRestoredDates(restoreDraft,version.sheetSyncStatus,versionPrices,version.calculatorSettings,today)} : {}),
+        ...(canEditRestore && restoreDraft.monthlyExtensions?.length ? {
+          restoreDateSchedules:restoredEditorPeriods(versionPrices,restoreDraft).map(({id,market,currency,priceType,effectiveFrom,effectiveTo}) =>
+            ({id,market:priceMarket(market,currency),priceType,effectiveFrom,effectiveTo})),
+        } : {}),
         samePricing:typeof version?.calculatorSettings?._samePricing==="boolean" ? version.calculatorSettings._samePricing : undefined,
         recurringCampaign,
         durationType:packageDurationType(version,versionsByPackage.get(row.id)??[],pricesByVersion),
@@ -334,7 +339,7 @@ export async function GET(request: Request) {
         originalPrice:displayPrice?.originalPrice ?? 0,
         sellingPrice:displayPrice?.sellingPrice ?? 0,
         priceSchedules:versionPrices.map(item=>({
-          ...(restoreDraft && canRestorePackage(membership.role) ? {id:item.id} : {}),
+          ...(canEditRestore ? {id:item.id} : {}),
           market:priceMarket(item.market,item.currency),
           priceType:item.priceType,
           originalPrice:item.originalPrice / 100,
@@ -603,13 +608,29 @@ async function savePackage(request: Request) {
     db.select().from(packagePrices).where(eq(packagePrices.versionId,previousVersion.id)),
     db.select().from(packagePlatformSkus).where(eq(packagePlatformSkus.versionId,previousVersion.id)),
   ]) : [[], []];
+  // A converted package can have dated Normal periods before its ongoing price.
+  // The standard editor submits the current price; carry those earlier rows forward as saved.
+  const carriedNormal = normalPeriodsBeforeOngoing(oldPrices).map(({market,currency,priceType,promotionType,effectiveFrom,effectiveTo,originalPrice,sellingPrice}) =>
+    ({market:priceMarket(market,currency),priceType,promotionType,effectiveFrom,effectiveTo,originalPrice,sellingPrice}));
+  if (carriedNormal.some(saved => schedules.some(line => line.market === saved.market && line.priceType === "non_campaign"
+    && line.effectiveFrom <= saved.effectiveTo! && (line.effectiveTo === null || line.effectiveTo >= saved.effectiveFrom)))) {
+    return packageError("Pricing & Promotion","The new Normal dates overlap a saved selling period.");
+  }
+  const ongoingNormal = oldPrices.filter(line => line.priceType === "non_campaign" && line.effectiveTo === null);
+  const keepsOngoingStart = body.longTerm && ongoingNormal.length > 0 && ongoingNormal.every(saved =>
+    schedules.some(line => line.market === priceMarket(saved.market,saved.currency) && line.priceType === "non_campaign"
+      && line.effectiveTo === null && line.effectiveFrom === saved.effectiveFrom));
+  schedules.push(...carriedNormal);
   const longTermLifecycle=Boolean(body.longTerm||body.campaignLongTerm||recurringCampaign||previousVersion?.calculatorSettings?._longTermLifecycle===true);
   if(!body.longTerm&&!body.campaignLongTerm&&!campaignDisabled){
     const bounded=boundCampaignPeriods(schedules);
     schedules.splice(0,schedules.length,...bounded);
   }
   const savedLeadIns=readMonthlyDDayLeadIns(previousVersion?.calculatorSettings?._monthlyDDayLeadIns);
-  const eligibleLeadIns=monthlyDDayLeadInPrices(schedules,[...savedLeadIns,...requestedLeadIns]);
+  const eligibleLeadIns=[...new Set([
+    ...monthlyDDayLeadInPrices(schedules,savedLeadIns,true),
+    ...monthlyDDayLeadInPrices(schedules,requestedLeadIns),
+  ])];
   const monthlyDDayLeadIns=[...new Set(eligibleLeadIns.map(savedMonthlyDDayAnchor).filter((month):month is string=>month!==null))];
   if(requestedLeadIns.some(month=>{
     const anchor=savedLeadIns.includes(month)?savedMonthlyDDayAnchor:crossMonthDDayAnchor;
@@ -636,6 +657,10 @@ async function savePackage(request: Request) {
       }
       const message=changedPackageStart(persisted,schedules,locked.status,today);
       if(message)throw Object.assign(new Error(message),{code:'PACKAGE_START_LOCKED'});
+      if (carriedNormal.length && ongoingNormal.some(saved => saved.effectiveFrom <= today && !schedules.some(line =>
+        line.market === priceMarket(saved.market,saved.currency) && line.priceType === "non_campaign" && line.effectiveFrom === saved.effectiveFrom))) {
+        throw Object.assign(new Error("Keep the start date of the ongoing Normal price."),{code:"PACKAGE_START_LOCKED"});
+      }
       if(originalPriceLocked(locked.status)&&changedOriginalPrices(persisted,schedules,latest.calculatorSettings,normalMonthlyRule,recurringCampaign,selectedPricingMode)){
         throw Object.assign(new Error(originalPriceLockedMessage),{code:'PACKAGE_ORIGINAL_PRICE_LOCKED'});
       }
@@ -684,7 +709,7 @@ async function savePackage(request: Request) {
       sheetSyncStatus:mode==="draft"?"not_sent":localReceipt?"synced":"pending",
       calculatorSettings:{...Object.fromEntries(Object.entries(body.calculatorSettings ?? {}).filter(([key])=>!key.startsWith("_"))),...(pricingEvidence?{scenarios:pricingEvidence.scenarios,_pricingEvidence:pricingEvidence}:{}),...(captureFingerprint?{_inventoryCaptureFingerprint:captureFingerprint}:{}),...(monthlyDDayLeadIns.length?{_monthlyDDayLeadIns:monthlyDDayLeadIns}:{}),_pricingMode:selectedPricingMode,_normalMonthlyRule:normalMonthlyRule,_packageEnded:false,_samePricing:body.samePricing===true,_longTermLifecycle:longTermLifecycle,_recurringCampaign:recurringCampaign,_packageMetadata:metadata,_packageHistorySummary:{schema:1,summary:changeSummary}},
       changeNote:body.changeNote?.trim() || (nextVersion === 1 ? "Initial version" : `Version ${nextVersion}`),
-      effectiveFrom:primaryPeriod.effectiveFrom,
+      effectiveFrom:keepsOngoingStart ? previousVersion!.effectiveFrom : primaryPeriod.effectiveFrom,
       effectiveTo:primaryPeriod.effectiveTo,
       createdBy:user.email,
     });
@@ -776,13 +801,15 @@ export async function PATCH(request:Request) {
     if(!membership?.active)return packageError("Saving","Your account cannot publish packages.",403);
     const db=await getDb();
     if(!await canAccessModule(db,membership,"packages"))return packageError("Saving","Packages & Pricing is not enabled for this account.",403);
-    const body=await request.json().catch(()=>null) as {packageId?:unknown;action?:unknown;expectedVersion?:unknown;dates?:unknown}|null;
+    const body=await request.json().catch(()=>null) as {packageId?:unknown;action?:unknown;expectedVersion?:unknown;dates?:unknown;setLongTerm?:unknown}|null;
     if(!["publish","retry","end","restore","restore-dates"].includes(String(body?.action))||typeof body?.packageId!=="string")return packageError("Saving","Choose a package action.");
     const [item]=await db.select().from(packages).where(and(eq(packages.id,body.packageId),eq(packages.tenantId,membership.tenantId),isNull(packages.deletedAt))).limit(1);
     if(!item||!await canAccessStore(db,membership,item.storeId))return packageError("Saving","Package not found or store access denied.",404);
     if(body.action==="restore"||body.action==="restore-dates") {
       if(!canRestorePackage(membership.role))return packageError("Saving","Only Super Admins and Managers can restore packages.",403);
-      return await restorePackage(db,membership,item.id,user.email,{action:body.action,expectedVersion:body.expectedVersion,dates:body.dates});
+      return await restorePackage(db,membership,item.id,user.email,{
+        action:body.action,expectedVersion:body.expectedVersion,dates:body.dates,setLongTerm:body.setLongTerm,
+      });
     }
     if(body.action==="publish"&&item.status==="expired")return packageError("Saving",expiredPackageMessage,409,"PACKAGE_EXPIRED");
     if(body.action==="end")return endPackage(db,membership.tenantId,item.id,user.email,body.expectedVersion);

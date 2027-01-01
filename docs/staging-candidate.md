@@ -131,6 +131,7 @@ Feature branch codex/release-fixed-three-platform-voucher-20261105. Preserves al
 
 ## Restore expired packages as drafts — 2 January 2027
 
+- Current feature candidate: `codex/restore-expired-packages` at `999d4eb9f643d561f6ac76750f94d32b3f4a7a9f`. Edit Dates retains the original Normal start. Set as Long-term Package opens the final Normal period in each selling market and retains the stored Campaign schedule and prices. Finite Monthly extensions keep calendar-month rows. Later edits use the ongoing Normal price and preserve earlier saved periods.
 - Candidate: `codex/restore-expired-packages` at `26c481dfbd4819a1daa219308575e3a1c12c8807`.
 - Super Admin and scoped Manager access. Restore the same package as a Draft, preserve all existing versions, and allow date-only editing before explicit publication.
 - Reuses existing tables and immutable version history. No migration, catalog write, or external Sheet delivery during restoration or date editing. Staging publication uses its existing isolated receipt.

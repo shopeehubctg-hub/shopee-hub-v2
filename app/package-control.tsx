@@ -26,7 +26,7 @@ import {createDraftKey,discardCreateDraft,readCreateDraft,type CreateDraft} from
 import {PackageBulkImages, type BulkImageAssignment} from "./package-bulk-images";
 import {checkPackageImageFolders} from "./package-image-readiness";
 import {PackageRestoreDialog, type RestoredDateInput} from "./package-restore-dialog";
-import type {RestoreDraft} from "./package-restore";
+import {normalPeriodsBeforeOngoing,type RestoreDraft} from "./package-restore";
 import type {DashboardUploadShortcut} from "./package-folder-shortcut";
 
 import { MARKET_CODES, MARKET_CONFIG, isMarket, marketMoney, marketFromPlatform, marketDate, type MarketCode } from "./markets";
@@ -68,6 +68,7 @@ export type PackageItem = {
   components:ComponentLine[]; savedComponents?:ComponentLine[]; platforms:PlatformLine[]; sheetSyncStatus?:"not_sent"|"pending"|"synced"|"failed"; history?:HistoryLine[]; historyLoaded?:boolean; samePricing?:boolean;
   priceSchedules?:PriceSchedule[];
   restoreDraft?:RestoreDraft;
+  restoreDateSchedules?:Pick<PriceSchedule,"id"|"market"|"priceType"|"effectiveFrom"|"effectiveTo">[];
   restoreDatesEditable?:boolean;
   recurringCampaign?:RecurringCampaignRule|null; currentPriceLabel?:string;
   calculatorSettings?:Record<string,unknown>|null;
@@ -1006,7 +1007,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     existingMarkets.forEach(market=>{
       const nonCampaign:PriceScheduleInput={market,priceType:"non_campaign",originalPrice:form.prices[market].nonCampaignOriginal,sellingPrice:form.prices[market].nonCampaignSelling,promotionType:form.nonCampaign.promotionType,effectiveFrom:form.nonCampaign.effectiveFrom,effectiveTo:form.longTerm?null:form.nonCampaign.effectiveTo};
       const savedNormal=savedDateOrigin?.prices.filter(line=>line.market===market&&line.priceType==="non_campaign")??[];
-      const baseline=savedNormal[0];
+      const baseline=savedNormal.find(line=>line.effectiveTo===null)??savedNormal[0];
       const originalChanged=baseline&&Number(nonCampaign.originalPrice)!==baseline.originalPrice;
       const priceChanged=baseline&&Number(nonCampaign.sellingPrice)!==baseline.sellingPrice;
       const preserveNormal=(line:PriceSchedule):PriceScheduleInput=>({...line,
@@ -1098,7 +1099,8 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     const addError=(section:FormSection,message:string)=>errors.push({section,message});
     if(savedDateOrigin){
       const schedules=priceSchedules();
-      const changed=changedPackageStart(savedDateOrigin.prices,schedules,savedDateOrigin.status,marketDate(marketFromPlatform(editingStore?.platform??storePlatform)));
+      const carriedNormal=normalPeriodsBeforeOngoing(savedDateOrigin.prices);
+      const changed=changedPackageStart(savedDateOrigin.prices,[...schedules,...carriedNormal],savedDateOrigin.status,marketDate(marketFromPlatform(editingStore?.platform??storePlatform)));
       if(changed)addError("Pricing & Promotion",changed);
       if(schedules.some(line=>lockedMarkets.has(line.market)&&Number(line.sellingPrice)>Number(line.originalPrice))){
         addError("Pricing & Promotion","Disc Price must be at or below the saved Original Price in every period.");
@@ -1412,13 +1414,13 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     finally{setSaving(false);}
   }
 
-  async function saveRestoredPackage(dates:RestoredDateInput[]) {
+  async function saveRestoredPackage(dates:RestoredDateInput[],setLongTerm:boolean) {
     if(!restoreDialog)return "Open the restored package again to continue.";
     const {item,action}=restoreDialog;
     setSaving(true);
     try {
       const response=await fetch("/api/packages",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({
-        action,packageId:item.id,expectedVersion:item.version,...(action==="restore-dates"?{dates}:{}),
+        action,packageId:item.id,expectedVersion:item.version,...(action==="restore-dates"?{dates,setLongTerm}:{}),
       })});
       const data=await response.json();
       if(!response.ok)return data.error??"Could not save the restored package.";
@@ -1490,11 +1492,14 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     const schedules=sourceMarkets.flatMap(market=>{
       const available=sourceSchedules.filter(line=>line.market===market);
       const base=available[0]??fallbackSchedule("campaign");
-      return (["non_campaign","campaign"] as PriceType[]).map(priceType=>available.find(line=>line.priceType===priceType)??{...base,priceType,market});
+      return (["non_campaign","campaign"] as PriceType[]).map(priceType=>
+        (priceType==="non_campaign"?available.find(line=>line.priceType==="non_campaign"&&line.effectiveTo===null):undefined)
+        ??available.find(line=>line.priceType===priceType)??{...base,priceType,market});
     });
     const nc=schedules.find(line=>line.priceType==="non_campaign")??fallbackSchedule("non_campaign");
     const savedNormal=sourceSchedules.filter(line=>line.priceType==="non_campaign");
-    const normalFrom=savedNormal.map(line=>line.effectiveFrom).sort()[0]??nc.effectiveFrom;
+    const activeNormal=savedNormal.filter(line=>line.effectiveTo===null);
+    const normalFrom=(activeNormal.length?activeNormal:savedNormal).map(line=>line.effectiveFrom).sort()[0]??nc.effectiveFrom;
     const normalTo=savedNormal.map(line=>line.effectiveTo??"").sort().at(-1)??"";
     const evidence=item.calculatorSettings?._pricingEvidence as PricingEvidence|undefined;
     const campaign=schedules.find(line=>line.priceType==="campaign")??fallbackSchedule("campaign");

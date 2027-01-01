@@ -74,7 +74,7 @@ export function effectivePackagePrice<T extends Schedule>(prices:T[],settings:Re
   if(settings?._packageEnded===true)return null;
   const inRange=(p:T)=>p.market===market&&p.effectiveFrom<=date&&(p.effectiveTo===null||p.effectiveTo>=date);
   const normal=prices.find(p=>p.priceType==='non_campaign'&&inRange(p));
-  if(!normal)return monthlyDDayLeadInPrices(prices,settings?._monthlyDDayLeadIns).find(inRange)??null;
+  if(!normal)return monthlyDDayLeadInPrices(prices,settings?._monthlyDDayLeadIns,true).find(inRange)??null;
   const recurring=readRecurringCampaign(settings?._recurringCampaign,[market]);
   const event=recurring?activeRecurringEvent(recurring,date)?.prices[market]:null;
   if(event){const factor=minorUnits?100:1;return {originalPrice:Math.round(event.originalPrice*100)*factor/100,sellingPrice:Math.round(event.sellingPrice*100)*factor/100};}

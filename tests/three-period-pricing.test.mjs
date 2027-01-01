@@ -175,6 +175,10 @@ test('confirmed January D-Day activates only its four dates and leaves January N
  const replacement=[january,{...dday,effectiveFrom:'2026-12-30'}];
  assert.equal(periods.effectivePackagePrice(replacement,enabled,'2026-12-29','MY'),null);
  assert.equal(periods.effectivePackagePrice(replacement,enabled,'2026-12-30','MY').sellingPrice,199);
+ const ongoing=[{...january,promotionType:'custom',effectiveTo:null},dday];
+ const longTerm={...enabled,_longTermLifecycle:true};
+ assert.equal(periods.effectivePackagePrice(ongoing,longTerm,'2026-12-29','MY').sellingPrice,199);
+ assert.equal(lifecycle.packageLifecycleStatus(ongoing,longTerm,'2027-02-01'),'active');
 });
 
 test('unchanged Campaign fragments retain their accepted Calculator amounts while new amounts still require a reason',async()=>{

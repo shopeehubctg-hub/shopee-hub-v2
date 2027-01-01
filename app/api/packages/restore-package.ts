@@ -4,7 +4,7 @@ import { packageAuditLog, packagePlatformSkus, packagePrices, packages, packageV
 import { marketFromPlatform } from "../../markets";
 import { canAccessStore } from "../../module-access";
 import { marketToday, publishedPackageIsExpired } from "../../package-lifecycle";
-import { canEditRestoredDates, readRestoreDraft, replaceRestoreDates, restoredDraftIsPublishing } from "../../package-restore";
+import { canEditRestoredDates, readRestoreDraft, replaceRestoreDates, restoredDraftIsPublishing, restoredEditorPeriods } from "../../package-restore";
 import { listingSkuConflict } from "./listing-sku-conflict";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
@@ -13,7 +13,7 @@ type Membership = Parameters<typeof canAccessStore>[1];
 type Version = typeof packageVersions.$inferSelect;
 type Price = typeof packagePrices.$inferSelect;
 type Listing = typeof packagePlatformSkus.$inferSelect;
-type RestoreAction = { action: "restore" | "restore-dates"; expectedVersion: unknown; dates?: unknown };
+type RestoreAction = { action: "restore" | "restore-dates"; expectedVersion: unknown; dates?: unknown; setLongTerm?: unknown };
 
 class RestoreError extends Error {
   constructor(message: string, readonly status = 409) { super(message); }
@@ -21,13 +21,13 @@ class RestoreError extends Error {
 
 async function appendDraft(
   tx: Transaction, item: typeof packages.$inferSelect, version: Version, prices: Price[], skus: Listing[],
-  details: Pick<Version,"effectiveFrom"|"effectiveTo"|"calculatorSettings"|"changeNote">, versionNumber: number, actor: string,
+  details: Pick<Version,"effectiveFrom"|"effectiveTo"|"calculatorSettings"|"changeNote"|"promotionType">, versionNumber: number, actor: string,
 ) {
   const versionId = crypto.randomUUID();
   const now = new Date().toISOString();
   await tx.insert(packageVersions).values({
     id:versionId, packageId:item.id, version:versionNumber, components:version.components,
-    promotionType:version.promotionType, addedComponents:[], removedComponents:[], sheetSyncStatus:"not_sent",
+    addedComponents:[], removedComponents:[], sheetSyncStatus:"not_sent",
     createdBy:actor, createdAt:now, ...details,
   });
   await tx.insert(packagePrices).values(prices.map(({id,versionId:oldVersion,createdBy,createdAt,...price}) => ({
@@ -100,7 +100,7 @@ export async function restorePackage(
       if (request.action === "restore") {
         const changeNote = `Restored as Draft from version ${source.version}`;
         await appendDraft(tx,item,source,prices,skus,{
-          effectiveFrom:source.effectiveFrom,effectiveTo:source.effectiveTo,changeNote,
+          effectiveFrom:source.effectiveFrom,effectiveTo:source.effectiveTo,promotionType:source.promotionType,changeNote,
           calculatorSettings:{
             ...source.calculatorSettings,
             _packageRestore:{expiredVersion:latest.version,sourceVersion:source.version,datesSet:false},
@@ -110,15 +110,23 @@ export async function restorePackage(
       } else {
         if (!draft || !canEditRestoredDates(draft,latest.sheetSyncStatus,prices,latest.calculatorSettings,today))
           throw new RestoreError("Finish publishing this restored version before editing dates.");
+        if (request.setLongTerm !== undefined && typeof request.setLongTerm !== "boolean")
+          throw new RestoreError("Choose a valid selling schedule type.",400);
+        const setLongTerm = request.setLongTerm === true;
         let updated;
-        try { updated = replaceRestoreDates(prices,request.dates,today,latest.calculatorSettings); }
+        try { updated = replaceRestoreDates(restoredEditorPeriods(prices,draft),request.dates,today,latest.calculatorSettings,setLongTerm); }
         catch (error) { throw new RestoreError((error as Error).message,400); }
-        const changeNote = "Updated selling dates for restored package";
+        if (updated.effectiveTo && updated.effectiveTo < latest.effectiveFrom)
+          throw new RestoreError("End the package on or after its original start date.",400);
+        const changeNote = setLongTerm ? "Set restored package as Long-term" : "Updated selling dates for restored package";
         await appendDraft(tx,item,source,updated.rows,skus,{
-          effectiveFrom:updated.effectiveFrom,effectiveTo:updated.effectiveTo,changeNote,
+          effectiveFrom:latest.effectiveFrom,effectiveTo:updated.effectiveTo,promotionType:setLongTerm?"custom":latest.promotionType,changeNote,
           calculatorSettings:{
             ...updated.settings,
-            _packageRestore:{expiredVersion:draft.expiredVersion,sourceVersion:draft.sourceVersion,datesSet:true},
+            _packageRestore:{
+              expiredVersion:draft.expiredVersion, sourceVersion:draft.sourceVersion, datesSet:true,
+              ...(updated.monthlyExtensions.length ? {monthlyExtensions:updated.monthlyExtensions} : {}),
+            },
             _packageHistorySummary:{schema:1,summary:changeNote},
           },
         },versionNumber,actor);

@@ -216,22 +216,21 @@ test('Restore moves the same expired card to Draft and opens a date-only editor'
   assert.equal(named('Remove package Saved Package'),null);
   await click(named('Edit dates for Saved Package'));
   const dialog=doc.querySelector('dialog');
-  assert.deepEqual([...dialog.querySelectorAll('input')].map(input=>input.type),['date','date']);
-  const [from,to]=dialog.querySelectorAll('input');
-  const set=async(input,value)=>act(async()=>{
-   Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value').set.call(input,value);
-   input.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
-   input.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
-  });
-  await set(from,'2090-01-01');
-  await set(to,'2090-01-31');
+  assert.deepEqual([...dialog.querySelectorAll('input')].map(input=>input.type),['checkbox','date','date']);
+  const [longTerm,from]=dialog.querySelectorAll('input');
+  assert.equal(from.value,'2020-01-01');
+  assert.equal(from.readOnly,true);
+  await click(longTerm);
+  assert.equal(dialog.querySelectorAll('input[type=date]').length,1);
+  assert.match(dialog.textContent,/Until ended/);
   await act(async()=>dialog.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true})));
   assert.match(dialog.textContent,/Temporary date save failure/);
-  assert.equal(from.value,'2090-01-01');
+  assert.equal(from.value,'2020-01-01');
+  assert.equal(longTerm.checked,true);
   assert.equal(named('Publish package Saved Package').disabled,true);
   await act(async()=>dialog.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true})));
-  assert.deepEqual(requests.at(-1),{action:'restore-dates',packageId:'expired',expectedVersion:2,dates:[
-   {id:'normal',effectiveFrom:'2090-01-01',effectiveTo:'2090-01-31'},
+  assert.deepEqual(requests.at(-1),{action:'restore-dates',packageId:'expired',expectedVersion:2,setLongTerm:true,dates:[
+   {id:'normal',effectiveFrom:'2020-01-01',effectiveTo:null},
   ]});
   assert.equal(doc.querySelector('dialog'),null);
   assert.equal(named('Publish package Saved Package').disabled,false);

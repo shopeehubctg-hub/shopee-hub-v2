@@ -1,10 +1,15 @@
 import { monthlyDDayLeadInPrices, savedMonthlyDDayAnchor } from "./package-dday";
 import { priceMarket } from "./markets";
 import { packageLifecycleStatus } from "./package-lifecycle";
-import { uncoveredCampaignDates } from "./package-period-bounds";
+import { offsetCampaignDate, uncoveredCampaignDates } from "./package-period-bounds";
+import { monthRange } from "./package-batch-model";
 
-export type RestoreDraft = { expiredVersion: number; sourceVersion: number; datesSet: boolean; publishingAt?: string };
 type DateRange = { effectiveFrom: string; effectiveTo: string | null };
+type MonthlyExtension = { market: string; from: string; to: string };
+export type RestoreDraft = {
+  expiredVersion: number; sourceVersion: number; datesSet: boolean; publishingAt?: string;
+  monthlyExtensions?: MonthlyExtension[];
+};
 type SavedPeriod = DateRange & {
   id: string;
   market: string;
@@ -45,43 +50,103 @@ function validDate(value: unknown): value is string {
 
 const openEnd = "9999-12-31";
 
-/** The draft owns the amounts and schedule shape. A request supplies only replacement dates. */
+export function finalRestoreNormalPeriods<T extends {
+  id?: string; market: string; currency?: string; priceType: string; effectiveFrom: string;
+}>(periods: T[]) {
+  const lastByMarket = new Map<string,T>();
+  for (const row of periods) {
+    if (row.priceType !== "non_campaign") continue;
+    const market = priceMarket(row.market,row.currency);
+    const previous = lastByMarket.get(market);
+    if (!previous || row.effectiveFrom > previous.effectiveFrom) lastByMarket.set(market,row);
+  }
+  return new Set([...lastByMarket.values()].map(row => row.id));
+}
+
+export function normalPeriodsBeforeOngoing<T extends DateRange & { market: string; currency?: string; priceType: string }>(rows: T[]) {
+  const ongoing = new Set(rows.filter(row => row.priceType === "non_campaign" && row.effectiveTo === null)
+    .map(row => priceMarket(row.market,row.currency)));
+  return rows.filter(row => row.priceType === "non_campaign" && row.effectiveTo !== null && ongoing.has(priceMarket(row.market,row.currency)));
+}
+
+// Present generated month rows as one editable window while the draft is open.
+export function restoredEditorPeriods<T extends SavedPeriod>(rows: T[], draft: RestoreDraft): T[] {
+  if (!draft.monthlyExtensions?.length) return rows;
+  return rows.flatMap(row => {
+    if (row.priceType !== "non_campaign" || row.promotionType !== "monthly") return [row];
+    const extension = draft.monthlyExtensions?.find(({market,from,to}) =>
+      market === priceMarket(row.market,row.currency) && row.effectiveFrom >= from && row.effectiveFrom <= to);
+    if (!extension) return [row];
+    return row.effectiveFrom === extension.from ? [{...row,effectiveTo:extension.to}] : [];
+  });
+}
+
+/** The draft owns the amounts. Only dates and the optional move to Long Term are editable. */
 export function replaceRestoreDates<T extends SavedPeriod>(
-  saved: T[], input: unknown, today: string, settings: Record<string, unknown> | null,
-): { rows: T[]; effectiveFrom: string; effectiveTo: string | null; settings: Record<string, unknown> } {
+  saved: T[], input: unknown, today: string, settings: Record<string, unknown> | null, setLongTerm: boolean,
+): { rows: T[]; effectiveTo: string | null; settings: Record<string, unknown>; monthlyExtensions: MonthlyExtension[] } {
   if (!saved.length || !Array.isArray(input) || input.length !== saved.length)
     throw Error("Set dates for every saved price period.");
   const byId = new Map<string, DateRange>();
   for (const value of input) {
     if (!value || typeof value.id !== "string" || byId.has(value.id)
-      || !validDate(value.effectiveFrom) || value.effectiveFrom < today
+      || !validDate(value.effectiveFrom)
       || value.effectiveTo !== null && (!validDate(value.effectiveTo) || value.effectiveTo < value.effectiveFrom))
-      throw Error("Every start date must be today or later. An end date can be on or after its start.");
+      throw Error("Enter valid dates. An end date can be on or after its start.");
     byId.set(value.id,{effectiveFrom:value.effectiveFrom,effectiveTo:value.effectiveTo});
   }
+  const finalNormalIds = finalRestoreNormalPeriods(saved);
   const sharedDates = new Map<string,string>();
   const rows = saved.map(row => {
     const dates = byId.get(row.id);
-    if (!dates || (row.effectiveTo === null) !== (dates.effectiveTo === null))
+    const convert = setLongTerm && finalNormalIds.has(row.id);
+    if (!dates || (row.effectiveTo === null || convert) !== (dates.effectiveTo === null))
       throw Error("Keep the original selling schedule type and update its dates.");
-    if (row.promotionType === "monthly" && dates.effectiveTo
+    if (row.priceType === "non_campaign" && dates.effectiveFrom !== row.effectiveFrom)
+      throw Error("Keep the original Normal start date.");
+    if (row.priceType === "campaign" && dates.effectiveFrom !== row.effectiveFrom && dates.effectiveFrom < today)
+      throw Error("A new Campaign start date must be today or later.");
+    if (row.priceType === "campaign" && row.promotionType === "monthly" && dates.effectiveTo
+      && (dates.effectiveFrom !== row.effectiveFrom || dates.effectiveTo !== row.effectiveTo)
       && dates.effectiveFrom.slice(0,7) !== dates.effectiveTo.slice(0,7))
-      throw Error("Keep each Monthly price period within one calendar month.");
-    const original = JSON.stringify([row.priceType,row.effectiveFrom,row.effectiveTo]);
+      throw Error("Keep each Monthly Campaign period within one calendar month.");
+    const original = JSON.stringify([row.priceType,row.effectiveFrom,row.effectiveTo,convert]);
     const replacement = JSON.stringify([dates.effectiveFrom,dates.effectiveTo]);
     if (sharedDates.has(original) && sharedDates.get(original) !== replacement)
       throw Error("Keep shared selling dates the same across markets.");
     sharedDates.set(original,replacement);
-    return { ...row, ...dates };
+    return { ...row, ...dates, promotionType:convert ? "custom" as const : row.promotionType };
   });
   const marketKey = (row: T) => priceMarket(row.market,row.currency);
   const normal = rows.filter(row => row.priceType === "non_campaign");
   const campaign = rows.filter(row => row.priceType === "campaign");
-  const candidateMonths = [...new Set(campaign.map(savedMonthlyDDayAnchor).filter((month): month is string => !!month))];
-  const leadIns = new Set(monthlyDDayLeadInPrices(rows,candidateMonths));
+  const monthlyExtensions: MonthlyExtension[] = [];
+  const savedRows = rows.flatMap(row => {
+    const {effectiveFrom:from,effectiveTo:to} = row;
+    if (row.priceType !== "non_campaign" || row.promotionType !== "monthly" || !to || from.slice(0,7) === to.slice(0,7)) return [row];
+    const pieces: T[] = [];
+    let start = from;
+    while (start <= to) {
+      if (pieces.length === 120) throw Error("Use Long-term for selling dates spanning more than 120 months.");
+      const monthEnd = monthRange(start.slice(0,7)).to;
+      const end: string = monthEnd < to ? monthEnd : to;
+      pieces.push({...row,effectiveFrom:start,effectiveTo:end});
+      if (end === to) break;
+      start = offsetCampaignDate(end,1);
+    }
+    monthlyExtensions.push({market:marketKey(row),from,to});
+    return pieces;
+  });
+  const previouslyConfirmed = new Map(monthlyDDayLeadInPrices(saved,settings?._monthlyDDayLeadIns,true)
+    .map(row => [row.id,row]));
+  const leadIns = new Set(monthlyDDayLeadInPrices(savedRows,settings?._monthlyDDayLeadIns,true).filter(row => {
+    const previous = previouslyConfirmed.get(row.id);
+    return previous?.effectiveFrom === row.effectiveFrom && previous.effectiveTo === row.effectiveTo;
+  }));
   for (const market of new Set(rows.map(marketKey))) {
     const marketNormal = normal.filter(row => marketKey(row) === market);
-    if (!marketNormal.length) throw Error(`${market}: Normal selling dates are required.`);
+    if (!marketNormal.some(row => (row.effectiveTo ?? (setLongTerm || settings?._longTermLifecycle === true ? openEnd : row.effectiveFrom)) >= today))
+      throw Error(`${market}: extend the Normal selling dates through today or later, or set the package as Long-term.`);
     const marketCampaign = campaign.filter(row => marketKey(row) === market);
     for (const windows of [marketNormal,marketCampaign]) {
       windows.sort((a,b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
@@ -96,6 +161,7 @@ export function replaceRestoreDates<T extends SavedPeriod>(
   const nextSettings = {
     ...settings,
     _monthlyDDayLeadIns: [...new Set([...leadIns].map(savedMonthlyDDayAnchor))],
+    ...(setLongTerm ? {_longTermLifecycle:true} : {}),
   };
   const recurring = settings?._recurringCampaign as { startDate: string; endDate: string | null } | null | undefined;
   if (recurring) {
@@ -105,9 +171,9 @@ export function replaceRestoreDates<T extends SavedPeriod>(
     Object.assign(nextSettings,{_recurringCampaign:{...recurring,startDate:first.effectiveFrom,endDate:first.effectiveTo}});
   }
   return {
-    rows,
-    effectiveFrom:[...rows].sort((a,b) => a.effectiveFrom.localeCompare(b.effectiveFrom))[0].effectiveFrom,
+    rows:savedRows,
     effectiveTo:normal.some(row => row.effectiveTo === null) ? null : normal.map(row => row.effectiveTo!).sort().at(-1)!,
     settings:nextSettings,
+    monthlyExtensions,
   };
 }
