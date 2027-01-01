@@ -25,7 +25,7 @@ import {SellingScheduleMonthPicker,SellingSchedulePriceButtons,SellingScheduleTy
 import {createDraftKey,discardCreateDraft,readCreateDraft,type CreateDraft} from "./package-create-draft";
 import {PackageBulkImages, type BulkImageAssignment} from "./package-bulk-images";
 import {checkPackageImageFolders} from "./package-image-readiness";
-import {PackageRestoreDialog, type RestoredDateInput} from "./package-restore-dialog";
+import {DraftExpiryNotice, PackageRestoreDialog, type RestoredDateInput} from "./package-restore-dialog";
 import {normalPeriodsBeforeOngoing,packageRestoreBatchLimit,type RestoreDraft} from "./package-restore";
 import type {RestoreCampaignChoice} from "./package-restore-campaign";
 import type {DashboardUploadShortcut} from "./package-folder-shortcut";
@@ -94,6 +94,7 @@ const durationLabel=(item:PackageItem)=>({"long-term":"Long Term","monthly":"Mon
 
 type KitExportPreview = { packageCount:number; rowCount:number; signature:string };
 type Props = { canTrackPackageUpdates?: boolean; canExportActiveListings?: boolean; initialHistoryId?: string; draftOwner?:string; calculatorBatch?:CalculatorBatch|null; onCalculatorExit?:()=>void; highlightedIds?:string[]; storeId:string; storeName:string; storePlatform?:string; canCreate?:boolean; allowSamplePreview?:boolean; reviewSamples?:PackageItem[]; staging?:boolean; prefills?:PackagePrefill[]; standaloneCreate?:boolean; draftStorageKey?:string; onPrefillsAccepted?:()=>void };
+type PackageMoveTarget = {packageId:string;expectedVersion:number};
 type StoredBatch = { prefills:PackagePrefill[]; storeId?:string; requestIds?:Record<string,string> };
 
 const PLATFORM_NAMES:PlatformName[] = ["Shopee","Lazada","TikTok Shop"];
@@ -187,13 +188,18 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   const [sampleMode,setSampleMode] = useState(Boolean(reviewSamples));
   const [canShowSamples,setCanShowSamples] = useState(false);
   const [loadedStoreId,setLoadedStoreId] = useState("");
-  const [listState,setListState] = useState<{storeId:string;status:"loading"|"ready"|"error";error?:string;canOpenUploadFolder?:boolean;canRestore?:boolean}>({storeId,status:"loading"});
+  const [listState,setListState] = useState<{
+    storeId:string;status:"loading"|"ready"|"error";error?:string;
+    canOpenUploadFolder?:boolean;canRestore?:boolean;canExpireDrafts?:boolean;
+  }>({storeId,status:"loading"});
   const [restoreDialog,setRestoreDialog] = useState<{item:PackageItem;action:"restore"|"restore-dates"}|null>(null);
+  const [expiryNotice,setExpiryNotice] = useState<PackageMoveTarget[]|null>(null);
   const [source,setSource] = useState("");
   const [canDelete,setCanDelete] = useState(false);
   const [canExportKits,setCanExportKits] = useState(false);
   const [uploadFolderShortcuts,setUploadFolderShortcuts] = useState<DashboardUploadShortcut[]>([]);
   const [selectedPackageIds,setSelectedPackageIds] = useState<string[]>([]);
+  const selectionToolbar = useRef<HTMLDivElement>(null);
   const [bulkImageStore,setBulkImageStore] = useState<string|null>(null);
   const [bulkImageProject,setBulkImageProject] = useState("");
   const [bulkImagePending,setBulkImagePending] = useState(false);
@@ -344,6 +350,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   function resetListScope() {
     setDisplayCount(30);setSelectedPackageIds([]);setKitPreview(null);setKitError("");setHistoryOpen(null);setOpenDetails(null);
     setRestoreDialog(null);
+    setExpiryNotice(null);
   }
 
   async function load(afterSave=false,historyId?:string) {
@@ -382,7 +389,8 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       pendingInitialHistory.current = undefined;
       if(selectedHistory){const item=(data.packages??[]).find((item:PackageItem)=>item.id===selectedHistory);if(item){setHistoryOpen(selectedHistory);void requestPackageHistory(item,data.source??"",environment);}else setHistoryOpen(null);}
       setLoadedStoreId(storeId);
-      setListState({storeId,status:"ready",canOpenUploadFolder:data.canOpenUploadFolder===true,canRestore:data.canRestore===true});
+      setListState({storeId,status:"ready",canOpenUploadFolder:data.canOpenUploadFolder===true,
+        canRestore:data.canRestore===true,canExpireDrafts:data.canExpireDrafts===true});
       loadSucceeded=true;
       setSource(data.source ?? "");
       setCanDelete(data.canDelete === true);
@@ -530,10 +538,12 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     id:firstSelectedPackage.storeId,
     name:firstSelectedPackage.storeName ?? (allStoresSelected ? firstSelectedPackage.storeId : storeName),
   };
-  const canMoveDrafts = !sampleMode && listReady && listState.canRestore === true
+  const canUsePackageMoves = !sampleMode && listReady
     && hasPackageScope && loadedStoreId === storeId && source === "database";
-  const canRestoreSelected = filter === "expired" && canMoveDrafts;
-  const canExpireSelected = filter === "draft" && canMoveDrafts;
+  const canRestoreSelected = filter === "expired" && canUsePackageMoves && listState.canRestore === true;
+  const canExpireSelected = filter === "draft" && canUsePackageMoves
+    && (listState.canExpireDrafts === true || listState.canRestore === true);
+  const clientExpiry = canExpireSelected && listState.canRestore !== true;
   const canMoveSelected = canRestoreSelected||canExpireSelected;
   const canGenerateFulfillment = filter !== "draft" && !sampleMode && canExportKits && hasPackageScope
     && loadedStoreId === storeId && source === "database";
@@ -562,6 +572,18 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     : !shownSelectionIds.length ? "No eligible packages shown."
     : !allShownSelected&&mergedSelectionIds.length>(canExpireSelected?packageRestoreBatchLimit:kitPackageLimit)
       ? `Select up to ${canExpireSelected?packageRestoreBatchLimit:kitPackageLimit} packages.` : "";
+  const showSelectionToolbar = listReady&&visible.length>0&&(canGenerateFulfillment||canMoveSelected);
+  useEffect(()=>{
+    const toolbar=selectionToolbar.current;
+    const nav=toolbar?.closest(".app-shell")?.querySelector<HTMLElement>(":scope > .side");
+    if(!toolbar||!nav)return;
+    const update=()=>toolbar.style.setProperty("--package-mobile-nav-height",`${nav.offsetHeight}px`);
+    update();
+    if(typeof ResizeObserver==="undefined")return;
+    const observer=new ResizeObserver(update);
+    observer.observe(nav);
+    return ()=>observer.disconnect();
+  },[showSelectionToolbar]);
   const badgeStore = canTrackPackageUpdates && hasSelectedStore && !sampleMode && listReady && loadedStoreId === storeId && source === "database" ? storeId : "";
   const packageUpdates = usePackageChangeBadges(badgeStore, displayed);
   const packageGroups = new Map<string, PackageItem[]>();
@@ -1574,23 +1596,35 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   }
 
   function expireEligible(item:PackageItem) {
-    return item.status==="draft" && !item.pendingVersion && item.sheetSyncStatus==="not_sent";
+    return item.status==="draft" && !item.pendingVersion && item.sheetSyncStatus==="not_sent"
+      && (!clientExpiry || !item.restoreDraft);
   }
 
-  async function moveSelected() {
+  async function moveSelected(confirmedTargets?:PackageMoveTarget[]) {
     if (!canMoveSelected || saving || !selectedPackageIds.length || selectedPackageIds.length>packageRestoreBatchLimit) return;
     const targets = displayed.filter(item=>selectedPackageIds.includes(item.id)&&(canRestoreSelected?restoreEligible(item):expireEligible(item)))
       .map(item=>({packageId:item.id,expectedVersion:item.version}));
-    if (targets.length!==selectedPackageIds.length) {
+    if (targets.length!==selectedPackageIds.length || confirmedTargets&&(
+      !clientExpiry || targets.length!==confirmedTargets.length ||
+      targets.some(target=>!confirmedTargets.some(saved=>saved.packageId===target.packageId&&saved.expectedVersion===target.expectedVersion))
+    )) {
+      setExpiryNotice(null);
       setMessageType("error");setMessage("The selection changed. Refresh and select the packages again.");
       return;
     }
     const label = targets.length===1?"1 package":`${targets.length} packages`;
-    if (!window.confirm(canRestoreSelected?`Restore ${label} to Draft?`:`Move ${label} to Expired? You can restore them to Draft later.`)) return;
+    if (clientExpiry) {
+      if (!confirmedTargets) {
+        setExpiryNotice(targets);
+        return;
+      }
+      setExpiryNotice(null);
+    } else if (!window.confirm(canRestoreSelected?`Restore ${label} to Draft?`:`Move ${label} to Expired? You can restore them to Draft later.`)) return;
     setSaving(true);setMessage("");
     try {
       const response=await fetch("/api/packages",{method:"PATCH",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({action:canRestoreSelected?"restore-batch":"expire-drafts",targets})});
+        body:JSON.stringify({action:canRestoreSelected?"restore-batch":"expire-drafts",targets,
+          ...(clientExpiry?{confirmed:true}:{})})});
       const data=await response.json().catch(()=>null);
       if (!response.ok) {
         const failed = displayed.find(item=>item.id===data?.failedPackageId);
@@ -1614,7 +1648,8 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     const otherStore=kitStore && item.storeId!==kitStore.id;
     const unavailable=canMoveSelected
       ? (canRestoreSelected?!restoreEligible(item):!expireEligible(item))
-        ? canRestoreSelected?"This package is not ready to restore":"Only saved drafts can be moved"
+        ? canRestoreSelected?"This package is not ready to restore":clientExpiry&&item.restoreDraft
+          ?"Contact your Shopee Hub Specialist to move this restored draft":"Only saved drafts can be moved"
         : !checked&&selectedPackageIds.length>=(canExpireSelected?packageRestoreBatchLimit:kitPackageLimit)
           ? `Select up to ${canExpireSelected?packageRestoreBatchLimit:kitPackageLimit} packages` : undefined
       : otherStore ? "Choose packages from one store per sheet"
@@ -2006,9 +2041,13 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       </section>}
     {sampleMode&&!reviewSamples&&canShowSamples&&!standaloneCreate&&<div className="package-sample-toolbar"><span role="status">{sampleMode?"Sample data · Read only":""}</span><button type="button" disabled={saving||showCreate} aria-pressed={sampleMode} onClick={()=>{resetListScope();setFilter("all");setDurationFilter("all");setCountryFilter("all");setSearch("");setSampleMode(value=>!value);}}>{sampleMode?"Back to real data":"View sample data"}</button></div>}
 
-    {listReady&&((canGenerateFulfillment||canMoveSelected)&&visible.length>0||filter!=="all"||durationFilter!=="all"||countryFilter!=="all"||search.trim())&&
+    {listReady&&(filter!=="all"||durationFilter!=="all"||countryFilter!=="all"||search.trim())&&
       <div className="package-workspace-list-state">
-        {(canGenerateFulfillment||canMoveSelected)&&visible.length>0&&<div className="package-catalog-select-all">
+        <p className="package-result-count" role="status">{visible.length} matching package{visible.length===1?"":"s"} · {countryFilter==="all"?"All countries":MARKET_CONFIG[countryFilter].name}{countryFilter!=="all"?" · Package actions apply to all selling markets":""}</p>
+      </div>}
+    {showSelectionToolbar&&
+      <div ref={selectionToolbar} className="package-workspace-fulfillment package-selection-toolbar" role="group" aria-label="Package selection and actions">
+        <div className="package-catalog-select-all">
           <label>
             <input type="checkbox" checked={allShownSelected}
               ref={element=>{if(element)element.indeterminate=someShownSelected&&!allShownSelected;}}
@@ -2020,21 +2059,16 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
               }}/>
             Select All
           </label>
-          <span id="package-select-all-scope">{selectAllIssue||`${shownSelectionIds.length} eligible shown${!canRestoreSelected&&allStoresSelected&&kitStore?` · ${kitStore.name}`:""}`}</span>
-        </div>}
-        {(filter!=="all"||durationFilter!=="all"||countryFilter!=="all"||search.trim())&&
-          <p className="package-result-count" role="status">{visible.length} matching package{visible.length===1?"":"s"} · {countryFilter==="all"?"All countries":MARKET_CONFIG[countryFilter].name}{countryFilter!=="all"?" · Package actions apply to all selling markets":""}</p>}
-      </div>}
-    {listReady&&selectedPackageIds.length>0&&(canMoveSelected||showFulfillmentAction)&&
-      <div className="package-workspace-fulfillment package-catalog-fulfillment">
-        <span role="status">{selectedPackageIds.length} selected{!canMoveSelected&&allStoresSelected&&kitStore&&` · ${kitStore.name}`}</span>
-        <div className="package-selection-actions">
+          <span id="package-select-all-scope">{selectAllIssue||`${shownSelectionIds.length} eligible shown${!canMoveSelected&&allStoresSelected&&kitStore?` · ${kitStore.name}`:""}`}</span>
+        </div>
+        {selectedPackageIds.length>0&&<strong className="package-selection-count" role="status">{selectedPackageIds.length} selected</strong>}
+        {selectedPackageIds.length>0&&(canMoveSelected||showFulfillmentAction)&&<div className="package-selection-actions">
           {showFulfillmentAction&&<button type="button" onClick={previewKitExport} disabled={kitBusy||saving}>Generate Fulfillment Sheet</button>}
-          {canMoveSelected&&<button type="button" onClick={moveSelected} disabled={kitBusy||saving||selectedPackageIds.length>packageRestoreBatchLimit}>
+          {canMoveSelected&&<button type="button" onClick={()=>void moveSelected()} disabled={kitBusy||saving||selectedPackageIds.length>packageRestoreBatchLimit}>
             {saving?"Moving…":canRestoreSelected?"Restore to Draft":"Move to Expired"}
           </button>}
           {canMoveSelected&&selectedPackageIds.length>packageRestoreBatchLimit&&<small>Move up to {packageRestoreBatchLimit} packages at a time.</small>}
-        </div>
+        </div>}
       </div>}
     {!sampleMode&&message&&<div className={`package-message ${messageType}`} role={messageType==="error"?"alert":"status"} aria-live={messageType==="error"?"assertive":"polite"}>{message}{messageType==="warning"&&!staging&&<a href={HISTORY_SHEET_URL} target="_blank" rel="noopener noreferrer">Open History Sheet</a>}</div>}
     {kitError&&!kitPreview&&<div className="package-message error" role="alert">{kitError}</div>}
@@ -2101,6 +2135,8 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
 
     {restoreDialog&&<PackageRestoreDialog item={restoreDialog.item} action={restoreDialog.action} busy={saving}
       onClose={()=>setRestoreDialog(null)} onSave={saveRestoredPackage}/>}
+    {expiryNotice&&clientExpiry&&<DraftExpiryNotice count={expiryNotice.length}
+      onCancel={()=>setExpiryNotice(null)} onConfirm={()=>void moveSelected(expiryNotice)}/>}
     {showCreate&&<div className={`package-modal${standaloneCreate?" standalone":""}`} role={standaloneCreate?undefined:"dialog"} aria-modal={standaloneCreate?undefined:"true"} aria-labelledby={standaloneCreate?undefined:"package-form-title"}><div className={`package-form${editingPackageId&&!editingDraft?" package-form-with-sticky-footer":""}`}>
       <div className="package-form-head"><div><p className="kicker">{editingDraft?"EDIT DRAFT":editingPackageId?"EDIT PACKAGE":"NEW PACKAGE"}</p><h3 id="package-form-title">{editingDraft?"Edit Draft":editingPackageId?"Edit / Modify Package":"Create A Package"}</h3><span>{editingStore?.name??storeName}{prefillQueue.length?` · ${prefillQueue.length} Ready Package${prefillQueue.length===1?"":"s"} Remaining`:""}</span></div><button onClick={closeCreate} disabled={saving} aria-label="Close">×</button></div>
 

@@ -124,6 +124,55 @@ test('Moved drafts return to their original editing mode with their price, SKU a
  assert.equal(state.deliveries.length,deliveries);
 });
 
+test('Clients can confirm ordinary draft expiry within their store scope and staff alone can restore it',async()=>{
+ const state=fixture('MY');
+ state.environment='staging';
+ state.stores.push({...state.stores[0],id:'outside-store'});
+ const base=payload(['MY']);
+ const ordinaryId='10000000-0000-4000-8000-000000000001';
+ const publishedId='20000000-0000-4000-8000-000000000002';
+ const outsideId='30000000-0000-4000-8000-000000000003';
+ assert.equal((await POST(request({...base,clientRequestId:ordinaryId}))).status,201);
+ assert.equal((await POST(request({...base,clientRequestId:publishedId,mode:'publish',platforms:[{platform:'Shopee',packageSku:'RESTORE-MODE'}]}))).status,201);
+ assert.equal((await POST(request({...base,clientRequestId:outsideId,storeId:'outside-store'}))).status,201);
+ assert.equal((await patch({action:'end',packageId:publishedId,expectedVersion:1})).status,200);
+ assert.equal((await patch({action:'restore',packageId:publishedId,expectedVersion:2})).status,200);
+ state.stores.find(s=>s.id==='outside-store').tenantId='outside-tenant';
+ state.members[0].role='customer';
+ const list=await GET(new Request('https://test.local/api/packages?storeId=store&compact=1'));
+ assert.deepEqual(await list.json().then(data=>[data.canExpireDrafts,data.canRestore,data.canExportKits]),[true,false,false]);
+ const original={versions:state.versions.length,audit:state.audit.length,deliveries:state.deliveries.length};
+ const ordinaryTarget={packageId:ordinaryId,expectedVersion:1};
+ const action={action:'expire-drafts',targets:[ordinaryTarget]};
+ for(const confirmed of [undefined,false,'true']){
+  assert.equal((await patch({...action,confirmed})).status,400);
+ }
+ state.moduleAllowed=false;
+ assert.equal((await patch({...action,confirmed:true})).status,403);
+ state.moduleAllowed=true;
+ const restricted=await patch({...action,confirmed:true,targets:[ordinaryTarget,{packageId:publishedId,expectedVersion:3}]});
+ assert.equal(restricted.status,403);
+ assert.equal((await restricted.json()).failedPackageId,publishedId);
+ const outOfScope=await patch({...action,confirmed:true,targets:[ordinaryTarget,{packageId:outsideId,expectedVersion:1}]});
+ assert.equal(outOfScope.status,404);
+ assert.equal(state.versions.length,original.versions);
+ assert.equal(state.audit.length,original.audit);
+ assert.ok(state.packages.every(item=>item.status==='draft'));
+ const result=await patch({...action,confirmed:true});
+ assert.equal(result.status,200,await result.clone().text());
+ assert.equal((await patch({...action,confirmed:true})).status,200);
+ const moved=(await read()).find(item=>item.id===ordinaryId);
+ assert.equal(moved.status,'expired');
+ assert.equal(moved.draftMovedToExpired,true);
+ assert.equal(state.versions.length,original.versions+1);
+ assert.equal(state.deliveries.length,original.deliveries);
+ assert.equal((await patch({action:'restore',packageId:ordinaryId,expectedVersion:2})).status,403);
+ assert.equal((await patch({action:'restore-batch',targets:[{packageId:ordinaryId,expectedVersion:2}]})).status,403);
+ state.members[0].role='manager';
+ assert.equal((await patch({action:'restore-batch',targets:[{packageId:ordinaryId,expectedVersion:2}]})).status,200);
+ assert.equal((await read()).find(item=>item.id===ordinaryId).status,'draft');
+});
+
 test('An ordinary Draft cannot be edited or moved to Expired while its Sheet write is in flight',async()=>{
  const state=fixture('MY');
  const base=payload(['MY']);

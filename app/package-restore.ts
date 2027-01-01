@@ -23,6 +23,10 @@ export function canRestorePackage(role: unknown) {
   return role === "superadmin" || role === "manager";
 }
 
+export function canExpirePackageDraft(role: unknown) {
+  return role === "customer" || canRestorePackage(role);
+}
+
 export const packageRestoreBatchLimit = 30;
 
 export function draftExpiredVersion(settings: Record<string, unknown> | null | undefined) {

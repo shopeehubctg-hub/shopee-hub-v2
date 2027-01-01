@@ -4,7 +4,7 @@ import { packageAuditLog, packagePlatformSkus, packagePrices, packages, packageV
 import { marketFromPlatform } from "../../markets";
 import { canAccessStore } from "../../module-access";
 import { marketToday, publishedPackageIsExpired } from "../../package-lifecycle";
-import { packageRestoreBatchLimit, canEditRestoredDates, canRestorePackage, draftExpiredVersion, draftImageSourceIds, draftPublicationClaim, readRestoreDraft, replaceRestoreDates, restoredDraftIsPublishing, restoredEditorPeriods } from "../../package-restore";
+import { packageRestoreBatchLimit, canEditRestoredDates, canExpirePackageDraft, canRestorePackage, draftExpiredVersion, draftImageSourceIds, draftPublicationClaim, readRestoreDraft, replaceRestoreDates, restoredDraftIsPublishing, restoredEditorPeriods } from "../../package-restore";
 import { blocksNewVersionForUnsyncedSheet } from "../../package-version-policy";
 import { listingSkuConflict } from "./listing-sku-conflict";
 
@@ -55,6 +55,8 @@ async function changeDraftInTransaction(
     .orderBy(desc(packageVersions.version)).limit(1);
   if (!latest) throw new RestoreError("This package has no saved version.");
   const draft = readRestoreDraft(latest.calculatorSettings);
+  if (request.action==="expire-draft" && membership.role==="customer" && draft)
+    throw new RestoreError("Contact your Shopee Hub Specialist to move this restored draft.",403);
   const movedDraft = item.status==="expired" && draftExpiredVersion(latest.calculatorSettings);
   if (request.action==="expire-draft" && movedDraft && movedDraft===request.expectedVersion)
     return {ok:true,status:"expired",version:latest.version,duplicate:true};
@@ -174,9 +176,13 @@ export async function restorePackage(
   }
 }
 
-export async function changePackageDrafts(db: Db, membership: Membership, actor: string, targets: unknown, action:"restore"|"expire-draft") {
-  if (!canRestorePackage(membership.role))
-    return Response.json({error:"Only Super Admins and Managers can move selected packages."},{status:403});
+export async function changePackageDrafts(
+  db: Db, membership: Membership, actor: string, targets: unknown, action:"restore"|"expire-draft", confirmed:unknown,
+) {
+  if (action==="restore" ? !canRestorePackage(membership.role) : !canExpirePackageDraft(membership.role))
+    return Response.json({error:"You do not have permission to move these packages."},{status:403});
+  if (action==="expire-draft" && membership.role==="customer" && confirmed!==true)
+    return Response.json({error:"Review and confirm the move to Expired first."},{status:400});
   if (!Array.isArray(targets) || !targets.length || targets.length > packageRestoreBatchLimit)
     return Response.json({error:`Select up to ${packageRestoreBatchLimit} packages.`},{status:400});
 

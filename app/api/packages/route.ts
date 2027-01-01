@@ -34,7 +34,7 @@ import { versionChangeSummary } from "./version-change-summary";
 import { syncHistoryToGoogleSheet } from "./history-sync";
 import { endPackage } from "./end-package";
 import { changePackageDrafts, claimDraftPublication, restorePackage } from "./restore-package";
-import { canEditRestoredDates, canRestorePackage, draftExpiredVersion, draftImageSourceIds, draftPublicationClaim, normalPeriodsBeforeOngoing, readRestoreDraft, restoredEditorPeriods } from "../../package-restore";
+import { canEditRestoredDates, canExpirePackageDraft, canRestorePackage, draftExpiredVersion, draftImageSourceIds, draftPublicationClaim, normalPeriodsBeforeOngoing, readRestoreDraft, restoredEditorPeriods } from "../../package-restore";
 import { packageHistoryAction } from "../../package-ending";
 import { canUsePackageUpdates } from "../../package-updates-model";
 import { boundCampaignPeriods } from "../../package-period-bounds";
@@ -389,6 +389,7 @@ export async function GET(request: Request) {
     canCreate:storeId !== "all",
     canDelete:membership.role === "superadmin",
     canRestore:canRestorePackage(membership.role),
+    canExpireDrafts:canExpirePackageDraft(membership.role),
     canExportKits,
   });
 }
@@ -810,10 +811,10 @@ export async function PATCH(request:Request) {
     if(!await canAccessModule(db,membership,"packages"))return packageError("Saving","Packages & Pricing is not enabled for this account.",403);
     const body=await request.json().catch(()=>null) as {
       packageId?:unknown;action?:unknown;expectedVersion?:unknown;dates?:unknown;setLongTerm?:unknown;campaignChoices?:unknown;
-      targets?:unknown;
+      targets?:unknown;confirmed?:unknown;
     }|null;
     if(body?.action==="restore-batch"||body?.action==="expire-drafts")
-      return await changePackageDrafts(db,membership,user.email,body.targets,body.action==="restore-batch"?"restore":"expire-draft");
+      return await changePackageDrafts(db,membership,user.email,body.targets,body.action==="restore-batch"?"restore":"expire-draft",body.confirmed);
     if(!["publish","retry","end","restore","restore-dates"].includes(String(body?.action))||typeof body?.packageId!=="string")return packageError("Saving","Choose a package action.");
     const [item]=await db.select().from(packages).where(and(eq(packages.id,body.packageId),eq(packages.tenantId,membership.tenantId),isNull(packages.deletedAt))).limit(1);
     if(!item||!await canAccessStore(db,membership,item.storeId))return packageError("Saving","Package not found or store access denied.",404);

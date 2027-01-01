@@ -10,6 +10,35 @@ import { restoreCampaignEvent, restoreCampaignWindow, type RestoreCampaignChoice
 import { catalogDateRange } from "./package-catalog-pricing";
 
 export type RestoredDateInput = { id: string; effectiveFrom: string; effectiveTo: string | null };
+
+export function DraftExpiryNotice({count,onCancel,onConfirm}:{
+  count:number; onCancel:()=>void; onConfirm:()=>void;
+}) {
+  const ref=useRef<HTMLDialogElement>(null);
+  const title=useId();
+  const description=useId();
+  useEffect(()=>{
+    const element=ref.current;
+    if (!element) return;
+    if (typeof element.showModal==="function") element.showModal();
+    else element.setAttribute("open","");
+    return ()=>element.close?.();
+  },[]);
+  return <dialog ref={ref} className="package-restore-dialog" aria-labelledby={title}
+    aria-describedby={description} onCancel={event=>{event.preventDefault();onCancel();}}>
+    <form className="package-form" onSubmit={event=>{event.preventDefault();onConfirm();}}>
+      <div className="package-form-head">
+        <h3 id={title}>Move {count} {count===1?"draft":"drafts"} to Expired?</h3>
+      </div>
+      <p id={description}>After this move, contact your Shopee Hub Specialist to restore {count===1?"this package":"these packages"} to Draft.</p>
+      <div className="form-actions">
+        <button type="button" className="secondary" onClick={onCancel} autoFocus>Cancel</button>
+        <button type="submit">Move to Expired</button>
+      </div>
+    </form>
+  </dialog>;
+}
+
 type DateGroup = Omit<RestoredDateInput,"id"> & {
   ids: string[];
   label: string;
