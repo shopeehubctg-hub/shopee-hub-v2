@@ -12,6 +12,7 @@ import "./package-repricing.css";
 import {excludingCampaignDates,offsetCampaignDate,uncoveredCampaignDates} from "./package-period-bounds";
 import {changedPackageStart,startedPackageDates} from "./package-start-date-policy";
 import {expiredPackageMessage} from "./package-lifecycle";
+import { PackageOriginalPriceDialog } from "./package-original-price-dialog";
 import {originalPriceLocked, originalPriceLockedMessage, savedOriginalPrice} from "./package-original-price-policy";
 import {duplicateInventory,MAX_INVENTORY_ITEMS,inventoryLinesUnchanged} from "./inventory-items";
 import {PricingEvidencePanel} from "./pricing-evidence-panel";
@@ -190,8 +191,9 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   const [loadedStoreId,setLoadedStoreId] = useState("");
   const [listState,setListState] = useState<{
     storeId:string;status:"loading"|"ready"|"error";error?:string;
-    canOpenUploadFolder?:boolean;canRestore?:boolean;canExpireDrafts?:boolean;
+    canOpenUploadFolder?:boolean;canRestore?:boolean;canExpireDrafts?:boolean;canAdjustOriginalPrice?:boolean;
   }>({storeId,status:"loading"});
+  const [originalPriceItem,setOriginalPriceItem] = useState<PackageItem|null>(null);
   const [restoreDialog,setRestoreDialog] = useState<{item:PackageItem;action:"restore"|"restore-dates"}|null>(null);
   const [expiryNotice,setExpiryNotice] = useState<PackageMoveTarget[]|null>(null);
   const [source,setSource] = useState("");
@@ -390,7 +392,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       if(selectedHistory){const item=(data.packages??[]).find((item:PackageItem)=>item.id===selectedHistory);if(item){setHistoryOpen(selectedHistory);void requestPackageHistory(item,data.source??"",environment);}else setHistoryOpen(null);}
       setLoadedStoreId(storeId);
       setListState({storeId,status:"ready",canOpenUploadFolder:data.canOpenUploadFolder===true,
-        canRestore:data.canRestore===true,canExpireDrafts:data.canExpireDrafts===true});
+        canRestore:data.canRestore===true,canExpireDrafts:data.canExpireDrafts===true,canAdjustOriginalPrice:data.canAdjustOriginalPrice===true});
       loadSucceeded=true;
       setSource(data.source ?? "");
       setCanDelete(data.canDelete === true);
@@ -1474,6 +1476,30 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     }
   }
 
+  async function saveOriginalPrice(market:MarketCode,originalPrice:string) {
+    if(!originalPriceItem)return "Open the package again to continue.";
+    const item=originalPriceItem;
+    setSaving(true);
+    try {
+      const response=await fetch("/api/packages",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+        action:"adjust-original-price",packageId:item.id,expectedVersion:item.version,market,originalPrice,
+      })});
+      const data=await response.json();
+      if(!response.ok&&!data.saved)return data.error??"Could not edit Original Price.";
+      setOriginalPriceItem(null);
+      setMessageType(response.ok?"success":"error");
+      setMessage(response.ok
+        ? data.unchanged?`${item.name} · ${market} Original Price is already up to date.`:`${item.name} · ${market} Original Price updated.`
+        : data.error??"The change was saved. Retry History sync to publish it.");
+      await load(true);
+      return null;
+    } catch {
+      return "Could not confirm the save. Try again or reload the package list.";
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function retrySheetSync(item:PackageItem) {
     setSaving(true);setMessage("");
     try {
@@ -1700,6 +1726,9 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       {item.status==="draft"&&fromDatabase&&<button onClick={()=>publishDraft(item)} disabled={saving} aria-label={`Create package ${item.name}`}>Create Package</button>}
       {item.status!=="expired"&&item.pendingVersion&&fromDatabase&&<button onClick={()=>retrySheetSync(item)} disabled={saving} aria-label={`Retry Google Sheet sync for ${item.name} version ${item.pendingVersion}`}>Retry Sheet Sync</button>}
       {item.status!=="expired"&&!(item.pendingVersion&&fromDatabase)&&<button onClick={()=>startVersion(item)} disabled={saving} aria-label={`${item.status==="draft"?"Edit draft":fromDatabase?"Edit package":"Migrate and edit"} ${item.name}`}>{item.status==="draft"&&fromDatabase?"Edit Draft":fromDatabase?"Edit / Modify":"Migrate & Edit"}</button>}
+      {fromDatabase&&listState.canAdjustOriginalPrice&&(item.status==="active"||item.status==="scheduled")
+        &&item.sheetSyncStatus==="synced"&&!item.pendingVersion&&item.priceSchedules?.length?<button type="button" onClick={()=>setOriginalPriceItem(item)}
+          disabled={saving} aria-label={`Edit original price for ${item.name}`}>Edit Original Price</button>:null}
       {fromDatabase&&item.status==="active"&&<button onClick={()=>endPackage(item)} disabled={saving||Boolean(item.pendingVersion)||item.sheetSyncStatus!=="synced"} className="package-end" aria-label={`End package ${item.name}`}>End Package</button>}
       {item.status!=="expired"&&canDelete&&fromDatabase&&<button onClick={()=>deletePackage(item)} disabled={saving} className="package-delete" aria-label={`Remove package ${item.name}`}>Remove Package</button>}
     </div>;
@@ -2133,6 +2162,8 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
 
     {kitPreview&&<div className="package-modal" role="dialog" aria-modal="true" aria-labelledby="kit-export-title"><div className="package-form kit-export-dialog"><div className="package-form-head"><div><p className="kicker">ANCHANTO KIT PRODUCTS</p><h3 id="kit-export-title">Generate Fulfillment Sheet</h3><span>{kitStore?.name}</span></div><button type="button" onClick={()=>{setKitPreview(null);setKitError("");}} aria-label="Close" disabled={kitBusy}>×</button></div><p>{kitPreview.packageCount} selected package{kitPreview.packageCount===1?"":"s"} will generate <strong>{kitPreview.rowCount} {kitPreview.rowCount === 1 ? "row" : "rows"}</strong> in the Kit Products sheet. Price is 1 for every row.</p><p>Downloading marks the selected package versions as processed. The file is ready for you to upload to Anchanto.</p>{kitError&&<div className="package-message error" role="alert">{kitError}</div>}<div className="form-actions"><button type="button" className="secondary" onClick={()=>{setKitPreview(null);setKitError("");}} disabled={kitBusy}>Cancel</button><button type="button" onClick={downloadKitExport} disabled={kitBusy}>{kitBusy?"Generating…":"Download .xls"}</button></div></div></div>}
 
+    {originalPriceItem&&<PackageOriginalPriceDialog item={originalPriceItem} initialMarket={selectedMarket(originalPriceItem)} busy={saving}
+      onClose={()=>setOriginalPriceItem(null)} onSave={saveOriginalPrice}/>}
     {restoreDialog&&<PackageRestoreDialog item={restoreDialog.item} action={restoreDialog.action} busy={saving}
       onClose={()=>setRestoreDialog(null)} onSave={saveRestoredPackage}/>}
     {expiryNotice&&clientExpiry&&<DraftExpiryNotice count={expiryNotice.length}

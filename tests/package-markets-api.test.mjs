@@ -7,7 +7,7 @@ const routeBuild={entryPoints:['app/api/packages/route.ts'],bundle:true,write:fa
  b.onResolve({filter:/^\.\/image-drive$/},()=>({path:'image-drive',namespace:'fixture'}));
  b.onResolve({filter:/\.\/compact-read$/},()=>({path:'compact',namespace:'fixture'}));
  b.onResolve({filter:/\/deployment-isolation$/},()=>({path:"isolation",namespace:"fixture"}));b.onResolve({filter:/\/db\/schema$/},()=>({path:'schema',namespace:'fixture'}));b.onResolve({filter:/\/db$/},()=>({path:'db',namespace:'fixture'}));b.onResolve({filter:/^drizzle-orm$/},()=>({path:'drizzle',namespace:'fixture'}));b.onResolve({filter:/\/chatgpt-auth$/},()=>({path:'auth',namespace:'fixture'}));b.onResolve({filter:/\/module-access$/},()=>({path:'access',namespace:'fixture'}));b.onResolve({filter:/\.\/history-sync$/},()=>({path:'sync',namespace:'fixture'}));b.onResolve({filter:/\.\/version-change-summary$/},()=>({path:'summary',namespace:'fixture'}));
- b.onLoad({filter:/.*/,namespace:'fixture'},({path})=>({contents:({'image-drive':`export const packageDriveTenant=()=>null;export const packageDriveUploadsEnabled=()=>false;`,'store-scope':`export async function dbStoreAccessIds(db,m){return new Set(globalThis.marketFixture.stores.filter(s=>s.tenantId===m.tenantId).map(s=>s.id));}`,compact:`export async function readCompactPackageRows(db,ids){const s=globalThis.marketFixture;const selected=new Set();for(const id of ids){const v=s.versions.filter(v=>v.packageId===id).toSorted((a,b)=>b.version-a.version);for(const row of [v[0],v.find(v=>v.sheetSyncStatus==='synced'),v[0]?.calculatorSettings?._packageEnded===true?v[1]:null])if(row)selected.add(row.id);}return [s.versions.filter(v=>ids.includes(v.packageId)&&selected.has(v.id)).toSorted((a,b)=>b.version-a.version),s.prices.filter(p=>ids.includes(p.packageId)&&selected.has(p.versionId)).toSorted((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))),s.skus.filter(p=>ids.includes(p.packageId)&&selected.has(p.versionId))];}`,isolation:`export const deploymentTarget=()=>globalThis.marketFixture?.environment??"local";`,schema,db:`export const getDb=async()=>globalThis.marketFixture.db;`,auth:`export const getChatGPTUser=async()=>globalThis.marketFixture.actor;`,access:`export const canAccessModule=async(db,m)=>m.active&&globalThis.marketFixture.moduleAllowed;export const canAccessStore=async(db,m,id)=>m.active&&globalThis.marketFixture.stores.some(s=>s.id===id&&s.tenantId===m.tenantId);`,drizzle:`export const sql=(chunks,...values)=>({chunks:[...chunks],values});sql.join=(values)=>({values});export const eq=(c,v)=>r=>r[c.key]===v;export const lt=(c,v)=>r=>r[c.key]<v;export const isNull=c=>r=>r[c.key]==null;export const and=(...f)=>r=>f.every(x=>x(r));export const inArray=(c,v)=>r=>v.includes(r[c.key]);export const desc=c=>({column:c,direction:-1});`,sync:`export async function syncHistoryToGoogleSheet(payload){const s=globalThis.marketFixture;s.deliveries.push(payload);if(s.syncGate)await s.syncGate;return {status:'synced'};}`,summary:`export const versionChangeSummary=async()=> 'Package update';`})[path]}));
+ b.onLoad({filter:/.*/,namespace:'fixture'},({path})=>({contents:({'image-drive':`export const packageDriveTenant=()=>null;export const packageDriveUploadsEnabled=()=>false;`,'store-scope':`export async function dbStoreAccessIds(db,m){return new Set(globalThis.marketFixture.stores.filter(s=>s.tenantId===m.tenantId).map(s=>s.id));}`,compact:`export async function readCompactPackageRows(db,ids){const s=globalThis.marketFixture;const selected=new Set();for(const id of ids){const v=s.versions.filter(v=>v.packageId===id).toSorted((a,b)=>b.version-a.version);for(const row of [v[0],v.find(v=>v.sheetSyncStatus==='synced'),v[0]?.calculatorSettings?._packageEnded===true?v[1]:null])if(row)selected.add(row.id);}return [s.versions.filter(v=>ids.includes(v.packageId)&&selected.has(v.id)).toSorted((a,b)=>b.version-a.version),s.prices.filter(p=>ids.includes(p.packageId)&&selected.has(p.versionId)).toSorted((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))),s.skus.filter(p=>ids.includes(p.packageId)&&selected.has(p.versionId))];}`,isolation:`export const deploymentTarget=()=>globalThis.marketFixture?.environment??"local";`,schema,db:`export const getDb=async()=>globalThis.marketFixture.db;`,auth:`export const getChatGPTUser=async()=>globalThis.marketFixture.actor;`,access:`export const canAccessModule=async(db,m)=>m.active&&globalThis.marketFixture.moduleAllowed;export const canAccessStore=async(db,m,id)=>m.active&&globalThis.marketFixture.stores.some(s=>s.id===id&&s.tenantId===m.tenantId);`,drizzle:`export const sql=(chunks,...values)=>({chunks:[...chunks],values});sql.join=(values)=>({values});export const eq=(c,v)=>r=>r[c.key]===v;export const lt=(c,v)=>r=>r[c.key]<v;export const isNull=c=>r=>r[c.key]==null;export const and=(...f)=>r=>f.every(x=>x(r));export const inArray=(c,v)=>r=>v.includes(r[c.key]);export const desc=c=>({column:c,direction:-1});`,sync:`export async function syncHistoryToGoogleSheet(payload){const s=globalThis.marketFixture;s.deliveries.push(payload);const delivery=s.deliveries.length;if(s.syncGate)await s.syncGate;return (s.syncFailure===true||s.syncFailure===delivery)?{status:'failed',reason:'Test outage'}:{status:'synced'};}`,summary:`export const versionChangeSummary=async()=> 'Package update';`})[path]}));
 }}]};
 const built=await build(routeBuild);
 const inventoryBuilt=await build({...routeBuild,entryPoints:['app/api/inventory-skus/route.ts']});
@@ -866,4 +866,121 @@ test('normal-only monthly packages keep two Normal prices and have no Campaign p
  const [saved]=await read();
  assert.ok(saved.priceSchedules.every(line=>line.priceType==='non_campaign'));
  assert.equal(saved.calculatorSettings._normalMonthlyRule.prices.MY.late.sellingPrice,Number(selling)-1);
+});
+
+test('Original Price edit is store-scoped, audited and replay-safe without a reason', async () => {
+ const state=fixture('MY');
+ const base=payload(['MY','SG']);
+ const created=await POST(request({...base,mode:'publish'}));
+ assert.equal(created.status,201,await created.clone().text());
+ const {packageId}=await created.json();
+ const previous=structuredClone(state.versions[0]);
+ const originalRows=structuredClone(state.prices);
+ const originalListings=structuredClone(state.skus);
+ const adjustment={action:'adjust-original-price',packageId,expectedVersion:1,market:'SG',originalPrice:'134.27'};
+ const capability=async()=>GET(new Request('https://test.local/api/packages?storeId=store&compact=1')).then(r=>r.json()).then(r=>r.canAdjustOriginalPrice);
+ assert.equal(await capability(),true);
+ state.members[0].role='customer';
+ assert.equal(await capability(),false);
+ assert.equal((await patch(adjustment)).status,403);
+ state.members[0].role='manager';
+ assert.equal(await capability(),true);
+ state.moduleAllowed=false;
+ assert.equal((await patch(adjustment)).status,403);
+ state.moduleAllowed=true;
+ state.stores[0].tenantId='different-tenant';
+ assert.equal((await patch(adjustment)).status,404);
+ state.stores[0].tenantId='tenant';
+ assert.equal((await patch({...adjustment,market:'PH'})).status,400);
+ for (const originalPrice of ['99.98','134.275','0','1e4']) {
+  assert.equal((await patch({...adjustment,originalPrice})).status,400);
+ }
+ assert.equal(state.versions.length,1);
+
+ state.syncFailure=true;
+ const pending=await patch(adjustment);
+ assert.equal(pending.status,503,await pending.clone().text());
+ assert.equal((await pending.json()).saved,true);
+ assert.equal((await read())[0].version,1);
+ assert.equal((await read())[0].pendingVersion,2);
+ assert.equal((await patch({...adjustment,originalPrice:'140'})).status,409);
+ state.syncFailure=false;
+ const retried=await patch(adjustment);
+ assert.equal(retried.status,200,await retried.clone().text());
+ const updated=state.versions[1];
+ assert.equal((await read())[0].version,2);
+ assert.equal((await patch(adjustment)).status,200);
+ assert.equal(state.versions.length,2);
+ assert.deepEqual(state.versions[0],previous);
+ assert.deepEqual(state.prices.slice(0,originalRows.length),originalRows);
+ assert.deepEqual(state.skus.slice(0,originalListings.length),originalListings);
+ assert.equal(updated.effectiveFrom,previous.effectiveFrom);
+ assert.equal(updated.effectiveTo,previous.effectiveTo);
+ assert.deepEqual(updated.components,previous.components);
+ const priceShape=({id,versionId,createdAt,createdBy,...row})=>row;
+ assert.deepEqual(state.prices.filter(row=>row.versionId===updated.id).map(priceShape),
+  originalRows.map(row=>({...priceShape(row),originalPrice:row.market==='SG'?13427:row.originalPrice})));
+ assert.deepEqual(state.skus.filter(row=>row.versionId===updated.id).map(priceShape),originalListings.map(priceShape));
+ const edits=state.audit.filter(entry=>entry.action==='original_price_updated');
+ assert.equal(edits.length,1);
+ assert.equal(edits[0].actor,state.actor.email);
+ assert.match(edits[0].detail,/SG Original Price.*123\.45.*134\.27/);
+ assert.equal(state.deliveries[1].changeId,state.deliveries[2].changeId);
+ assert.equal((await patch({...adjustment,expectedVersion:2})).status,200);
+ assert.equal(state.versions.length,2);
+});
+
+test('Original Price edit checks both split Normal and recurring Campaign prices and updates only their originals', async () => {
+ const state=fixture('MY');
+ const from='2026-01-01', to='2030-12-31';
+ const base=payload(['MY']);
+ const created=await POST(request({...base,mode:'publish',pricingMode:'split_normal',campaignLongTerm:true,priceSchedules:base.priceSchedules.map(row=>({...row,originalPrice:200,sellingPrice:row.priceType==='campaign'?120:99.99})),
+  normalMonthlyRule:{schema:1,prices:{MY:{early:{originalPrice:200,sellingPrice:99.99},late:{originalPrice:200,sellingPrice:140}}}},
+  recurringCampaign:{schema:1,startDate:from,endDate:to,events:[{id:'dday',startOffset:0,endOffset:0,prices:{MY:{originalPrice:200,sellingPrice:120}}},{id:'payday',startDay:24,endDay:25,prices:{MY:{originalPrice:200,sellingPrice:120}}}]},
+ }));
+ assert.equal(created.status,201,await created.clone().text());
+ const {packageId}=await created.json();
+ // Legacy recurring rules may contain a higher event price than the Campaign row.
+ state.versions[0].calculatorSettings._recurringCampaign.events[1].prices.MY.sellingPrice=150;
+ const before=structuredClone(state.versions[0].calculatorSettings);
+ const body={action:'adjust-original-price',packageId,expectedVersion:1,market:'MY'};
+ const rejected=await patch({...body,originalPrice:'149.99'});
+ assert.equal(rejected.status,400);
+ assert.match((await rejected.json()).error,/RM 150\.00/);
+ const result=await patch({...body,originalPrice:'160'});
+ assert.equal(result.status,200,await result.clone().text());
+ const after=state.versions[1].calculatorSettings;
+ assert.deepEqual(state.versions[0].calculatorSettings,before);
+ assert.deepEqual(after._normalMonthlyRule.prices.MY,{
+  early:{originalPrice:160,sellingPrice:99.99},late:{originalPrice:160,sellingPrice:140},
+ });
+ assert.deepEqual(after._recurringCampaign,{...before._recurringCampaign,events:[
+  {...before._recurringCampaign.events[0],prices:{MY:{originalPrice:160,sellingPrice:120}}},
+  {...before._recurringCampaign.events[1],prices:{MY:{originalPrice:160,sellingPrice:150}}},
+ ]});
+});
+
+test('Repeated Original Price requests share a successful receipt when one History attempt fails', async () => {
+ const state=fixture('MY');
+ const created=await POST(request({...payload(['MY']),mode:'publish'}));
+ assert.equal(created.status,201);
+ const {packageId}=await created.json();
+ const body={action:'adjust-original-price',packageId,expectedVersion:1,market:'MY',originalPrice:'144'};
+ let release;
+ state.syncGate=new Promise(resolve=>{release=resolve;});
+ state.syncFailure=2;
+ const first=patch(body);
+ for(let step=0;step<20&&state.deliveries.length<2;step++)await new Promise(resolve=>setImmediate(resolve));
+ try {
+  assert.equal(state.deliveries.length,2);
+  state.syncGate=null;
+  assert.equal((await patch(body)).status,200);
+ } finally {
+  release();
+ }
+ assert.equal((await first).status,200);
+ assert.equal(state.versions.length,2);
+ assert.equal(state.versions[1].sheetSyncStatus,'synced');
+ assert.equal(state.audit.filter(entry=>entry.action==='original_price_updated').length,1);
+ assert.deepEqual(state.deliveries.slice(1).map(entry=>entry.changeId),[packageId+'-v2',packageId+'-v2']);
 });

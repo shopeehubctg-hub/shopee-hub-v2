@@ -32,6 +32,7 @@ import { blocksNewVersionForUnsyncedSheet } from "../../package-version-policy";
 import { emailChangeSummary } from "./email-change-summary";
 import { versionChangeSummary } from "./version-change-summary";
 import { syncHistoryToGoogleSheet } from "./history-sync";
+import { adjustOriginalPrice, canAdjustOriginalPrice } from "./adjust-original-price";
 import { endPackage } from "./end-package";
 import { changePackageDrafts, claimDraftPublication, restorePackage } from "./restore-package";
 import { canEditRestoredDates, canExpirePackageDraft, canRestorePackage, draftExpiredVersion, draftImageSourceIds, draftPublicationClaim, normalPeriodsBeforeOngoing, readRestoreDraft, restoredEditorPeriods } from "../../package-restore";
@@ -389,6 +390,7 @@ export async function GET(request: Request) {
     canCreate:storeId !== "all",
     canDelete:membership.role === "superadmin",
     canRestore:canRestorePackage(membership.role),
+    canAdjustOriginalPrice:canAdjustOriginalPrice(membership.role),
     canExpireDrafts:canExpirePackageDraft(membership.role),
     canExportKits,
   });
@@ -801,7 +803,7 @@ export async function POST(request:Request) {
   }
 }
 
-export async function PATCH(request:Request) {
+export async function PATCH(request:Request):Promise<Response> {
   try {
     const user=await getChatGPTUser();
     if(!user)return packageError("Saving","Sign in again to publish this package.",401);
@@ -811,13 +813,33 @@ export async function PATCH(request:Request) {
     if(!await canAccessModule(db,membership,"packages"))return packageError("Saving","Packages & Pricing is not enabled for this account.",403);
     const body=await request.json().catch(()=>null) as {
       packageId?:unknown;action?:unknown;expectedVersion?:unknown;dates?:unknown;setLongTerm?:unknown;campaignChoices?:unknown;
-      targets?:unknown;confirmed?:unknown;
+      targets?:unknown;confirmed?:unknown;market?:unknown;originalPrice?:unknown;
     }|null;
     if(body?.action==="restore-batch"||body?.action==="expire-drafts")
       return await changePackageDrafts(db,membership,user.email,body.targets,body.action==="restore-batch"?"restore":"expire-draft",body.confirmed);
-    if(!["publish","retry","end","restore","restore-dates"].includes(String(body?.action))||typeof body?.packageId!=="string")return packageError("Saving","Choose a package action.");
+    if(!["publish","retry","end","restore","restore-dates","adjust-original-price"].includes(String(body?.action))||typeof body?.packageId!=="string")return packageError("Saving","Choose a package action.");
     const [item]=await db.select().from(packages).where(and(eq(packages.id,body.packageId),eq(packages.tenantId,membership.tenantId),isNull(packages.deletedAt))).limit(1);
     if(!item||!await canAccessStore(db,membership,item.storeId))return packageError("Saving","Package not found or store access denied.",404);
+    if(body.action==="adjust-original-price") {
+      if(!canAdjustOriginalPrice(membership.role))return packageError("Saving","Only Super Admins and Managers can edit Original Price.",403);
+      if(!historyWebhookConfigured())return packageError("Saving","Connect the Package History Google Sheet before editing Original Price.",503);
+      const result=await adjustOriginalPrice(db,membership,item.id,user.email,body);
+      if(result instanceof Response)return result;
+      if(!result.needsSync)return Response.json({ok:true,version:result.version,unchanged:result.unchanged});
+      const sync=await PATCH(new Request(request.url,{method:"PATCH",headers:request.headers,body:JSON.stringify({
+        action:"retry",packageId:item.id,expectedVersion:result.version,
+      })}));
+      if(sync.ok)return Response.json({ok:true,saved:true,version:result.version});
+      const [committed]=await db.select({sheetSyncStatus:packageVersions.sheetSyncStatus}).from(packageVersions).where(and(
+        eq(packageVersions.packageId,item.id),eq(packageVersions.version,result.version),
+      )).limit(1);
+      if(committed?.sheetSyncStatus==="synced")return Response.json({ok:true,saved:true,version:result.version});
+      const receipt=await sync.json().catch(()=>null);
+      return Response.json({error:receipt?.code==="PACKAGE_EXPIRED"
+        ?"The package expired before the saved Original Price could be published."
+        :"Original Price is saved as a pending version. Retry Sheet Sync from the package card to publish it.",
+        saved:true,version:result.version},{status:sync.status});
+    }
     if(body.action==="restore"||body.action==="restore-dates") {
       if(!canRestorePackage(membership.role))return packageError("Saving","Only Super Admins and Managers can restore packages.",403);
       return await restorePackage(db,membership,item.id,user.email,{
@@ -875,7 +897,7 @@ export async function PATCH(request:Request) {
     });
     if(sync.status!=="synced"){
       await db.update(packageVersions).set({sheetSyncStatus:sync.status}).where(and(eq(packageVersions.id,version.id),
-        ...(restoredDraft?[inArray(packageVersions.sheetSyncStatus,["pending","failed"])]:[])));
+        inArray(packageVersions.sheetSyncStatus,["pending","failed"])));
       return packageError("Saving",ended?`Package remains ended. History Sheet sync and email notification are still pending: ${sync.reason}.`:`Google Sheet sync failed: ${sync.reason}. ${unpublished?"The package remains a draft.":"The published package is unchanged."}`,503);
     }
     const status=packageLifecycleStatus(priceRows,version.calculatorSettings,marketToday(market));
@@ -884,8 +906,9 @@ export async function PATCH(request:Request) {
         eq(packages.id,item.id),eq(packages.tenantId,membership.tenantId),eq(packages.storeId,item.storeId),isNull(packages.deletedAt),
       )).for("update");
       if(!locked||body.action==="publish"&&!["draft","review"].includes(locked.status))return false;
-      const [latest]=await tx.select({id:packageVersions.id}).from(packageVersions).where(eq(packageVersions.packageId,item.id)).orderBy(desc(packageVersions.version)).limit(1);
+      const [latest]=await tx.select({id:packageVersions.id,sheetSyncStatus:packageVersions.sheetSyncStatus}).from(packageVersions).where(eq(packageVersions.packageId,item.id)).orderBy(desc(packageVersions.version)).limit(1);
       if(latest?.id!==version.id)return false;
+      if(latest.sheetSyncStatus==="synced")return true;
       await tx.update(packageVersions).set({sheetSyncStatus:"synced"}).where(eq(packageVersions.id,version.id));
       await tx.update(packages).set({...metadata,status,updatedAt:new Date().toISOString()}).where(and(eq(packages.id,item.id),isNull(packages.deletedAt)));
       await tx.insert(packageAuditLog).values({packageId:item.id,action:"published",detail:`Version ${version.version} published to Package History`,actor:user.email});

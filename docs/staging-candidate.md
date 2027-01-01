@@ -147,3 +147,9 @@ Feature branch codex/release-fixed-three-platform-voucher-20261105. Preserves al
 
 - `codex/client-package-draft-expiry` at `d509cae17c1f9dc6a13d08af6c2631ddb656e3e3` follows the package selection candidate. Clients with Packages access may confirm moving eligible saved drafts in their assigned stores. The notice directs them to a Shopee Hub Specialist to restore the package. The Specialist uses the existing Manager or Super Admin role.
 - Select All, the selected count and the available actions remain in the same sticky toolbar while scrolling the Grid or List. On mobile it sits below the dashboard navigation.
+
+## Edit Original Price — 2 January 2027
+
+- `codex/package-original-price-edit` at `2890bfc722ffc820000a2c46cecce319cd661b7b` joins the existing Packages queue candidate.
+- Super Admins and Managers can edit an active or scheduled package's Original Price, one authorized selling market at a time. View History records the old and new amounts, account and time. The form requires no reason.
+- Prices below the highest saved selling price for that market are rejected. Package dates, selling prices and SKUs carry over to the new version. Staging uses its isolated Supabase and History receipt.
