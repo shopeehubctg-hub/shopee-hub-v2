@@ -11,6 +11,7 @@ import "./package-repricing.css";
 import {excludingCampaignDates,offsetCampaignDate,uncoveredCampaignDates} from "./package-period-bounds";
 import {changedPackageStart,startedPackageDates} from "./package-start-date-policy";
 import {expiredPackageMessage} from "./package-lifecycle";
+import { editedOriginalPrices } from "./package-original-price-edit";
 import {originalPriceLocked, originalPriceLockedMessage, savedOriginalPrice} from "./package-original-price-policy";
 import {duplicateInventory,MAX_INVENTORY_ITEMS,inventoryLinesUnchanged} from "./inventory-items";
 import {PricingEvidencePanel} from "./pricing-evidence-panel";
@@ -178,7 +179,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   const [sampleMode,setSampleMode] = useState(false);
   const [canShowSamples,setCanShowSamples] = useState(false);
   const [loadedStoreId,setLoadedStoreId] = useState("");
-  const [listState,setListState] = useState<{storeId:string;status:"loading"|"ready"|"error";error?:string;canOpenUploadFolder?:boolean}>({storeId,status:"loading"});
+  const [listState,setListState] = useState<{storeId:string;status:"loading"|"ready"|"error";error?:string;canOpenUploadFolder?:boolean;canAdjustOriginalPrice?:boolean}>({storeId,status:"loading"});
   const [source,setSource] = useState("");
   const [canDelete,setCanDelete] = useState(false);
   const [canExportKits,setCanExportKits] = useState(false);
@@ -228,7 +229,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   const imageRetryLabel = editingPackageId && !editingDraft ? "Save Changes" : "Retry Save";
   const [editingVersion,setEditingVersion] = useState<number|null>(null);
   const [editingStore,setEditingStore] = useState<{id:string;name:string;platform?:string}|null>(null);
-  const [savedDateOrigin,setSavedDateOrigin]=useState<{prices:PriceSchedule[];status:string;normalFrom:string;normalTo:string;normalType:PriceSchedule["promotionType"];normalMonths:string[];evidence?:PricingEvidence}|null>(null);
+  const [savedDateOrigin,setSavedDateOrigin]=useState<{prices:PriceSchedule[];status:string;normalFrom:string;normalTo:string;normalType:PriceSchedule["promotionType"];normalMonths:string[];evidence?:PricingEvidence;lateSelling?:number}|null>(null);
   const withoutCampaign=Boolean(savedDateOrigin?.prices.some(line=>line.priceType==="non_campaign")&&
     !savedDateOrigin.prices.some(line=>line.priceType==="campaign"));
   const lockedOriginal = Boolean(savedDateOrigin && originalPriceLocked(savedDateOrigin.status));
@@ -245,6 +246,11 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   const historyRequests=useRef(new Map<string,AbortController>());
   const listController=useRef<AbortController|null>(null);
   const [form,setForm] = useState(()=>blankForm(marketFromPlatform(storePlatform)));
+  const canEditSavedOriginal = listState.canAdjustOriginalPrice === true && Boolean(savedDateOrigin
+    && ["active","scheduled"].includes(savedDateOrigin.status));
+  const originalPriceEdits = canEditSavedOriginal
+    ? editedOriginalPrices(savedDateOrigin?.prices ?? [],form.markets,market=>form.prices[market].nonCampaignOriginal) : {};
+  const changingOriginalPrice = Object.keys(originalPriceEdits).length > 0;
   const imageMarkets = packageImageMarkets(form.markets);
   const imageStore = editingStore ?? {id:storeId,name:storeName};
   const imageProjectRequired = imageStore.name === "Mizino Premium";
@@ -252,6 +258,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
   const canChoosePackageImages = imageUploadsEnabled && imageMarkets.length > 0 &&
     (imageProjectRequired || Boolean(packageImageDestination(imageStore, imageMarkets[0])));
   const [campaignPeriods,setCampaignPeriods] = useState<CampaignPeriod[]>([]);
+  const initialCampaignPeriods = useRef<CampaignPeriod[]>([]);
   const [nonCampaignMonths,setNonCampaignMonths] = useState<string[]>([]);
   const monthlySchedule=!form.longTerm&&form.nonCampaign.promotionType==="monthly";
   const campaignPriceActive=form.campaignLongTerm||campaignPeriods.length>0;
@@ -371,7 +378,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       pendingInitialHistory.current = undefined;
       if(selectedHistory){const item=(data.packages??[]).find((item:PackageItem)=>item.id===selectedHistory);if(item){setHistoryOpen(selectedHistory);void requestPackageHistory(item,data.source??"",environment);}else setHistoryOpen(null);}
       setLoadedStoreId(storeId);
-      setListState({storeId,status:"ready",canOpenUploadFolder:data.canOpenUploadFolder===true});
+      setListState({storeId,status:"ready",canOpenUploadFolder:data.canOpenUploadFolder===true,canAdjustOriginalPrice:data.canAdjustOriginalPrice===true});
       loadSucceeded=true;
       setSource(data.source ?? "");
       setCanDelete(data.canDelete === true);
@@ -742,7 +749,8 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       return {...current,pricingMode,prices:{...prices,[market]:{
         ...prices[market],[key]:value,
         ...(current.samePricing&&key==="nonCampaignSelling"?{campaignSelling:value,normalLateSelling:value}:{}),
-        ...((fromMatrix||pricingMode==="split_normal")&&key==="nonCampaignOriginal"?{campaignOriginal:value}:{}),
+        ...((fromMatrix||pricingMode==="split_normal")&&key==="nonCampaignOriginal"
+          ? {campaignOriginal:lockedMarkets.has(market)?prices[market].campaignOriginal:value} : {}),
       }}};
     });
   }
@@ -786,10 +794,10 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
     }
 
     function priceInput({key,label}:PriceField,{market,prices,locked,separateCampaignOriginal}:typeof marketFields[number],description?:string) {
-      const readOnly=locked&&(key==="nonCampaignOriginal"||key==="campaignOriginal");
+      const readOnly=locked&&(key==="nonCampaignOriginal"&&!canEditSavedOriginal||key==="campaignOriginal");
       const value=matrix&&key==="normalLateSelling"&&form.pricingMode==="normal_campaign"?prices.nonCampaignSelling:prices[key];
       return <input aria-label={market+" "+(key==="campaignSelling"?"Campaign Day Price":label)} data-price-field={key}
-        required={key!=="campaignSelling"||campaignPriceActive} readOnly={readOnly} aria-describedby={readOnly?"package-original-price-lock":description}
+        required={key!=="campaignSelling"||campaignPriceActive} readOnly={readOnly} aria-describedby={readOnly&&!canEditSavedOriginal?"package-original-price-lock":description}
         type="number" min=".01" step=".01" value={value} onChange={event=>{
           const value=event.currentTarget.value;
           updatePrice(market,key,value,matrix);
@@ -803,7 +811,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       style={editingPackageId?{"--price-market-count":marketFields.length} as CSSProperties:undefined}
       role="group" aria-label="Package prices">
       <div className="package-price-heading"><h4>Prices</h4>
-        {lockedOriginal&&<small id="package-original-price-lock">Original Price is locked for saved markets.</small>}
+        {lockedOriginal&&!canEditSavedOriginal&&<small id="package-original-price-lock">Original Price is locked for saved markets.</small>}
       </div>
       {matrix&&marketFields.length>0?<div className="package-price-matrix-scroll" role="region" aria-label="Prices by market" tabIndex={0}>
         <table className="package-price-matrix">
@@ -838,14 +846,17 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
 
   function recurringRule():RecurringCampaignRule|null {
     if (!form.campaignLongTerm||form.samePricing) return null;
+    const selectedEvents=form.campaign.campaignEvents.flatMap(id=>recurringEvents.filter(event=>event.id===id));
+    const first=selectedEvents[0];
     return {
       schema:1,startDate:form.campaign.effectiveFrom,endDate:form.campaign.effectiveTo||null,
-      events:recurringEvents.filter(event=>form.campaign.campaignEvents.includes(event.id)).map(event=>({
+      events:selectedEvents.map(event=>({
         ...event,prices:Object.fromEntries(form.markets.map(market=>[market,{
-          originalPrice:Number(lockedMarkets.has(market)
+          originalPrice:Number(originalPriceEdits[market]??(lockedMarkets.has(market)
             ? event.prices[market]?.originalPrice || campaignOriginalValue(form.prices[market])
-            : campaignOriginalValue(form.prices[market])),
-          sellingPrice:Number(form.prices[market].campaignSelling),
+            : campaignOriginalValue(form.prices[market]))),
+          sellingPrice:Number(changingOriginalPrice&&form.prices[market].campaignSelling===first?.prices[market]?.sellingPrice
+            ? event.prices[market]?.sellingPrice||form.prices[market].campaignSelling : form.prices[market].campaignSelling),
         }])) as RecurringCampaignEvent["prices"],
       })),
     };
@@ -994,6 +1005,13 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
 
   function priceSchedules():PriceScheduleInput[] {
     const schedules:PriceScheduleInput[]=[];
+    // The normal editor previews an eligible full Double Day. Keep saved dates
+    // when changing Original Price unless the user also changed the Campaign selection.
+    const keepSavedCampaignDates=changingOriginalPrice&&JSON.stringify(campaignPeriods)===JSON.stringify(initialCampaignPeriods.current);
+    const selectedCampaignPeriods=keepSavedCampaignDates?campaignPeriods.map(period=>
+      period.fullDDay&&period.originalFrom&&period.originalFrom>period.effectiveFrom
+        ? {...period,effectiveFrom:period.originalFrom,fullDDay:false} : period,
+    ):campaignPeriods;
     const existingMarkets=lockedOriginal ? form.markets.filter(market=>lockedMarkets.has(market)) : form.markets;
     existingMarkets.forEach(market=>{
       const nonCampaign:PriceScheduleInput={market,priceType:"non_campaign",originalPrice:form.prices[market].nonCampaignOriginal,sellingPrice:form.prices[market].nonCampaignSelling,promotionType:form.nonCampaign.promotionType,effectiveFrom:form.nonCampaign.effectiveFrom,effectiveTo:form.longTerm?null:form.nonCampaign.effectiveTo};
@@ -1032,7 +1050,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
           const stillSelected=retained.flatMap(line=>{
             const month=campaignPeriodMonth(line.effectiveFrom,line.effectiveTo??"");
             if(removedMonths.includes(month))return [];
-            const updated=campaignPeriods.find(period=>period.fullDDay&&period.originalFrom===line.effectiveFrom&&period.originalTo===line.effectiveTo);
+            const updated=selectedCampaignPeriods.find(period=>period.fullDDay&&period.originalFrom===line.effectiveFrom&&period.originalTo===line.effectiveTo);
             if(monthlySchedule&&updated)return [{...line,effectiveFrom:updated.effectiveFrom,effectiveTo:updated.effectiveTo}];
             if(removedMonths.includes(line.effectiveFrom.slice(0,7))&&nonCampaignMonths.includes(month))
               return [{...line,effectiveFrom:monthDates(month).from}];
@@ -1046,7 +1064,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
         const pricesEdited=Boolean(first)&&(
           Number(campaignOriginal)!==first.originalPrice||Number(campaignSelling)!==first.sellingPrice
         );
-        campaignPeriods.forEach(period=>{
+        selectedCampaignPeriods.forEach(period=>{
           const existing=period.originalFrom===undefined?undefined:retained.find(line=>line.effectiveFrom===period.originalFrom&&line.effectiveTo===period.originalTo);
           schedules.push({...(existing??first??nonCampaign),
             market,priceType:"campaign",promotionType:existing?.promotionType??"custom",
@@ -1061,7 +1079,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
         normalLines.forEach(line=>schedules.push({...line,priceType:"campaign"}));
         return;
       }
-      campaignPeriods.forEach(period=>{
+      selectedCampaignPeriods.forEach(period=>{
         schedules.push({market,priceType:"campaign",originalPrice:campaignOriginal,sellingPrice:campaignSelling,promotionType:"custom",effectiveFrom:period.effectiveFrom,effectiveTo:period.effectiveTo});
       });
     });
@@ -1080,9 +1098,16 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       }
     }
     return schedules.map(line=>{
-      const original=lockedMarkets.has(line.market)?savedOriginalPrice(savedDateOrigin.prices,line):undefined;
+      const original=originalPriceEdits[line.market]??(lockedMarkets.has(line.market)?savedOriginalPrice(savedDateOrigin.prices,line):undefined);
       return original===undefined?line:{...line,originalPrice:String(original)};
     });
+  }
+
+  function calculatorSellingPriceEdited() {
+    if (savedDateOrigin?.evidence?.source!=="Calculator") return false;
+    const baseline=savedDateOrigin.prices.map(line=>({...line,originalPrice:line.sellingPrice}));
+    return priceSchedules().some(line=>line.market==="MY"&&Number(line.sellingPrice)!==savedOriginalPrice(baseline,line))
+      || Number(form.prices.MY.normalLateSelling)!==savedDateOrigin.lateSelling && form.pricingMode==="split_normal";
   }
 
   function validateForm() {
@@ -1153,7 +1178,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       };
       validatePrice("Non-Campaign",form.prices[market].nonCampaignOriginal,form.prices[market].nonCampaignSelling);
       if(form.pricingMode==="split_normal")validatePrice("Normal 16th–End",form.prices[market].nonCampaignOriginal,form.prices[market].normalLateSelling);
-      if (campaignPriceActive&&!form.samePricing) validatePrice("Campaign",campaignOriginalValue(form.prices[market]),form.prices[market].campaignSelling);
+      if (campaignPriceActive&&!form.samePricing) validatePrice("Campaign",originalPriceEdits[market]??campaignOriginalValue(form.prices[market]),form.prices[market].campaignSelling);
     });
 
     if(components.length>MAX_INVENTORY_ITEMS)addError("Inventory Items",`Use up to ${MAX_INVENTORY_ITEMS} inventory items.`);
@@ -1164,7 +1189,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
       if (!line.name.trim()) addError("Inventory Items",`Enter the name for inventory item ${index+1}.`);
       if (!Number.isInteger(line.quantity)||line.quantity<1) addError("Inventory Items",`Enter a whole-number quantity of at least 1 for inventory item ${index+1}.`);
     });
-    if (!form.changeNote.trim()) addError("Package Details","Enter a change note explaining this package version.");
+    if (!changingOriginalPrice&&!form.changeNote.trim()) addError("Package Details","Enter a change note explaining this package version.");
     setFormErrors(errors.filter((error,index)=>errors.findIndex(item=>item.section===error.section&&item.message===error.message)===index));
     return errors.length===0;
   }
@@ -1306,6 +1331,7 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
         method:"POST",
         headers:{"Content-Type":"application/json"},
         body:JSON.stringify({priceApplication,priceAdjustmentReason,name:form.name,mode,clientRequestId,
+          ...(changingOriginalPrice?{originalPriceEdits}:{}),
           ...(monthlySchedule&&monthlyDDayLeadIns.length?{monthlyDDayLeadIns}:{}),...(!campaignLines.length?{campaignDisabled:true}:{}),...(inventoryCatalogEnabled?{captureInventory:true}:{}),markets:form.markets,changeNote:form.changeNote,
           pricingMode:form.samePricing?"uniform":form.pricingMode,normalMonthlyRule:form.pricingMode==="split_normal"?{schema:1,prices:Object.fromEntries(form.markets.map(m=>[m,{early:{originalPrice:Number(form.prices[m].nonCampaignOriginal),sellingPrice:Number(form.prices[m].nonCampaignSelling)},late:{originalPrice:Number(form.prices[m].nonCampaignOriginal),sellingPrice:Number(form.prices[m].normalLateSelling)}}]))}:null,priceSchedules:schedules,samePricing:form.samePricing,longTerm:form.longTerm,campaignLongTerm:!form.samePricing&&form.campaignLongTerm||campaignLines.length>0&&campaignLines.every(line=>line.effectiveTo===null),recurringCampaign:recurringRule(),storeId:editingStore?.id??storeId,storeName:editingStore?.name??storeName,components,platforms,packageId:editingPackageId,expectedVersion:editingVersion??undefined,
           calculatorSettings:calculatorSettings?{scenarios:prefillBatch.filter(item=>batchIdentity(item)===batchIdentity(prefillBatch[0])).map(item=>item.calculatorSettings)}:null}),
@@ -1489,10 +1515,12 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
     }));
     const normalMonths=[...new Set(savedNormal.filter(line=>line.market===markets[0]&&line.promotionType==="monthly").map(line=>line.effectiveFrom.slice(0,7)))].sort();
     setNonCampaignMonths(normalMonths);
-    setSavedDateOrigin(stored?{prices:sourceSchedules,status:item.status,normalFrom,normalTo,normalType:nc.promotionType,normalMonths,evidence}:null);
+    setSavedDateOrigin(stored?{prices:sourceSchedules,status:item.status,normalFrom,normalTo,normalType:nc.promotionType,normalMonths,evidence,lateSelling:readNormalMonthlyRule(item.calculatorSettings)?.prices.MY?.late.sellingPrice}:null);
     const editToday=marketDate(marketFromPlatform(item.storePlatform??storePlatform));
-    setCampaignPeriods(nc.promotionType==="monthly"?
-      completePendingMonthlyDDays(finiteCampaignPeriods,sourceSchedules,markets,editToday):finiteCampaignPeriods);
+    const editorCampaignPeriods=nc.promotionType==="monthly"
+      ? completePendingMonthlyDDays(finiteCampaignPeriods,sourceSchedules,markets,editToday) : finiteCampaignPeriods;
+    initialCampaignPeriods.current=editorCampaignPeriods;
+    setCampaignPeriods(editorCampaignPeriods);
     setEditingPackageId(stored ? item.id : null);
     setEditingVersion(stored ? item.version : null);
     setEditingStore({id:item.storeId,name:item.storeName??storeName,platform:item.storePlatform??storePlatform});
@@ -2076,8 +2104,8 @@ export function PackageControl({ canTrackPackageUpdates = false, initialHistoryI
         {!inventoryCatalogEnabled&&inventoryDuplicates.map(d=><p key={d.index} role="alert" className="inventory-notice">{d.message}</p>)}
       </section>
 
-      {(editingPackageId||calculatorSettings)&&<label className="change-note">Price Change Reason<input value={priceAdjustmentReason} onChange={e=>setPriceAdjustmentReason(e.target.value)} placeholder="Required when changing a Calculator price"/></label>}
-      <label className="change-note">Change Note<input value={form.changeNote} onChange={event=>setForm({...form,changeNote:event.target.value})} placeholder="What changed and why?"/></label>
+      {(calculatorSettings||editingPackageId&&(!changingOriginalPrice||calculatorSellingPriceEdited()))&&<label className="change-note">Price Change Reason<input value={priceAdjustmentReason} onChange={e=>setPriceAdjustmentReason(e.target.value)} placeholder="Required when changing a Calculator price"/></label>}
+      {!changingOriginalPrice&&<label className="change-note">Change Note<input value={form.changeNote} onChange={event=>setForm({...form,changeNote:event.target.value})} placeholder="What changed and why?"/></label>}
       <div className={editingPackageId&&!editingDraft?"package-edit-footer":undefined}>
         {imageRejected && <p className="package-image-error">Replace or clear the rejected image to save.</p>}
         <div className="form-actions"><button className="secondary" onClick={closeCreate} disabled={saving}>Cancel</button>{!imageRetry&&(!editingPackageId||editingDraft)&&<button className="secondary" onClick={()=>save("draft")} disabled={saving||imageSelectionBlocked}>{saving?"Saving…":prefillQueue.length?`Save Draft & Next (${prefillQueue.length} More)`:"Save Draft"}</button>}{imageUploadsEnabled&&editingPackageId&&!editingDraft&&<span className="package-queued-images" role="status">
