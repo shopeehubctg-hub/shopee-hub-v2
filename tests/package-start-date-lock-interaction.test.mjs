@@ -30,12 +30,13 @@ test('Edit keeps started origins read-only, offers End Date, and leaves future/d
  ]};
  packages.push(uniform);
  const submissions=[];
+ let staffCanEditOriginal=false;
  globalThis.fetch=async(_url,options)=>{
   if(options?.method==='POST'){
    submissions.push(JSON.parse(options.body));
    return {ok:true,json:async()=>({ok:true,packageId:uniform.id,version:2})};
   }
-  return {ok:true,json:async()=>({source:'database',canCreate:true,canDelete:false,canExportKits:false,packages})};
+  return {ok:true,json:async()=>({source:'database',canCreate:true,canDelete:false,canExportKits:false,canAdjustOriginalPrice:staffCanEditOriginal,packages})};
  };
  const {createRoot}=await import('react-dom/client'),root=createRoot(document.getElementById('root')),doc=document;
  const click=async(text,scope=doc)=>{const b=[...scope.querySelectorAll('button')].find(b=>b.textContent===text);assert.ok(b,text);await act(async()=>b.click());};
@@ -130,6 +131,25 @@ test('Edit keeps started origins read-only, offers End Date, and leaves future/d
   assert.equal(submissions.length,5,doc.querySelector('.package-error-popout')?.textContent);
   assert.equal(submissions[4].campaignDisabled,true);
   assert.ok(submissions[4].priceSchedules.every(row=>row.priceType==='non_campaign'));
+  staffCanEditOriginal=true;
+  packages.push({...base('Two Campaign prices','2026-10-01'),priceSchedules:[
+   line('non_campaign','2026-10-01','2026-12-31'),
+   {...line('campaign','2026-10-11','2026-10-11'),sellingPrice:85},
+   {...line('campaign','2026-12-12','2026-12-12'),sellingPrice:80},
+  ]});
+  await act(async()=>root.render(React.createElement(PackageControl,{storeId:'store',storeName:'Store',storePlatform:'Shopee MY',key:'staff'})));
+  await open('Two Campaign prices');
+  assert.equal(price('MY','nonCampaignOriginal').readOnly,false);
+  assert.ok(starts().every(x=>x.disabled));
+  await setPrice('MY','nonCampaignOriginal','130.50');
+  assert.equal([...doc.querySelectorAll('.change-note')].length,0);
+  await click('Save Changes');
+  assert.equal(submissions.length,6,doc.querySelector('.package-error-popout')?.textContent);
+  assert.deepEqual(submissions[5].originalPriceEdits,{MY:'130.50'});
+  assert.deepEqual(submissions[5].priceSchedules.filter(row=>row.priceType==='campaign').map(row=>[
+   row.effectiveFrom,row.effectiveTo,row.originalPrice,row.sellingPrice,
+  ]),[['2026-10-11','2026-10-11','130.50','85'],['2026-12-12','2026-12-12','130.50','80']]);
+  staffCanEditOriginal=false;
   // All Stores uses each row's owning store, even though all price cards are MY.
   await act(async()=>root.render(React.createElement(PackageControl,{storeId:'all',storeName:'All Stores'})));
   await click('List View');
