@@ -25,6 +25,8 @@ import {SellingScheduleMonthPicker,SellingSchedulePriceButtons,SellingScheduleTy
 import {createDraftKey,discardCreateDraft,readCreateDraft,type CreateDraft} from "./package-create-draft";
 import {PackageBulkImages, type BulkImageAssignment} from "./package-bulk-images";
 import {checkPackageImageFolders} from "./package-image-readiness";
+import {PackageRestoreDialog, type RestoredDateInput} from "./package-restore-dialog";
+import type {RestoreDraft} from "./package-restore";
 import type {DashboardUploadShortcut} from "./package-folder-shortcut";
 
 import { MARKET_CODES, MARKET_CONFIG, isMarket, marketMoney, marketFromPlatform, marketDate, type MarketCode } from "./markets";
@@ -45,6 +47,7 @@ type CampaignEvent = "dday"|"mid_month"|"payday";
 type FormSection = "Package Details"|"Pricing & Promotion"|"Inventory Items"|"Saving";
 type FormError = { section:FormSection; message:string };
 type PriceSchedule = {
+  id?:string;
   market:MarketName; priceType:PriceType; originalPrice:number; sellingPrice:number;
   promotionType:"monthly"|"custom"; effectiveFrom:string; effectiveTo:string|null;
 };
@@ -64,6 +67,8 @@ export type PackageItem = {
   promotionType:"monthly"|"custom"; originalPrice:number; sellingPrice:number; effectiveFrom:string; effectiveTo?:string|null;
   components:ComponentLine[]; savedComponents?:ComponentLine[]; platforms:PlatformLine[]; sheetSyncStatus?:"not_sent"|"pending"|"synced"|"failed"; history?:HistoryLine[]; historyLoaded?:boolean; samePricing?:boolean;
   priceSchedules?:PriceSchedule[];
+  restoreDraft?:RestoreDraft;
+  restoreDatesEditable?:boolean;
   recurringCampaign?:RecurringCampaignRule|null; currentPriceLabel?:string;
   calculatorSettings?:Record<string,unknown>|null;
 };
@@ -179,7 +184,8 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   const [sampleMode,setSampleMode] = useState(Boolean(reviewSamples));
   const [canShowSamples,setCanShowSamples] = useState(false);
   const [loadedStoreId,setLoadedStoreId] = useState("");
-  const [listState,setListState] = useState<{storeId:string;status:"loading"|"ready"|"error";error?:string;canOpenUploadFolder?:boolean}>({storeId,status:"loading"});
+  const [listState,setListState] = useState<{storeId:string;status:"loading"|"ready"|"error";error?:string;canOpenUploadFolder?:boolean;canRestore?:boolean}>({storeId,status:"loading"});
+  const [restoreDialog,setRestoreDialog] = useState<{item:PackageItem;action:"restore"|"restore-dates"}|null>(null);
   const [source,setSource] = useState("");
   const [canDelete,setCanDelete] = useState(false);
   const [canExportKits,setCanExportKits] = useState(false);
@@ -295,7 +301,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
     return()=>{current=false;};
   },[packageDraftKey,calculatorDraftKey,batchStore,storeId,calculatorBatch,selectedDraft,localDraftRefresh]);
   const bulkImageTargets = useMemo(()=>items.filter(item => item.storeId===storeId && item.version>0 &&
-    !item.pendingVersion && packageImageMarkets(sellingMarkets(item)).length &&
+    !item.restoreDraft && !item.pendingVersion && packageImageMarkets(sellingMarkets(item)).length &&
     (item.storeName === "Mizino Premium" || storeName === "Mizino Premium" ||
       Boolean(packageImageDestination({id:item.storeId,name:item.storeName ?? storeName},"MY"))))
     .map(item=>({id:item.id,name:item.name,version:item.version,
@@ -334,6 +340,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
 
   function resetListScope() {
     setDisplayCount(30);setSelectedKitIds([]);setKitPreview(null);setKitError("");setHistoryOpen(null);setOpenDetails(null);
+    setRestoreDialog(null);
   }
 
   async function load(afterSave=false,historyId?:string) {
@@ -372,7 +379,7 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
       pendingInitialHistory.current = undefined;
       if(selectedHistory){const item=(data.packages??[]).find((item:PackageItem)=>item.id===selectedHistory);if(item){setHistoryOpen(selectedHistory);void requestPackageHistory(item,data.source??"",environment);}else setHistoryOpen(null);}
       setLoadedStoreId(storeId);
-      setListState({storeId,status:"ready",canOpenUploadFolder:data.canOpenUploadFolder===true});
+      setListState({storeId,status:"ready",canOpenUploadFolder:data.canOpenUploadFolder===true,canRestore:data.canRestore===true});
       loadSucceeded=true;
       setSource(data.source ?? "");
       setCanDelete(data.canDelete === true);
@@ -1393,13 +1400,39 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
   async function publishDraft(item:PackageItem) {
     setSaving(true);setMessage("");
     try {
-      const response=await fetch("/api/packages",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"publish",packageId:item.id})});
+      const response=await fetch("/api/packages",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+        action:"publish",packageId:item.id,...(item.restoreDraft?{expectedVersion:item.version}:{}),
+      })});
       const data=await response.json();
       setMessageType(response.ok?"success":"error");
-      setMessage(response.ok?`${item.name} created · Google Sheet synced`:data.error??"Could not create the package.");
+      setMessage(response.ok?`${item.name} ${item.restoreDraft?"published":"created"} · Google Sheet synced`:data.error??"Could not publish the package.");
+      if(response.ok&&item.restoreDraft)setFilter(data.status==="scheduled"?"scheduled":"active");
       await load();
     }catch{setMessageType("error");setMessage("Could not reach the server. Try again.");}
     finally{setSaving(false);}
+  }
+
+  async function saveRestoredPackage(dates:RestoredDateInput[]) {
+    if(!restoreDialog)return "Open the restored package again to continue.";
+    const {item,action}=restoreDialog;
+    setSaving(true);
+    try {
+      const response=await fetch("/api/packages",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+        action,packageId:item.id,expectedVersion:item.version,...(action==="restore-dates"?{dates}:{}),
+      })});
+      const data=await response.json();
+      if(!response.ok)return data.error??"Could not save the restored package.";
+      setRestoreDialog(null);
+      setFilter("draft");
+      setMessageType("success");
+      setMessage(action==="restore"?`${item.name} moved to Draft. Set new selling dates before publishing.`:"New dates saved. The package is ready to publish.");
+      await load(true);
+      return null;
+    }catch{
+      return "Could not confirm the save. Reload the package list before trying again.";
+    }finally{
+      setSaving(false);
+    }
   }
 
   async function retrySheetSync(item:PackageItem) {
@@ -1553,7 +1586,25 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
         </div>
       </details>)}</div>;
   }
-  function renderActions(item:PackageItem) { if(sampleMode)return <div className="package-card-foot"><button type="button" onClick={()=>toggleHistory(item)}>{openHistory===item.id?"Hide History":"View History"}</button></div>; return (<div className="package-card-foot"><button onClick={()=>toggleHistory(item)} aria-label={`${openHistory===item.id?"Hide":"View"} history for ${item.name}`}>{openHistory===item.id?"Hide History":"View History"}</button>{item.status==="draft"&&source==="database"&&<button onClick={()=>publishDraft(item)} disabled={saving} aria-label={`Create package ${item.name}`}>Create Package</button>}{item.status!=="expired"&&item.pendingVersion&&source==="database"&&<button onClick={()=>retrySheetSync(item)} disabled={saving} aria-label={`Retry Google Sheet sync for ${item.name} version ${item.pendingVersion}`}>Retry Sheet Sync</button>}{item.status!=="expired"&&!(item.pendingVersion&&source==="database")&&<button onClick={()=>startVersion(item)} disabled={saving} aria-label={`${item.status==="draft"?"Edit draft":source==="database"?"Edit package":"Migrate and edit"} ${item.name}`}>{item.status==="draft"&&source==="database"?"Edit Draft":source==="database"?"Edit / Modify":"Migrate & Edit"}</button>}{source==="database"&&item.status==="active"&&<button onClick={()=>endPackage(item)} disabled={saving||Boolean(item.pendingVersion)||item.sheetSyncStatus!=="synced"} className="package-end" aria-label={`End package ${item.name}`}>End Package</button>}{item.status!=="expired"&&canDelete&&source==="database"&&<button onClick={()=>deletePackage(item)} disabled={saving} className="package-delete" aria-label={`Remove package ${item.name}`}>Remove Package</button>}</div>); }
+  function renderActions(item:PackageItem) {
+    if(sampleMode)return <div className="package-card-foot"><button type="button" onClick={()=>toggleHistory(item)}>{openHistory===item.id?"Hide History":"View History"}</button></div>;
+    const fromDatabase=source==="database";
+    const canRestore=fromDatabase&&listState.canRestore===true;
+    const history=<button onClick={()=>toggleHistory(item)} aria-label={`${openHistory===item.id?"Hide":"View"} history for ${item.name}`}>{openHistory===item.id?"Hide History":"View History"}</button>;
+    if(item.restoreDraft)return <div className="package-card-foot">{history}
+      {canRestore&&(item.restoreDatesEditable??item.sheetSyncStatus==="not_sent")&&<button onClick={()=>setRestoreDialog({item,action:"restore-dates"})} disabled={saving} aria-label={`Edit dates for ${item.name}`}>Edit Dates</button>}
+      {canRestore&&<button onClick={()=>publishDraft(item)} disabled={saving||!item.restoreDraft.datesSet} aria-label={`Publish package ${item.name}`}>Publish Package</button>}
+    </div>;
+    return <div className="package-card-foot">{history}
+      {canRestore&&item.status==="expired"&&<button onClick={()=>setRestoreDialog({item,action:"restore"})}
+        disabled={saving||Boolean(item.pendingVersion)||item.sheetSyncStatus!=="synced"} aria-label={`Restore package ${item.name}`}>Restore Package</button>}
+      {item.status==="draft"&&fromDatabase&&<button onClick={()=>publishDraft(item)} disabled={saving} aria-label={`Create package ${item.name}`}>Create Package</button>}
+      {item.status!=="expired"&&item.pendingVersion&&fromDatabase&&<button onClick={()=>retrySheetSync(item)} disabled={saving} aria-label={`Retry Google Sheet sync for ${item.name} version ${item.pendingVersion}`}>Retry Sheet Sync</button>}
+      {item.status!=="expired"&&!(item.pendingVersion&&fromDatabase)&&<button onClick={()=>startVersion(item)} disabled={saving} aria-label={`${item.status==="draft"?"Edit draft":fromDatabase?"Edit package":"Migrate and edit"} ${item.name}`}>{item.status==="draft"&&fromDatabase?"Edit Draft":fromDatabase?"Edit / Modify":"Migrate & Edit"}</button>}
+      {fromDatabase&&item.status==="active"&&<button onClick={()=>endPackage(item)} disabled={saving||Boolean(item.pendingVersion)||item.sheetSyncStatus!=="synced"} className="package-end" aria-label={`End package ${item.name}`}>End Package</button>}
+      {item.status!=="expired"&&canDelete&&fromDatabase&&<button onClick={()=>deletePackage(item)} disabled={saving} className="package-delete" aria-label={`Remove package ${item.name}`}>Remove Package</button>}
+    </div>;
+  }
   function selectedMarket(item:PackageItem){
     const markets=sellingMarkets(item);
     return countryFilter==="all"?markets[0]:countryFilter;
@@ -1978,6 +2029,8 @@ export function PackageControl({ canTrackPackageUpdates = false, canExportActive
         </div>}
     {kitPreview&&<div className="package-modal" role="dialog" aria-modal="true" aria-labelledby="kit-export-title"><div className="package-form kit-export-dialog"><div className="package-form-head"><div><p className="kicker">ANCHANTO KIT PRODUCTS</p><h3 id="kit-export-title">Generate Fulfillment Sheet</h3><span>{kitStore?.name}</span></div><button type="button" onClick={()=>{setKitPreview(null);setKitError("");}} aria-label="Close" disabled={kitBusy}>×</button></div><p>{kitPreview.packageCount} selected package{kitPreview.packageCount===1?"":"s"} will generate <strong>{kitPreview.rowCount} {kitPreview.rowCount === 1 ? "row" : "rows"}</strong> in the Kit Products sheet. Price is 1 for every row.</p><p>Downloading marks the selected package versions as processed. The file is ready for you to upload to Anchanto.</p>{kitError&&<div className="package-message error" role="alert">{kitError}</div>}<div className="form-actions"><button type="button" className="secondary" onClick={()=>{setKitPreview(null);setKitError("");}} disabled={kitBusy}>Cancel</button><button type="button" onClick={downloadKitExport} disabled={kitBusy}>{kitBusy?"Generating…":"Download .xls"}</button></div></div></div>}
 
+    {restoreDialog&&<PackageRestoreDialog item={restoreDialog.item} action={restoreDialog.action} busy={saving}
+      onClose={()=>setRestoreDialog(null)} onSave={saveRestoredPackage}/>}
     {showCreate&&<div className={`package-modal${standaloneCreate?" standalone":""}`} role={standaloneCreate?undefined:"dialog"} aria-modal={standaloneCreate?undefined:"true"} aria-labelledby={standaloneCreate?undefined:"package-form-title"}><div className={`package-form${editingPackageId&&!editingDraft?" package-form-with-sticky-footer":""}`}>
       <div className="package-form-head"><div><p className="kicker">{editingDraft?"EDIT DRAFT":editingPackageId?"EDIT PACKAGE":"NEW PACKAGE"}</p><h3 id="package-form-title">{editingDraft?"Edit Draft":editingPackageId?"Edit / Modify Package":"Create A Package"}</h3><span>{editingStore?.name??storeName}{prefillQueue.length?` · ${prefillQueue.length} Ready Package${prefillQueue.length===1?"":"s"} Remaining`:""}</span></div><button onClick={closeCreate} disabled={saving} aria-label="Close">×</button></div>
 

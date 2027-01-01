@@ -128,3 +128,10 @@ Feature branch codex/release-fixed-three-platform-voucher-20261105. Preserves al
 - Matching selling prices across every market use one Same Price Every Day line. Split prices are displayed independently. Early Bird shows the saved Campaign windows by event and month.
 - The existing fixed-Staging Super Admin review route includes a read-only package card comparison via its pricingCards option. It uses a server-only Preview variable scoped to the staging branch. No package records or schema are changed.
 - Production is gated on UI/UX acceptance, Function QC and explicit user authorization.
+
+## Restore expired packages as drafts — 2 January 2027
+
+- Candidate: `codex/restore-expired-packages` at `26c481dfbd4819a1daa219308575e3a1c12c8807`.
+- Super Admin and scoped Manager access. Restore the same package as a Draft, preserve all existing versions, and allow date-only editing before explicit publication.
+- Reuses existing tables and immutable version history. No migration, catalog write, or external Sheet delivery during restoration or date editing. Staging publication uses its existing isolated receipt.
+- Auth diagnostics already in the Staging base are retained. Production release and hosted UI acceptance are pending.

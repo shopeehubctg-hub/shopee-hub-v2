@@ -171,6 +171,73 @@ test('Grid and spreadsheet List share filters, bounded rows, selection, history 
  } finally {await act(async()=>root.unmount());dom.window.close();for(const [key,desc] of Object.entries(prior)){if(desc)Object.defineProperty(globalThis,key,desc);else delete globalThis[key];}}
 });
 
+test('Restore moves the same expired card to Draft and opens a date-only editor',async()=>{
+ const dom=new JSDOM('<div id="root"></div>',{url:'https://local.test/'});
+ const doc=dom.window.document;
+ const values={window:dom.window,document:doc,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,Event:dom.window.Event,IS_REACT_ACT_ENVIRONMENT:true};
+ const prior=Object.fromEntries([...Object.keys(values),'fetch'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
+ for(const [key,value] of Object.entries(values))Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});
+ const item={id:'expired',name:'Saved Package',storeId:'store',packageSku:'FIXED-SKU',market:'MY',status:'expired',version:1,
+  promotionType:'custom',effectiveFrom:'2020-01-01',effectiveTo:'2020-01-31',sheetSyncStatus:'synced',
+  platforms:[{platform:'Shopee',packageSku:'FIXED-SKU'}],components:[],
+  priceSchedules:[{id:'normal',market:'MY',priceType:'non_campaign',originalPrice:100,sellingPrice:85,
+   promotionType:'custom',effectiveFrom:'2020-01-01',effectiveTo:'2020-01-31'}]};
+ const requests=[];
+ let allowed=false, rejectedDateSave=false;
+ globalThis.fetch=async(url,options={})=>{
+  if(!options.method)return Response.json({source:'database',canRestore:allowed,canDelete:true,packages:[item]});
+  const body=JSON.parse(options.body);
+  requests.push(body);
+  if(body.action==='restore')Object.assign(item,{version:2,status:'draft',sheetSyncStatus:'not_sent',restoreDraft:{expiredVersion:1,sourceVersion:1,datesSet:false}});
+  if(body.action==='restore-dates'){
+   if(!rejectedDateSave){rejectedDateSave=true;return Response.json({error:'Temporary date save failure'},{status:503});}
+   Object.assign(item,{version:3,restoreDraft:{...item.restoreDraft,datesSet:true}});
+  }
+  return Response.json({ok:true,version:item.version,status:item.status});
+ };
+ const {createRoot}=await import('react-dom/client'),root=createRoot(doc.getElementById('root'));
+ const render=key=>act(async()=>root.render(React.createElement(PackageControl,{key,storeId:'store',storeName:'Store'})));
+ const named=value=>doc.querySelector(`[aria-label="${value}"]`);
+ const button=label=>[...doc.querySelectorAll('button')].find(b=>b.textContent===label);
+ const click=node=>act(async()=>node.click());
+ try{
+  await render('customer');
+  assert.equal(named('Restore package Saved Package'),null);
+  allowed=true;
+  await render('manager');
+  await click(named('Restore package Saved Package'));
+  assert.match(doc.querySelector('dialog').textContent,/Set new selling dates before publishing/);
+  await click(button('Restore as Draft'));
+  assert.deepEqual(requests,[{action:'restore',packageId:'expired',expectedVersion:1}]);
+  assert.match(doc.body.textContent,/moved to Draft/);
+  assert.match(doc.body.textContent,/FIXED-SKU/);
+  assert.equal(named('Publish package Saved Package').disabled,true);
+  assert.equal(named('Edit draft Saved Package'),null);
+  assert.equal(named('Remove package Saved Package'),null);
+  await click(named('Edit dates for Saved Package'));
+  const dialog=doc.querySelector('dialog');
+  assert.deepEqual([...dialog.querySelectorAll('input')].map(input=>input.type),['date','date']);
+  const [from,to]=dialog.querySelectorAll('input');
+  const set=async(input,value)=>act(async()=>{
+   Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,'value').set.call(input,value);
+   input.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+   input.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
+  });
+  await set(from,'2090-01-01');
+  await set(to,'2090-01-31');
+  await act(async()=>dialog.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true})));
+  assert.match(dialog.textContent,/Temporary date save failure/);
+  assert.equal(from.value,'2090-01-01');
+  assert.equal(named('Publish package Saved Package').disabled,true);
+  await act(async()=>dialog.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true})));
+  assert.deepEqual(requests.at(-1),{action:'restore-dates',packageId:'expired',expectedVersion:2,dates:[
+   {id:'normal',effectiveFrom:'2090-01-01',effectiveTo:'2090-01-31'},
+  ]});
+  assert.equal(doc.querySelector('dialog'),null);
+  assert.equal(named('Publish package Saved Package').disabled,false);
+ }finally{await act(async()=>root.unmount());dom.window.close();for(const [key,desc] of Object.entries(prior)){if(desc)Object.defineProperty(globalThis,key,desc);else delete globalThis[key];}}
+});
+
 test('Staging samples stay separate from real packages and expose no mutation or export actions',async()=>{
  const dom=new JSDOM('<div id="root"></div>',{url:'https://shopee-hub-v2-260731-git-cod-e05b8d-shopeehubctg-5199s-projects.vercel.app/?section=packages&packageSamples=1'});
  const values={window:dom.window,document:dom.window.document,navigator:dom.window.navigator,HTMLElement:dom.window.HTMLElement,Event:dom.window.Event,MouseEvent:dom.window.MouseEvent,IS_REACT_ACT_ENVIRONMENT:true};

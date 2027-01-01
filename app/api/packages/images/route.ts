@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { packageThumbnail } from "./package-thumbnail";
 import { packageDriveFolderStatus, packageDriveOrigin, packageDriveOwner, packageDriveTenant, packageDriveUploadsEnabled, packageImageDriveToken, uploadPackageImage } from "../image-drive";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "../../../../db";
 import { customerUsers, packagePlatformSkus, packagePrices, packages, packageVersions, stores } from "../../../../db/schema";
 import { getChatGPTUser } from "../../../chatgpt-auth";
@@ -9,6 +9,7 @@ import { canAccessModule, canAccessStore } from "../../../module-access";
 import { canOpenDashboardUpload } from "../../../package-folder-shortcut";
 import { packageImageExtensions, packageImageIssue, packageImageMaxBytes } from "../../../package-image-validation";
 import { packageImageDestination, packageImageDestinations } from "../../../package-image-destination";
+import { readRestoreDraft } from "../../../package-restore";
 
 import { marketDate, priceMarket } from "../../../markets";
 import { bulkImageIdentity, imageListingKey, matchNamedPackageImage, packageImageMarkets, packageImageName, packageMainImageDate, packageMainImageName } from "../../../package-image-markets";
@@ -173,6 +174,12 @@ export async function POST(request: Request) {
   if (!row || row.store.serviceStatus !== "active" || !await canAccessStore(db, membership, row.store.id)) {
     return new Response(null, { status: 404 });
   }
+  if (row.package.status === "draft") {
+    const [latest] = await db.select({settings:packageVersions.calculatorSettings}).from(packageVersions)
+      .where(eq(packageVersions.packageId,packageId)).orderBy(desc(packageVersions.version)).limit(1);
+    if (readRestoreDraft(latest?.settings))
+      return Response.json({error:"Images are locked on restored drafts."},{status:409});
+  }
   const prices = await db.selectDistinct({ market: packagePrices.market, currency: packagePrices.currency })
     .from(packagePrices)
     .where(and(eq(packagePrices.packageId, row.package.id), eq(packagePrices.versionId, row.version.id)));
@@ -246,15 +253,19 @@ export async function POST(request: Request) {
       `;
       const reserve = async (connection: Pick<typeof db, "execute">): Promise<ImageReservation | undefined> =>
         (await connection.execute<ImageReservation>(reservation))[0];
-      const record: ImageReservation | undefined = requiresCurrent ? await db.transaction(async (tx): Promise<ImageReservation | undefined> => {
-        const [current] = await tx.execute<{id: string}>(sql`
-          select id from public.packages where id = ${row.package.id} and tenant_id = ${membership.tenantId}
+      const record: ImageReservation | undefined = await db.transaction(async (tx): Promise<ImageReservation | undefined> => {
+        const [current] = await tx.execute<{id: string;status:string}>(sql`
+          select id, status from public.packages where id = ${row.package.id} and tenant_id = ${membership.tenantId}
             and store_id = ${row.store.id} and deleted_at is null for update
         `);
         if (!current) return undefined;
-        const [latest] = await tx.execute<{id: string}>(sql`
-          select id from public.package_versions where package_id = ${row.package.id} order by version desc limit 1
+        if (!requiresCurrent && current.status !== "draft") return reserve(tx);
+        const [latest] = await tx.execute<{id: string;restore_details:unknown}>(sql`
+          select id, calculator_settings->'_packageRestore' as restore_details
+          from public.package_versions where package_id = ${row.package.id} order by version desc limit 1
         `);
+        if (current.status === "draft" && readRestoreDraft({_packageRestore:latest?.restore_details})) return undefined;
+        if (!requiresCurrent) return reserve(tx);
         if (latest?.id !== row.version.id) {
           const previous: ImageReservation[] = await tx.execute<ImageReservation>(sql`
             select drive_file_id, file_name, uploaded_at from public.package_image_versions
@@ -273,7 +284,7 @@ export async function POST(request: Request) {
           if (!listing) return undefined;
         }
         return reserve(tx);
-      }) : await reserve(db);
+      });
       if (!record) {
         return Response.json({ error: "The saved package version changed. Reload the list and match the image again." }, { status: 409 });
       }

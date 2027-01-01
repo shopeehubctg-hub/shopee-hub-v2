@@ -33,6 +33,8 @@ import { emailChangeSummary } from "./email-change-summary";
 import { versionChangeSummary } from "./version-change-summary";
 import { syncHistoryToGoogleSheet } from "./history-sync";
 import { endPackage } from "./end-package";
+import { claimRestoredDraftPublication, restorePackage } from "./restore-package";
+import { canEditRestoredDates, canRestorePackage, readRestoreDraft } from "../../package-restore";
 import { packageHistoryAction } from "../../package-ending";
 import { canUsePackageUpdates } from "../../package-updates-model";
 import { boundCampaignPeriods } from "../../package-period-bounds";
@@ -283,6 +285,7 @@ export async function GET(request: Request) {
       const version = endedVersion ?? (["active","scheduled","expired"].includes(row.status)
         ? latestPublishedVersion.get(row.id) ?? latestVersion.get(row.id)
         : latestVersion.get(row.id));
+      const restoreDraft = row.status==="draft" ? readRestoreDraft(version?.calculatorSettings) : null;
       const today=marketToday(storeMarkets.get(row.storeId)??'MY');
       const versionPrices = version ? pricesByVersion.get(version.id)??[] : [];
       const versionMarkets=row.market.split(",").map(market=>market.trim()).filter(isMarket) as RecurringMarket[];
@@ -317,6 +320,8 @@ export async function GET(request: Request) {
         addedComponents:version?.addedComponents ?? [],
         removedComponents:version?.removedComponents ?? [],
         sheetSyncStatus:version?.sheetSyncStatus ?? "pending",
+        ...(restoreDraft&&version ? {restoreDraft,restoreDatesEditable:
+          canEditRestoredDates(restoreDraft,version.sheetSyncStatus,versionPrices,version.calculatorSettings,today)} : {}),
         samePricing:typeof version?.calculatorSettings?._samePricing==="boolean" ? version.calculatorSettings._samePricing : undefined,
         recurringCampaign,
         durationType:packageDurationType(version,versionsByPackage.get(row.id)??[],pricesByVersion),
@@ -329,6 +334,7 @@ export async function GET(request: Request) {
         originalPrice:displayPrice?.originalPrice ?? 0,
         sellingPrice:displayPrice?.sellingPrice ?? 0,
         priceSchedules:versionPrices.map(item=>({
+          ...(restoreDraft && canRestorePackage(membership.role) ? {id:item.id} : {}),
           market:priceMarket(item.market,item.currency),
           priceType:item.priceType,
           originalPrice:item.originalPrice / 100,
@@ -375,6 +381,7 @@ export async function GET(request: Request) {
     source:"database",
     canCreate:storeId !== "all",
     canDelete:membership.role === "superadmin",
+    canRestore:canRestorePackage(membership.role),
     canExportKits,
   });
 }
@@ -570,6 +577,8 @@ async function savePackage(request: Request) {
     if(mode==="draft"&&!(["draft","review"].includes(existing.status)))return packageError("Saving","Only an unpublished package can be saved as a draft.",409);
     const [latest] = await db.select().from(packageVersions)
       .where(eq(packageVersions.packageId, requestedPackageId)).orderBy(desc(packageVersions.version)).limit(1);
+    if(existing.status==="draft"&&readRestoreDraft(latest?.calculatorSettings))
+      return packageError("Saving","Use Edit Dates to update this restored draft.",409);
     if (body.expectedVersion !== undefined && body.expectedVersion !== Number(latest?.version ?? 0))
       return packageError("Saving","This package was changed after you opened it. Close the editor, refresh the list and review the latest version before saving.",409);
     if(blocksNewVersionForUnsyncedSheet(existing.status,latest?.sheetSyncStatus,latest?.createdAt,mode))
@@ -767,15 +776,25 @@ export async function PATCH(request:Request) {
     if(!membership?.active)return packageError("Saving","Your account cannot publish packages.",403);
     const db=await getDb();
     if(!await canAccessModule(db,membership,"packages"))return packageError("Saving","Packages & Pricing is not enabled for this account.",403);
-    const body=await request.json().catch(()=>null) as {packageId?:unknown;action?:unknown;expectedVersion?:unknown}|null;
-    if(!["publish","retry","end"].includes(String(body?.action))||typeof body?.packageId!=="string")return packageError("Saving","Choose a package action.");
+    const body=await request.json().catch(()=>null) as {packageId?:unknown;action?:unknown;expectedVersion?:unknown;dates?:unknown}|null;
+    if(!["publish","retry","end","restore","restore-dates"].includes(String(body?.action))||typeof body?.packageId!=="string")return packageError("Saving","Choose a package action.");
     const [item]=await db.select().from(packages).where(and(eq(packages.id,body.packageId),eq(packages.tenantId,membership.tenantId),isNull(packages.deletedAt))).limit(1);
     if(!item||!await canAccessStore(db,membership,item.storeId))return packageError("Saving","Package not found or store access denied.",404);
+    if(body.action==="restore"||body.action==="restore-dates") {
+      if(!canRestorePackage(membership.role))return packageError("Saving","Only Super Admins and Managers can restore packages.",403);
+      return await restorePackage(db,membership,item.id,user.email,{action:body.action,expectedVersion:body.expectedVersion,dates:body.dates});
+    }
     if(body.action==="publish"&&item.status==="expired")return packageError("Saving",expiredPackageMessage,409,"PACKAGE_EXPIRED");
     if(body.action==="end")return endPackage(db,membership.tenantId,item.id,user.email,body.expectedVersion);
     if(!historyWebhookConfigured())return packageError("Saving","Package History Google Sheet is not connected. The draft was not published.",503);
     const [version]=await db.select().from(packageVersions).where(eq(packageVersions.packageId,item.id)).orderBy(desc(packageVersions.version)).limit(1);
     if(!version)return packageError("Saving","This package has no saved version.",409);
+    const restoredDraft=item.status==="draft"?readRestoreDraft(version.calculatorSettings):null;
+    if(restoredDraft) {
+      if(!canRestorePackage(membership.role))return packageError("Saving","Only Super Admins and Managers can publish restored drafts.",403);
+      if(!restoredDraft.datesSet)return packageError("Pricing & Promotion","Set new selling dates before publishing this restored draft.",409);
+      if(body.expectedVersion!==version.version)return packageError("Saving","Refresh the restored draft before publishing.",409);
+    }
     if(body.expectedVersion!==undefined&&body.expectedVersion!==version.version)return packageError("Saving","This package changed. Reload before retrying this version.",409);
     const unpublished=["draft","review"].includes(item.status);
     if(body.action==="publish"&&!unpublished)return packageError("Saving","Only a draft package can be published.",409);
@@ -789,6 +808,14 @@ export async function PATCH(request:Request) {
     const market=marketFromPlatform(storeRows[0]?.platform);
     if(await pendingPackageVersionIsExpired(db,item,version,priceRows,marketToday(market))){
       return packageError("Saving",expiredPackageMessage,409,"PACKAGE_EXPIRED");
+    }
+    if(restoredDraft) {
+      if(packageLifecycleStatus(priceRows,version.calculatorSettings,marketToday(market))==="expired")
+        return packageError("Pricing & Promotion","The restored dates have passed. Set new dates before publishing.",409);
+      if(!skuRows.length||await listingSkuConflict(db,item.storeId,skuRows,item.id))
+        return packageError("Package Details","The saved Listing SKUs could not be verified for this package.",409);
+      if(!await claimRestoredDraftPublication(db,item,version.id))
+        return packageError("Saving","This restored draft changed or is already publishing. Reload it before trying again.",409);
     }
     const platformMap=Object.fromEntries(["Shopee","Lazada","TikTok Shop"].map(platform=>[platform,skuRows.filter(row=>row.platform===platform).map(row=>row.packageSku).join(" | ")]));
     const priceType=(value:string)=>value==="campaign"?"Campaign":"Non-Campaign";
@@ -807,12 +834,14 @@ export async function PATCH(request:Request) {
       changeSummary:[await versionChangeSummary(db,version),normalPricingSummary(version.calculatorSettings)].filter(Boolean).join(" | "),
     });
     if(sync.status!=="synced"){
-      await db.update(packageVersions).set({sheetSyncStatus:sync.status}).where(eq(packageVersions.id,version.id));
+      await db.update(packageVersions).set({sheetSyncStatus:sync.status}).where(and(eq(packageVersions.id,version.id),
+        ...(restoredDraft?[inArray(packageVersions.sheetSyncStatus,["pending","failed"])]:[])));
       return packageError("Saving",ended?`Package remains ended. History Sheet sync and email notification are still pending: ${sync.reason}.`:`Google Sheet sync failed: ${sync.reason}. ${unpublished?"The package remains a draft.":"The published package is unchanged."}`,503);
     }
     const status=packageLifecycleStatus(priceRows,version.calculatorSettings,marketToday(market));
     await db.transaction(async tx=>{
-      await tx.select({id:packages.id}).from(packages).where(eq(packages.id,item.id)).for("update");
+      const [locked]=await tx.select({id:packages.id,status:packages.status}).from(packages).where(eq(packages.id,item.id)).for("update");
+      if(restoredDraft&&locked?.status!=="draft")return;
       await tx.update(packageVersions).set({sheetSyncStatus:"synced"}).where(eq(packageVersions.id,version.id));
       const [latest]=await tx.select({id:packageVersions.id}).from(packageVersions).where(eq(packageVersions.packageId,item.id)).orderBy(desc(packageVersions.version)).limit(1);
       if(latest?.id!==version.id)return;
@@ -839,6 +868,10 @@ export async function DELETE(request:Request) {
       const [item]=await tx.select().from(packages).where(scope).for("update").limit(1);
       if(!item||!await canAccessStore(tx,membership,item.storeId))return Response.json({error:"Package not found"},{status:404});
       if(item.status==="expired")return packageError("Saving",expiredPackageMessage,409,"PACKAGE_EXPIRED");
+      if(item.status==="draft"){
+        const [latest]=await tx.select().from(packageVersions).where(eq(packageVersions.packageId,item.id)).orderBy(desc(packageVersions.version)).limit(1);
+        if(readRestoreDraft(latest?.calculatorSettings))return packageError("Saving","This restored draft retains the original package and its history.",409);
+      }
       if(item.status!=="draft"&&item.status!=="review"){
         const [latest]=await tx.select().from(packageVersions).where(eq(packageVersions.packageId,item.id)).orderBy(desc(packageVersions.version)).limit(1);
         if(latest?.calculatorSettings?._packageEnded===true)return packageError("Saving",expiredPackageMessage,409,"PACKAGE_EXPIRED");

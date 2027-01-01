@@ -489,6 +489,27 @@
   color: var(--pkg-supporting-text);
   font-size: 11px;
 }
+.package-restore-dialog {
+  width: min(560px,calc(100% - 28px));
+  max-height: calc(100% - 28px);
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  overflow: auto;
+}
+.package-restore-dialog::backdrop { background: rgb(18 31 43 / 54%); }
+.package-restore-dialog .package-form { width: 100%; max-height: none; box-shadow: none; }
+.package-restore-period {
+  min-width: 0;
+  margin: 10px 0;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.package-restore-period legend { color: var(--navy); font-weight: 700; }
+.package-restore-period .date-fields { align-items: end; }
 .package-catalog-identity { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .package-workspace .package-catalog-table .package-catalog-store-heading > th {
   padding: 5px 10px;
