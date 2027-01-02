@@ -8,6 +8,7 @@ import { canOpenDashboardUpload } from "../../../package-folder-shortcut";
 import { packageImageDestination } from "../../../package-image-destination";
 import { packageImageIssue, packageImageMaxBytes } from "../../../package-image-validation";
 import { isMarket, priceMarket } from "../../../markets";
+import { draftExpiredVersion, draftImageSourceIds } from "../../../package-restore";
 
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
 const unavailable = () => new Response(null, { status: 404, headers });
@@ -67,9 +68,9 @@ export async function packageThumbnail(request: Request, email: string | undefin
       sync:packageVersions.sheetSyncStatus,
     }).from(packageVersions).where(eq(packageVersions.packageId,packageId)).orderBy(desc(packageVersions.version)).limit(1);
     if (!latest) return missing();
-    let displayed:{id:string;version:number}=latest;
-    if (!latest.settings?._packageEnded && latest.sync!=="synced" && ["active","scheduled","expired"].includes(target.status)) {
-      const [published]=await db.select({id:packageVersions.id,version:packageVersions.version}).from(packageVersions)
+    let displayed:Pick<typeof latest,"id"|"version"|"settings">=latest;
+    if (!latest.settings?._packageEnded && !draftExpiredVersion(latest.settings) && latest.sync!=="synced" && ["active","scheduled","expired"].includes(target.status)) {
+      const [published]=await db.select({id:packageVersions.id,version:packageVersions.version,settings:packageVersions.calculatorSettings}).from(packageVersions)
         .where(and(eq(packageVersions.packageId,packageId),eq(packageVersions.sheetSyncStatus,"synced")))
         .orderBy(desc(packageVersions.version)).limit(1);
       displayed=published??latest;
@@ -79,12 +80,14 @@ export async function packageThumbnail(request: Request, email: string | undefin
       .where(and(eq(packagePrices.packageId,packageId),eq(packagePrices.versionId,displayed.id)));
     if (!markets.some(price=>priceMarket(price.market,price.currency)===market)) return missing();
 
+    const inherited = draftImageSourceIds(displayed.settings);
+    const inheritedVersions = inherited.length ? sql`or v.id in (${sql.join(inherited.map(id=>sql`${id}`),sql`, `)})` : sql``;
     const receipts=await db.execute<{folder_id:string;project_name:string;drive_file_id:string;mime_type:string;byte_size:number}>(sql`
       with image_version as (
         select v.id
         from public.package_versions v
         where v.package_id = ${packageId} and v.version <= ${displayed.version}
-          and (v.id = ${displayed.id} or v.sheet_sync_status = 'synced')
+          and (v.id = ${displayed.id} or v.sheet_sync_status = 'synced' ${inheritedVersions})
           and exists (
             select 1 from public.package_image_versions r
             where r.package_version_id = v.id and r.market = ${market} and r.kind = ${kind}

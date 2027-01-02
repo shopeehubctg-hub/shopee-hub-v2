@@ -20,7 +20,7 @@ export function packageLifecycleStatus(
   // A confirmed D-Day can start the package early. The Normal end still owns expiry.
   const normalPeriods = prices.filter(price => price.priceType === "non_campaign");
   const periods = normalPeriods.length
-    ? [...normalPeriods,...monthlyDDayLeadInPrices(prices,settings?._monthlyDDayLeadIns)]
+    ? [...normalPeriods,...monthlyDDayLeadInPrices(prices,settings?._monthlyDDayLeadIns,true)]
     : prices;
   const isLongTerm = settings?._longTermLifecycle === true;
   const end = (period: PricePeriod) => period.effectiveTo ?? (isLongTerm ? null : period.effectiveFrom);
