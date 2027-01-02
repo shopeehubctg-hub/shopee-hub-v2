@@ -34,14 +34,17 @@ export function readMonthlyDDayLeadIns(value: unknown): string[] {
 }
 
 /** A confirmed D-Day can sell before its Normal month. A replacement can use the remaining days. */
-export function monthlyDDayLeadInPrices<T extends DDayPrice>(prices:T[],enabled:unknown):T[] {
+export function monthlyDDayLeadInPrices<T extends DDayPrice>(prices:T[],enabled:unknown,allowOngoingNormal=false):T[] {
   const months=readMonthlyDDayLeadIns(enabled);
   if(!months.length)return [];
   return prices.filter(campaign=>{
     const month=savedMonthlyDDayAnchor(campaign);
     if(!month||!months.includes(month))return false;
-    return prices.some(normal=>normal.priceType==='non_campaign'&&normal.promotionType==='monthly'&&
+    return prices.some(normal=>normal.priceType==='non_campaign'&&
       priceMarket(normal.market,normal.currency)===priceMarket(campaign.market,campaign.currency)&&
-      normal.effectiveFrom===month+'-01'&&normal.effectiveTo!==null&&normal.effectiveTo>=campaign.effectiveTo!);
+      normal.effectiveFrom===month+'-01'&&(
+        normal.promotionType==='monthly'&&normal.effectiveTo!==null&&normal.effectiveTo>=campaign.effectiveTo!||
+        allowOngoingNormal&&normal.promotionType==='custom'&&normal.effectiveTo===null
+      ));
   });
 }

@@ -144,7 +144,7 @@ function catalogPriceBands(item: PackageItem, market: MarketCode, openStart: str
     const campaign=band.terms.filter(term=>term.periods.includes("campaign"));
     const normalDates=new Set(normal.map(term=>term.window));
     if(normal.length&&(uniform||campaign.length>0&&campaign.every(term=>normalDates.has(term.window)))) {
-      const leadIns=monthlyDDayLeadInPrices(schedules,item.calculatorSettings?._monthlyDDayLeadIns)
+      const leadIns=monthlyDDayLeadInPrices(schedules,item.calculatorSettings?._monthlyDDayLeadIns,true)
         .map(line=>catalogDateRange(line.effectiveFrom,line.effectiveTo));
       band.terms=[...new Set([...normalDates,...leadIns])].map(window=>({
         label:allDayPriceLabel,window,periods:["early","late","campaign"],
@@ -250,7 +250,7 @@ export function catalogCampaignMonths(item: PackageItem, row: CatalogPriceRow, d
   const grouped = new Map<string, Map<string, CatalogCampaignEvent>>();
   const remainingDates = new Set(dates);
   const savedSchedules = item.priceSchedules ?? [];
-  const leadIns = new Set(monthlyDDayLeadInPrices(savedSchedules, item.calculatorSettings?._monthlyDDayLeadIns));
+  const leadIns = new Set(monthlyDDayLeadInPrices(savedSchedules, item.calculatorSettings?._monthlyDDayLeadIns,true));
   const earlyBirdEvents = earlyBird ? new Map(savedSchedules.flatMap(line => {
     if (line.priceType !== "non_campaign" || !line.effectiveTo) return [];
     return earlyBirdCampaignWindows({ normal: { start: line.effectiveFrom, end: line.effectiveTo } })
